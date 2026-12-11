@@ -356,6 +356,36 @@ test('T2 极限调度: from the battle start the 【罗德岛】 operators of he
   }
 });
 
+test('T2 极限调度: applies from own bench and from co-op teammate deckCarriers (non-stacking takeMax)', () => {
+  const fromBench = makeBattle({
+    players: [{
+      playerId: 'p1', seat: 0, side: 'L', colOffset: 0, coords: 'board',
+      units: [{ uid: 3, chessId: PODEGO, row: 12, col: 3 }, { uid: 4, chessId: YAK, row: 11, col: 3 }],
+      bench: [{ uid: 9, chessId: SLOT[5], diy: { charId: CL, skillIndex: 0 } }],
+    }],
+    timeLimit: 30,
+  });
+  fromBench.step();
+  assert.equal(fromBench.unit(3).findBuff(RHODES_KEY)?.mods.atkPct, 0.04, 'bench Closur gives +4% ATK to rhodes');
+  assert.equal(fromBench.unit(4).findBuff(RHODES_KEY), null, 'bench Closur skips non-rhodes');
+  done(fromBench);
+
+  const fromTeammate = makeBattle({
+    players: [{
+      playerId: 'p1', seat: 0, side: 'L', colOffset: 0, coords: 'board',
+      units: [{ uid: 3, chessId: PODEGO, row: 12, col: 3 }],
+      bench: [{ uid: 9, chessId: SLOT[5], diy: { charId: CL, skillIndex: 0 } }],
+      contentInfo: {
+        deckCarriers: [{ chessId: SLOT[6].replace(/_a$/, '_b'), diy: { charId: CL, skillIndex: 0, uniEquipId: TX } }],
+      },
+    }],
+    timeLimit: 30,
+  });
+  fromTeammate.step();
+  assert.equal(fromTeammate.unit(3).findBuff(RHODES_KEY)?.mods.atkPct, 0.08, 'takes max (+8% from teammate TAC-X stage 3) without stacking');
+  done(fromTeammate);
+});
+
 test('TAC-X “给自己的小奖杯”: damage on one of her 援军 from an enemy it blocks ×0.85 (stages 1 and 3); not without the module', () => {
   for (const f of [[5, false, null], [5, true, null], [5, true, TX], [6, true, TX]]) {
     const [tier, elite, mod] = f;

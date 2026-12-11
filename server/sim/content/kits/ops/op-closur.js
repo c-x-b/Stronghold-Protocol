@@ -91,6 +91,73 @@ export const S2_KEY = 'closur:s2';
 export const S3_KEY = 'closur:s3';
 export const RHODES_KEY = 'talent:closur:rhodes';
 export const SLOWDOWN = 'slowdown';
+const CLOSUR_CHAR_ID = 'char_4228_closur';
+
+function grantRhodes(battle, unit, atk, source = null) {
+  if (!unit || unit.kind !== 'op' || !(atk > 0)) return;
+  if ((unit.def?.raw?.nationId ?? unit.def?.nationId) !== 'rhodes') return;
+  const cur = unit.findBuff(RHODES_KEY);
+  if (cur && num(cur.data?.v) >= atk) return;
+  battle.addBuff(unit, { key: RHODES_KEY, mods: { atkPct: atk }, persist: true, allowDead: true, data: { v: atk }, source, tags: ['talent'] });
+}
+
+function closurAtkFromDef(def) {
+  if (!def || def.charId !== CLOSUR_CHAR_ID) return 0;
+  return num(talentBb(def.raw ?? def, 1).atk);
+}
+
+function resolveDeckDef(battle, entry) {
+  if (!entry || !entry.chessId || typeof battle.data?.getChess !== 'function') return null;
+  const lo = {
+    ...(entry.skillIndex != null ? { skillIndex: entry.skillIndex } : null),
+    ...(entry.moduleId != null ? { moduleId: entry.moduleId } : null),
+    ...(entry.standIn === true ? { standIn: true } : null),
+    ...(entry.diy && typeof entry.diy === 'object' ? { diy: entry.diy } : null),
+    ...(entry.potential != null ? { potential: entry.potential } : null),
+  };
+  return battle.data.getChess(entry.chessId, Object.keys(lo).length ? lo : null);
+}
+
+/**
+ * 极限调度 (closur_t_2[atk]): client deck buff (`filterTag: "rhodes"`, `takeMax: 1`, no player-index filter).
+ * Applies when 可露希尔 is on any player's board, on bench (`ps.input.bench`), or carried by a co-op teammate
+ * (`ps.input.contentInfo.deckCarriers`), keeping the single highest ATK bonus across the match.
+ */
+export function installClosurDeckBuff(battle) {
+  if (!battle || battle._closurDeckInstalled) return;
+  battle._closurDeckInstalled = true;
+  const apply = () => {
+    let maxAtk = 0;
+    for (const u of battle.allyUnits) {
+      if (u.kind !== 'op') continue;
+      const a = closurAtkFromDef(u.def);
+      if (a > maxAtk) maxAtk = a;
+    }
+    for (const ps of battle.players || []) {
+      const inp = ps?.input;
+      if (!inp) continue;
+      for (const entry of inp.bench || []) {
+        const a = closurAtkFromDef(resolveDeckDef(battle, entry));
+        if (a > maxAtk) maxAtk = a;
+      }
+      for (const entry of inp.contentInfo?.deckCarriers || []) {
+        const a = closurAtkFromDef(resolveDeckDef(battle, entry));
+        if (a > maxAtk) maxAtk = a;
+      }
+    }
+    if (!(maxAtk > 0)) return;
+    battle._closurRhodesAtk = Math.max(num(battle._closurRhodesAtk), maxAtk);
+    for (const a of battle.allyUnits) grantRhodes(battle, a, battle._closurRhodesAtk);
+  };
+  battle.onArrival((u) => {
+    if (battle._closurRhodesAtk > 0) grantRhodes(battle, u, battle._closurRhodesAtk);
+  });
+  battle.on('deploy', (ctx) => {
+    if (battle._closurRhodesAtk > 0 && ctx.unit) grantRhodes(battle, ctx.unit, battle._closurRhodesAtk);
+  });
+  if (battle.started) apply();
+  else battle.on('battleStart', apply);
+}
 
 const bbOf = (chess, id) => skillRec(chess, id)?.bb ?? {};
 const tileKey = (r, c) => r * COLS + c;
@@ -388,16 +455,12 @@ export default {
             }, { owner: unit });
           }
         } },
-        { install(battle, unit) { // 极限调度: the 【罗德岛】 operators of her player ATK +atk for the battle (携带可露希尔时)
+        { install(battle, unit) { // 极限调度: 【罗德岛】 operators ATK +atk for the battle (携带可露希尔时, takeMax across deck)
           const atk = num(t1.atk);
           if (!(atk > 0)) return;
           const give = () => {
-            for (const a of battle.allyUnits) {
-              if (a.kind !== 'op' || a.ownerId !== unit.ownerId || (a.def?.raw?.nationId ?? a.def?.nationId) !== 'rhodes') continue;
-              const cur = a.findBuff(RHODES_KEY);
-              if (cur && num(cur.data?.v) >= atk) continue;
-              battle.addBuff(a, { key: RHODES_KEY, mods: { atkPct: atk }, persist: true, allowDead: true, data: { v: atk }, source: unit, tags: ['talent'] });
-            }
+            battle._closurRhodesAtk = Math.max(num(battle._closurRhodesAtk), atk);
+            for (const a of battle.allyUnits) grantRhodes(battle, a, battle._closurRhodesAtk, unit);
           };
           if (battle.started) give();
           else battle.on('battleStart', give, { owner: unit });
