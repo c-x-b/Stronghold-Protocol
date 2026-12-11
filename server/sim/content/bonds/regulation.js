@@ -796,14 +796,14 @@ function installUrsus(battle, pid, effectId, members) {
     const bleed = Math.abs(num(dmg.amount) * beforeMul * cut) / 10;
     const src = c.source;
     if (!(bleed > 0) || !src) return;
-    if (u.mem.ursusBleed) u.mem.ursusBleed.cancel();
+    // act3autochess_bond_eff_ursus_power[bleed]: disableOverride=true (each hit spawns an independent 10-tick
+    // bleed instance, never cancelling prior bleeds), _ignoreForSp=true (noSp), cancels early when src dies.
     let ticks = 0;
     const timer = battle.every(1, () => {
       ticks++;
       if (ticks > 10 || !u.alive || !src.alive) { timer.cancel(); return; }
-      battle.dealDamage({ source: src, target: u, amount: bleed, type: 'true', tags: ['bond:ursus', 'periodic'] });
+      battle.dealDamage({ source: src, target: u, amount: bleed, type: 'true', noSp: true, tags: ['bond:ursus', 'periodic'] });
     }, { owner: u, immediate: true });
-    u.mem.ursusBleed = timer;
   });
   battle.every(1, () => {
     const L = S.bondLayers(battle, pid, 'ursusShip');

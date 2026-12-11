@@ -1351,6 +1351,35 @@ describe('规程·序列Ⅰ bonds', { concurrency: 1 }, () => {
     assert.equal(tempBondLayers(h6.b, 'p1', 'ursusShip'), 4);
   });
 
+  test('乌萨斯 6: delayed bleeds from multiple hits stack independently (disableOverride) and stop only for their own dead source', (t) => {
+    const h = fight(t, {
+      bonds: { ursusShip: bond(6, 0) },
+      pieces: [piece('reg_ur6_stack', ['ursusShip'], {
+        stats: { maxHp: 10000, atk: 0, def: 0, res: 0, blockCnt: 0 },
+        skill: { id: 'sk_ur6_hit', spCost: 20, initSp: 0, spType: 'hit', duration: 0, bb: {} },
+      })],
+    });
+    h.step();
+    const m = h.unit('reg_ur6_stack');
+    const e1 = tank(h, [9, 16]);
+    const e2 = tank(h, [9, 16]);
+    const hp0 = m.hp;
+    // Hit 1: 1000 phys → 850 immediate, 150 delayed = 15/tick × 10 ticks.
+    h.b.dealDamage({ source: e1, target: m, amount: 1000, type: 'phys' });
+    // Hit 2: 200 phys → 170 immediate, 30 delayed = 3/tick × 10 ticks. Must NOT cancel hit 1's bleed.
+    h.b.dealDamage({ source: e2, target: m, amount: 200, type: 'phys' });
+    close(hp0 - m.hp, 850 + 170, 'immediate cut sum');
+    const spAfterHits = m.skill.sp;
+    // First bleed tick (immediate on next step): both bleeds tick (15 + 3 = 18) and grant no SP.
+    h.step();
+    close(hp0 - m.hp, 1020 + 18, 'both bleed instances tick independently on step 1');
+    assert.equal(m.skill.sp, spAfterHits, 'bleed ticks do not grant受击回复 SP');
+    // Kill e2 only: e1's remaining 9 ticks (9×15 = 135) still run, e2's stop immediately.
+    h.b.kill(e2, null);
+    h.run(10.5);
+    close(hp0 - m.hp, 1020 + 18 + 9 * 15, 'e1 bleed finishes all 10 ticks while dead e2 bleed stops');
+  });
+
   test('乌萨斯: an ally, a summon and a device count; the member\'s own finish does not', (t) => {
     const credited = fight(t, {
       bonds: { ursusShip: bond(1, 0, 1) },
