@@ -550,6 +550,25 @@ test('隐德来希 module REA-Y (玫瑰色故事集): ASPD +12 with ≥ 2 enemie
   done(h);
 });
 
+test('隐德来希 S3 灵与欲的惜别: activates on air-only enemies entering her 2-5 skill range (SKILL_RANGE) without summoning candles on flyers', () => {
+  const flyer = dummy('enemy_fly', { motion: 'FLY' });
+  const h = run({
+    defs: { enemies: { enemy_fly: flyer } },
+    units: [{ chessId: 'chess_char_5_06_a', row: 10, col: 4 }],
+  });
+  const u = h.unit('chess_char_5_06_a');
+  assert.equal(u.skill.rule, 'SKILL_RANGE');
+  h.step();
+  u.skill.gainSp(999);
+  h.run(4);
+  assert.equal(u.skill.activations, 0, 'does not fire with no enemy in 2-5 skill range');
+  // Spawn a flying enemy at (10, 6) — inside S3 2-5 skill range (dCol=+2), outside 1-1 base range.
+  h.spawn('enemy_fly', { pos: [10, 6] });
+  assert.ok(h.runUntil(() => u.skill.active, 2), 'S3 activates when a flyer enters 2-5 skill range');
+  assert.equal((u.mem.candles || []).length, 0, 'no candle summoned for flying enemies');
+  done(h);
+});
+
 // =================================================================================================================
 // 史尔特尔
 

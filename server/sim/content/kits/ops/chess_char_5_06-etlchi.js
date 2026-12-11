@@ -27,6 +27,7 @@ export default {
     const hpScale = num(bb['attack@max_hp_scale'], 0.6), defScale = num(bb['attack@def_scale'], 1), resScale = num(bb['attack@magic_resistance_scale'], 1);
     const nCandles = Math.max(1, num(bb['attack@max_target'], 3));
     const candleKey = talentRec(chess, 2)?.bbStr?.take_extra_enemy_key ?? CANDLE_KEY;
+    const s3Grid = skillGrid(chess, def);
     const aroundN = (battle, a) => battle.foesInRadius(a.x, a.y, RING1).length;
     return {
       trait: { selfHealFilter: dmg => damageAttackType(dmg) !== 'BUFF' },
@@ -63,8 +64,12 @@ export default {
       }),
       skill: {
         kind: 'duration',
+        // skchr_etlchi_3 activates whenever any living enemy (including flyers) enters her 2-5 skill range,
+        // matching SKILL_RANGE (anyEnemyInKeys) rather than ACTIVE_RANGE (which checks u.profile.canHitFly=false
+        // and suppressed casting on air-only waves).
+        trigger: s3Grid ? { rule: 'SKILL_RANGE', grid: s3Grid } : undefined,
         mods: mods({ atkPct: num(bb.atk), aspd: num(bb.attack_speed) }),
-        targeting: skillGrid(chess, def) ? { rangeGrid: skillGrid(chess, def) } : undefined,
+        targeting: s3Grid ? { rangeGrid: s3Grid } : undefined,
         onStart({ battle, unit }) {
           unit.mem.candles = [];
           const picks = battle.enemiesInKeys(unit.rangeKeys, unit, { canHitFly: false })
