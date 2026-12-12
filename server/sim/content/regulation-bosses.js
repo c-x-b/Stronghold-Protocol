@@ -188,7 +188,7 @@ function kitArmor(ab) {
           b.removeBuff(e, 'reg:hold');
           b.addBuff(e, { key: 'reg:flyhold', persist: true, flags: { noMove: true } });
         }
-        if (!a.flying || a.stopped) {
+        if (!a.flying) {
           applyBound(b, e, boundAspd);
           return;
         }
@@ -201,6 +201,15 @@ function kitArmor(ab) {
           const sign = pend > 0 ? 1 : -1;
           a.pending = pend - sign * take;
           drift = sign * take;
+        }
+        if (a.stopped) {
+          if (drift !== 0) {
+            e.x += drift;
+            const boss = b.enemies.find((o) => o.alive && o.id === e.mem.regBossId && (o.defId === MECH || o.defId === MECH_2));
+            if (boss && hypot(e.x - boss.x, e.y - boss.y) < ARMOR_HIT) killArmors(b, boss.id);
+          }
+          applyBound(b, e, boundAspd);
+          return;
         }
         e.x += dir * speed * dt + drift;
         const seen = a.seen || (a.seen = {});
@@ -230,12 +239,11 @@ function kitArmor(ab) {
         const amt = num(c.amount, 0);
         if (!(amt > 0) || !(thresh > 0)) return;
         a.dmgAcc = (a.dmgAcc ?? 0) + amt;
-        const room = stacks - (a.driftStacks ?? 0);
         const dir = e.mem.regDir === -1 ? -1 : 1;
-        for (let n = 0; n < room && a.dmgAcc + 1e-9 >= thresh; n++) {
-          a.dmgAcc -= thresh;
-          a.driftStacks = (a.driftStacks ?? 0) + 1;
-          a.pending = (a.pending ?? 0) - dir * step;
+        const steps = Math.floor((a.dmgAcc + 1e-9) / thresh);
+        if (steps > 0) {
+          a.dmgAcc -= steps * thresh;
+          a.pending = (a.pending ?? 0) - dir * step * steps;
         }
       },
     },
@@ -297,10 +305,16 @@ function kitMech(ab) {
       },
       hitIn(c, b, e) {
         if (!(cut > 0) || cut >= 1 || !c.source) return;
-        const side = Math.sign(c.source.x - e.x);
-        if (side === 0) return;
+        // acfnc[armor-damage-scale]: CheckAxisRelativeDirection(origin=ARMOR, dest1=MECH, dest2=ATTACKER,
+        // Horizontal, EQUAL_ALLOW_ZERO) + IfNot — DR applies only when the armor lies horizontally between
+        // the attacker and the mech, not when the attacker stands between the mech and the launched armor.
+        const meX = Math.round(e.x);
+        const srcX = Math.round(c.source.x);
         for (const a of livingOf(b, ARMOR, e.id)) {
-          if (Math.sign(a.x - e.x) === side) { c.dmg.mul *= cut; return; }
+          const ax = Math.round(a.x);
+          const dMech = Math.sign(meX - ax);
+          const dSrc = Math.sign(srcX - ax);
+          if (dMech !== 0 && dSrc !== 0 && dMech !== dSrc) { c.dmg.mul *= cut; return; }
         }
       },
       dealt(c, b, e) {

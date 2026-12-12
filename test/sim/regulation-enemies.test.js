@@ -108,6 +108,35 @@ test('hidden 械 summons an untargetable armor pair the moment it enters', () =>
   for (const a of living(h, ARMOR)) assert.equal(a.mem.regLaunch, true);
 });
 
+test('械 armor reduces damage only when the armor lies between attacker and mech, and drifts back after slamming', () => {
+  const h = fight({
+    units: [
+      { chessId: 't_gun', row: 9, col: 4, uid: 1 },
+      { chessId: 't_gun', row: 9, col: 7, uid: 2 },
+    ],
+  });
+  h.step(1);
+  const far = h.allies().find((u) => u.uid === 1);
+  const inner = h.allies().find((u) => u.uid === 2);
+  const boss = put(h, MECH_2, [9, 9]);
+  const leftArmor = living(h, ARMOR).find((a) => a.x < boss.x);
+  assert.ok(leftArmor);
+  // Move left armor out to col 6: far (col 4) is behind it (DR 0.5), inner (col 7) is between armor and mech (no DR).
+  leftArmor.x = 6;
+  const dFar = h.b.dealDamage({ source: far, credit: far, target: boss, amount: 1000, type: 'true' });
+  const dInner = h.b.dealDamage({ source: inner, credit: inner, target: boss, amount: 1000, type: 'true' });
+  assert.ok(near(dFar, 500), `expected 500 behind armor, got ${dFar}`);
+  assert.ok(near(dInner, 1000), `expected 1000 between armor and mech, got ${dInner}`);
+
+  // After launch + slam, taking damage continues drifting the armor back toward the mech until contact destroys both.
+  leftArmor.mem.regLaunch = true;
+  h.run(2);
+  const xAfterSlam = leftArmor.x;
+  h.b.dealDamage({ source: far, credit: far, target: leftArmor, amount: 50000, type: 'true' });
+  h.run(1);
+  assert.ok(leftArmor.x > xAfterSlam + 0.3, `expected armor to drift right toward mech: ${xAfterSlam} -> ${leftArmor.x}`);
+});
+
 test('械 below half health spawns an untargetable armor pair; hidden 械 does not spawn another', () => {
   const ratio = V.enemies[MECH].talents.bb['Armor.hp_ratio'];
   assert.equal(ratio, 0.5);
