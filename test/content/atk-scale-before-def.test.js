@@ -243,27 +243,100 @@ test('乌有 出其不意: the ambush attack\'s ATK is raised before DEF', (t) =
   finish(h);
 });
 
-test('战线推进者: the first attack after a block raises ATK before DEF', (t) => {
-  use(t, REG);
-  const src = {
-    ...REG,
-    enemies: {
-      ...REG.enemies,
-      armor: enemyRec({ key: 'armor', hp: 1e6, def: DEF, speed: 0, atk: 0 }),
-    },
-  };
+function chghmrField(data = REG) {
+  const id = 'enemy_1406_chghmr';
   const h = makeBattle({
-    data: new DataSource(src), seed: 1, autoFinish: false, timeLimit: 8,
-    units: [{ uid: 1, chessId: 'chess_char_1_01_a', row: 10, col: 4 }],
+    autoFinish: false, timeLimit: 15,
+    defs: {
+      enemies: { [id]: data.enemies[id] },
+      chess: { wall: chessRec({ id: 'wall', profession: 'TANK', stats: { maxHp: 1e6, def: DEF, atk: 0, blockCnt: 1 } }) },
+    },
+    units: [{ uid: 1, chessId: 'wall', row: 10, col: 4 }],
   });
   h.step();
-  const chg = h.spawn('enemy_1406_chghmr', { pos: [10, 6] });
-  const enemy = h.spawn('armor', { pos: [10, 5] });
-  assert.ok(chg.mem.ab?.list?.length, '战线推进者 kit');
-  h.b.emit('blocked', { blocker: h.unit(1), enemy: chg });
-  const sheltr = chg.mem.ab.t['DmgUp.sheltr_atk_scale'];
-  const atk = chg.mem.ab.sk.PowerHit.bb.atk;
-  assertPreDef('chghmr', strike(h, chg, enemy), sheltr * (1 + atk));
+  const wall = h.unit(1);
+  const e = h.spawn(id, { pos: [10, 4] });
+  assert.ok(h.b._checkBlock(e) && e.blockedBy === wall);
+  return { h, e, wall };
+}
+
+test('战线推进者: only PowerHit raises ATK against an operator, once per block in both regulation versions', () => {
+  for (const data of [REG, loadData(path.join(ROOT, 'data/versions/act3autochess-v3_1_1'), { log: QUIET })]) {
+    const { h, e, wall } = chghmrField(data);
+    const normal = AMT - DEF;
+    assert.equal(h.b.dealDamage({ source: e, target: wall, amount: AMT, type: 'phys' }), normal);
+    assertPreDef('PowerHit', strike(h, e, wall), 1.8);
+    assert.equal(strike(h, e, wall), normal);
+    h.b._unblock(e);
+    assert.ok(h.b._checkBlock(e));
+    h.b._unblock(e);
+    assert.ok(h.b._checkBlock(e));
+    assertPreDef('same-frame reblock', strike(h, e, wall), 1.8);
+    assert.equal(strike(h, e, wall), normal);
+    finish(h);
+  }
+});
+
+test('战线推进者: the shelter multiplier is independent of the mark and follows the current target buff', () => {
+  const { h, e, wall } = chghmrField();
+  const key = 'trap_sheltr_mode_0[effect]';
+  h.b.addBuff(wall, { key, persist: true });
+  assertPreDef('shelter with PowerHit', strike(h, e, wall), 2.5 * 1.8);
+  assertPreDef('shelter without PowerHit', strike(h, e, wall), 2.5);
+  h.b.removeBuff(wall, key);
+  assert.equal(strike(h, e, wall), AMT - DEF);
+  finish(h);
+});
+
+test('战线推进者: displacement and lost capacity restore a single mark without a kill', () => {
+  for (const cause of ['push', 'pull', 'capacity']) {
+    const { h, e, wall } = chghmrField();
+    assertPreDef('first', strike(h, e, wall), 1.8);
+    if (cause === 'capacity') {
+      h.b.addBuff(wall, { key: 'test:release', mods: { blockCnt: -1 } });
+      h.step();
+      h.b.removeBuff(wall, 'test:release');
+    } else if (cause === 'push') {
+      h.b.push(e, 3, { dir: { x: 1, y: 0 }, fixed: true });
+    } else {
+      h.b.pull(e, 3, { to: { x: e.x + 3, y: e.y } });
+    }
+    assert.ok(e.alive && wall.alive && !e.blockedBy, cause);
+    e.x = wall.x; // Restore contact before the next tick.
+    assert.ok(h.b._checkBlock(e), cause);
+    assertPreDef(cause, strike(h, e, wall), 1.8);
+    assert.equal(strike(h, e, wall), AMT - DEF);
+    finish(h);
+  }
+});
+
+test('战线推进者: silence suppresses PowerHit but does not lose an unblock while hidden', () => {
+  const { h, e, wall } = chghmrField();
+  assertPreDef('first', strike(h, e, wall), 1.8);
+  h.b.applyStatus(e, 'silence', { duration: 0.2 });
+  assert.ok(e.s.flags.silence);
+  h.b._setHidden(e, true);
+  assert.equal(e.blockedBy, null);
+  h.b._setHidden(e, false);
+  assert.ok(h.b._checkBlock(e));
+  assert.equal(strike(h, e, wall), AMT - DEF);
+  h.run(0.3);
+  assert.ok(!e.s.flags.silence && e.blockedBy === wall);
+  assertPreDef('deferred PowerHit', strike(h, e, wall), 1.8);
+  assert.equal(strike(h, e, wall), AMT - DEF);
+  finish(h);
+});
+
+test('战线推进者: a stunned wind-up keeps one mark until an attack lands', () => {
+  const { h, e, wall } = chghmrField();
+  assert.ok(h.runUntil(() => e.swing, 2));
+  h.b.applyStatus(e, 'stun', { duration: 1 });
+  h.step();
+  assert.ok(!e.swing && e.blockedBy === wall);
+  const hp = wall.hp;
+  assert.ok(h.runUntil(() => wall.hp < hp, 8));
+  assert.ok(Math.abs(hp - wall.hp - (e.s.atk * 1.8 - DEF)) < 1e-6);
+  assert.equal(strike(h, e, wall), AMT - DEF);
   finish(h);
 });
 

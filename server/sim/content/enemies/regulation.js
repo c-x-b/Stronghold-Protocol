@@ -75,17 +75,22 @@ function nearestAlly(b, src, from, range, seen) {
 
 // --- CRITIC ----------------------------------------------------------------------------------------------
 
-/** 战线推进者: the first attack after each block has ATK ×sheltr ×(1+atk), before DEF. PowerHit is not a cooldown. */
+/** 战线推进者: PRTS 强击 grants one mark on entry and on release. enemy_chghmr_t separately checks the
+ * target's shelter buff for AtkScaleUp. The mark and passive are not silenceable, PowerHit is.
+ * [ASSUMED] Sample silence and spend the mark at the attack hit hook, keeping the pre-DEF ATK approximation. */
 function kitChghmr(ab) {
   const sheltr = tv(ab, 'DmgUp.sheltr_atk_scale', 2.5);
   const atk = bb(ab.sk.PowerHit, 'atk', 0.8);
   return [{
-    sil: true,
-    blocked(c, b, e, a) { a.armed = true; },
+    armed: true,
+    unblocked(c, b, e, a) { a.armed = true; },
     hitOut(c, b, e, a) {
-      if (!a.armed || !c.dmg || !c.dmg.isAttack) return;
-      a.armed = false;
-      c.dmg.amount *= sheltr * (1 + atk);
+      if (!c.dmg.isAttack) return;
+      if (a.armed && !e.s.flags.silence) {
+        a.armed = false;
+        c.dmg.amount *= 1 + atk;
+      }
+      if (c.target.findBuff('trap_sheltr_mode_0[effect]')) c.dmg.amount *= sheltr;
     },
   }];
 }
