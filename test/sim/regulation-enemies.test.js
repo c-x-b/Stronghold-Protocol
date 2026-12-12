@@ -175,6 +175,77 @@ test('茧 volley hits the highest-HP operators', () => {
   assert.equal(ops[0].hp, 4500);
 });
 
+for (const [version, data] of [['V3_1', V], ['V3_1_1', V11]]) {
+  for (const res of [0, 50, 90]) {
+    test(`${version}: hidden 茧 fires a physical volley then five true poison ticks at RES ${res}`, () => {
+      const wall = chessRec({ id: 'wall', profession: 'TANK', skill: null, rangeGrid: [[0, 0]],
+        stats: { atk: 0, maxHp: 10000, def: 100, res, blockCnt: 3 } });
+      const h = fight({
+        defs: { enemies: data.enemies, chess: { wall } },
+        units: [{ uid: 1, chessId: 'wall', row: 10, col: 4 }],
+      });
+      h.step();
+      const u = h.unit(1);
+      assert.equal(u.s.res, res);
+      const e = put(h, SPIDER_2, [9, 10]);
+      const hits = [];
+      h.b.on('damageApplied', ({ source, target, dmg, hpRemoved }) => {
+        if (source === e && target === u) hits.push([dmg.type, hpRemoved]);
+      });
+      h.run(0.2);
+      assert.deepEqual(hits, [['phys', e.s.atk - u.s.def]]);
+      assert.ok(u.findBuff('reg:poison'));
+      // Exclude subsequent volleys so refresh timing cannot affect this single application.
+      h.b.addBuff(u, { key: 'test:stealth', persist: true, flags: { stealth: true } });
+      const hp = u.hp;
+      h.run(0.6);
+      assert.equal(u.hp, hp, 'no immediate tick');
+      for (let i = 1; i <= 5; i++) {
+        h.run(i === 1 ? 0.4 : 1);
+        assert.deepEqual(hits[i], ['true', 50]);
+        assert.equal(hp - u.hp, i * 50);
+      }
+      h.run(1.1);
+      assert.equal(hits.length, 6);
+      assert.equal(u.findBuff('reg:poison'), null);
+      assert.equal(h.b.errorCount, 0);
+    });
+  }
+
+  test(`${version}: hidden 茧 poison bypasses Arts reduction but retains general damage reduction`, () => {
+    const h = fight({
+      defs: { enemies: data.enemies, chess: CHESS },
+      units: [{ uid: 1, chessId: 't_wall', row: 10, col: 4 }],
+    });
+    h.step();
+    const u = h.unit(1);
+    put(h, SPIDER_2, [9, 10]);
+    h.run(0.2);
+    const hp = u.hp;
+    h.b.addBuff(u, { key: 'test:arts', persist: true, mods: { artsTakenMul: 0.8 } });
+    h.run(1);
+    assert.equal(hp - u.hp, 50);
+    h.b.addBuff(u, { key: 'test:general', persist: true, mods: { dmgTakenMul: 0.85 } });
+    h.run(1);
+    assert.equal(hp - u.hp, 50 + 42.5);
+    assert.equal(h.b.errorCount, 0);
+  });
+
+  test(`${version}: normal 茧 volley does not apply poison`, () => {
+    const h = fight({
+      defs: { enemies: data.enemies, chess: CHESS },
+      units: [{ uid: 1, chessId: 't_wall', row: 10, col: 4 }],
+    });
+    h.step();
+    const u = h.unit(1), hp = u.hp;
+    const e = put(h, SPIDER, [9, 10]);
+    h.run(1.2);
+    assert.equal(hp - u.hp, e.s.atk);
+    assert.equal(u.findBuff('reg:poison'), null);
+    assert.equal(h.b.errorCount, 0);
+  });
+}
+
 for (const [key, chance] of [[SPIDER, 0.5], [SPIDER_2, 0.8]]) {
   test(`${key}: 茧 dodge expires and only a new HP threshold can refresh it`, () => {
     const h = fight({ timeLimit: 60 });
