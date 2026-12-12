@@ -213,6 +213,32 @@ test('茧 consumes skipped thresholds together and never re-arms them after heal
   assert.equal(e.s.dodgePhys, 0.5);
 });
 
+test('hidden 茧 AcidRain alternates sequentially between left and right halves', () => {
+  const h = fight({
+    kind: 'hidden',
+    round: 15,
+    timeLimit: 90,
+    rect: { r0: 0, r1: 6, c0: 0, c1: 20 },
+    players: [
+      { playerId: 'pL', side: 'L', colOffset: 0, units: [{ chessId: 't_wall', row: 10, col: 4, uid: 1 }], bonds: {} },
+      { playerId: 'pR', side: 'R', colOffset: 8, units: [{ chessId: 't_wall', row: 10, col: 4, uid: 2 }, { chessId: 't_wall', row: 10, col: 5, uid: 3 }], bonds: {} },
+    ],
+  });
+  h.step(1);
+  const leftOp = h.allies().find((u) => u.ownerId === 'pL');
+  const rightOp = h.allies().find((u) => u.ownerId === 'pR');
+  assert.ok(leftOp && rightOp);
+  put(h, SPIDER_2, [3, 10]);
+  // AcidRain initCooldown = 25 s: first cast hits Left even though Right has more operators.
+  h.run(26);
+  assert.ok(leftOp.findBuff('reg:acid'), 'first AcidRain cast should hit left half');
+  assert.equal(rightOp.findBuff('reg:acid'), null, 'first AcidRain cast should not hit right half');
+  // AcidRain cooldown = 30 s (duration = 25 s): second cast at 55 s alternates to Right.
+  h.run(30);
+  assert.equal(leftOp.findBuff('reg:acid'), null, 'second AcidRain cast should not hit left half');
+  assert.ok(rightOp.findBuff('reg:acid'), 'second AcidRain cast should hit right half');
+});
+
 test('鳍 holds a damage cut while it is not blocked', () => {
   const h = fight();
   const e = put(h, EEL, [9, 8]);

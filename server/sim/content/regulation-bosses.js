@@ -454,18 +454,15 @@ function kitSpider(ab) {
 }
 
 function acidRain(b, e, sk) {
-  const boards = new Map();
-  for (const u of b.allies()) {
-    if (!u.alive || u.kind !== 'op') continue;
-    const id = String(u.ownerId ?? '');
-    boards.set(id, (boards.get(id) ?? 0) + 1);
-  }
-  let best = null;
-  let bn = 0;
-  for (const [id, n] of boards) {
-    if (best == null || n > bn || (n === bn && id < best)) { best = id; bn = n; }
-  }
-  if (best == null || !(bn > 0)) return;
+  // enemy_9035_acspider_2 AcidRain: _selectAbilitySequentially = 1 across [Left, Right] half-field abilities.
+  const idx = e.mem.regAcidIdx ?? 0;
+  e.mem.regAcidIdx = (idx + 1) % 2;
+  const side = idx === 0 ? 'L' : 'R';
+  const matchHalf = (u) => {
+    const p = b.players.find((pl) => pl.playerId === u.ownerId);
+    if (p) return p.half === side;
+    return side === 'L' ? u.tileC < 10 : u.tileC > 10;
+  };
   const dur = bb(sk, 'duration', 25);
   const iv = Math.max(0.05, bb(sk, 'interval', 0.5));
   const dmg = bb(sk, 'damage', 75);
@@ -473,7 +470,7 @@ function acidRain(b, e, sk) {
   const handle = b.every(iv, () => {
     if (!e.alive) { handle.cancel(); return; }
     for (const u of b.allies()) {
-      if (!u.alive || String(u.ownerId ?? '') !== best) continue;
+      if (!u.alive || !matchHalf(u)) continue;
       b.addBuff(u, { key: 'reg:acid', duration: iv + 0.15, refresh: 'replace', mods: { aspd } });
       hurt(b, e, u, dmg, 'true');
     }
