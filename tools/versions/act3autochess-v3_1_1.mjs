@@ -107,6 +107,10 @@ export default Object.freeze({
       mode_multi_hard: roundEffects(['7', '7', null, '7', '2_2', '7', '7', null, '2_2', '2_2', '7', '2_3', '21', '21', '2']),
       mode_multi_normal: roundEffects(['4', '7', null, '7', '2', '2', '12', '14', '13', '2', '13', '13', '20', null, '2']),
       mode_multi_funny: roundEffects(['4', '2', null, null, null, '2', null, null, null, null, null, '3', null, null]),
+      // 第三期下半 (2.8.01) solo 规程等级15, measured from a live V3_1_1 match's per-round global effects (R1–R15):
+      // HP follows the same curve as co-op 险境 (×0.80 → ×4.211895), ATK starts at ×0.95 (aceffect_enemy_31) and ends
+      // at ×1.855489, with no 急行军 move-speed bonus and no attack-speed bonus.
+      mode_single_15: roundEffects(['31', '7', null, '7', '2', '2', '24', '11', '32', '2', '7', '7', '7', '18', '2']),
     }),
     hiddenCore: Object.freeze({ single: 350, multi: 1200 }),
     // Bonds greyed per match, from official recordings (2026-11-12). Add-ons: co-op 终极 greys 5 of 16 in all 15 briefings

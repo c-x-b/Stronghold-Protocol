@@ -788,7 +788,7 @@ test('规程 3.1.2 co-op 终极 follows the 2026-12-23 adjustment: the measured 
   for (const [mode, m] of Object.entries(V12.config.modes)) if (mode !== 'mode_multi_abyss') assert.deepEqual(m.enemyScale, V11.config.modes[mode].enemyScale, mode);
 });
 
-test('第三期下半 solo 规程等级20 follows the server list of 20 live solo matches; 规程等级15–19 keep the stack table (#1015)', () => {
+test('第三期下半 solo 规程等级20 follows the server list of 20 live solo matches; 规程等级16–19 keep the stack table (#1015)', () => {
   // GitHub #1015 (2026-12-12): global_effects of 20 CN solo 规程等级20 matches on 2.8.01, one list whatever the map:
   // 7, 7, —, 7, 2_3, 7, 11, —, 16, 38, 7, 2_3, 27, 27, 2
   const scales = V11.config.modes.mode_single_20.enemyScale;
@@ -812,7 +812,7 @@ test('第三期下半 solo 规程等级20 follows the server list of 20 live sol
   }
   assert.ok(scales[14].hp < abyss[14].hp - 1, 'HP is not co-op 终极 (R14 ×8.89 against ×10.36)');
   // the stack table stays where no list was measured, and 第三期上半 keeps its own
-  for (const id of ['mode_single_15', 'mode_single_19']) {
+  for (const id of ['mode_single_16', 'mode_single_19']) {
     assert.deepEqual(V11.config.modes[id].enemyScale, V.config.modes[id].enemyScale, id);
     assert.ok(near(V11.config.modes[id].enemyScale[14].hp, 3.583181), id);
   }
@@ -1764,4 +1764,18 @@ test('搏命养家者 stops protecting while carried, resumes on unload and ends
   h.b.leak(e);
   assert.ok(near(hit(), full));
   assert.equal(h.b.errors.length, 0);
+});
+
+test('第三期下半 solo 规程等级15 follows measured R1–R15 global effects (no 急行军, no ASPD, HP matches 险境)', () => {
+  const scales = V11.config.modes.mode_single_15.enemyScale;
+  const expHp = [0.8, 0.96, 0.96, 1.152, 1.24416, 1.343693, 1.451188, 1.741426, 2.089711, 2.256888, 2.708266, 3.249919, 3.899902, 3.899902, 4.211895];
+  const expAtk = [0.95, 1.045, 1.045, 1.1495, 1.1495, 1.1495, 1.206975, 1.206975, 1.267324, 1.267324, 1.394056, 1.533462, 1.686808, 1.855489, 1.855489];
+  for (let i = 0; i < 15; i++) {
+    const r = scales[i + 1];
+    assert.ok(near(r.hp, expHp[i]), `R${i + 1} HP: ${r.hp}`);
+    assert.ok(near(r.atk, expAtk[i]), `R${i + 1} ATK: ${r.atk}`);
+    assert.equal(r.speed, 1, `R${i + 1} speed`);
+    assert.equal(r.aspdAdd, 0, `R${i + 1} aspdAdd`);
+    assert.equal(r.excludeEffect, 'aceffect_enemy_31', `R${i + 1} excludeEffect`);
+  }
 });
