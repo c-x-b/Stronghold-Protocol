@@ -102,7 +102,7 @@ function arts(amount, res) { return mitigate(amount, 'arts', { def: 0, res }, {}
 // ---------------------------------------------------------------------------------------------------------------
 // 镜匠
 
-test('caledo S2 cuts phys and arts, fills anger on the attacker, and leaves true and elemental alone', () => {
+test('caledo S2 cuts phys and arts, fills anger on herself (MODIFIER_TARGET), and leaves true and elemental alone', () => {
   const chess = rec('caledo');
   assert.equal(chess.skill.skillId, 'skchr_caledo_2');
   assert.equal(chess.skill.trigger.rule, 'TAKE_DAMAGE');
@@ -125,27 +125,29 @@ test('caledo S2 cuts phys and arts, fills anger on the attacker, and leaves true
   h.battle.dealDamage({ source: e, target: u, amount: 1000, type: 'phys' });
   const post = phys(1000, u.s.def);
   approx(lost(hp, u), post * (1 - resist), 1e-3, 'phys cut');
-  approx(e.elem.anger, post * ep * elementIntake(e), 1e-3, 'anger from the pre-cut amount');
+  approx(u.elem.anger, post * ep * elementIntake(u), 1e-3, 'self anger from the pre-cut amount');
+  assert.equal(e.elem.anger ?? 0, 0, 'attacker does not receive converted anger');
 
-  const anger = e.elem.anger;
+  const anger = u.elem.anger;
   const hp2 = u.hp;
   h.battle.dealDamage({ source: e, target: u, amount: 1000, type: 'arts' });
   const postA = arts(1000, u.s.res);
   approx(lost(hp2, u), postA * (1 - resist), 1e-3, 'arts cut');
-  approx(e.elem.anger - anger, postA * ep * elementIntake(e), 1e-3, 'arts anger');
+  approx(u.elem.anger - anger, postA * ep * elementIntake(u), 1e-3, 'arts self anger');
+  assert.equal(e.elem.anger ?? 0, 0, 'attacker still has no anger');
 
-  const held = e.elem.anger;
+  const held = u.elem.anger;
   const hp3 = u.hp;
   h.battle.dealDamage({ source: e, target: u, amount: 200, type: 'true' });
   approx(lost(hp3, u), 200, 1e-6, 'true is not cut');
-  assert.equal(e.elem.anger, held, 'true does not convert');
+  assert.equal(u.elem.anger, held, 'true does not convert');
 
   const hp4 = u.hp;
   h.battle.dealDamage({ source: e, target: u, amount: 400, type: 'elemental' });
   const elemental = h.battle.dealDamage({ source: e, target: u, amount: 0, type: 'elemental' });
   assert.equal(elemental, 0);
   assert.ok(lost(hp4, u) > 0, 'elemental still hurts');
-  assert.equal(e.elem.anger, held, 'elemental does not convert');
+  assert.equal(u.elem.anger, held, 'elemental does not convert');
   u.skill.stop();
   // The skill's max-HP bonus leaves on the next stat refresh. Settle that before reading the hit.
   h.step();

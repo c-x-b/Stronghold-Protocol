@@ -1,9 +1,10 @@
 // server/sim/content/kits/ops/ver-caledo.js — 镜匠 (char_4169_caledo), 第三期下半.
 // 多面镜 cuts the physical and arts HP she takes by damage_resistance. The cut is this buff's injury only:
 // a physTakenMul / artsTakenMul on the skill would apply twice (estimate and injury both read it).
-// [ASSUMED] "转化为一半的狂躁损伤" fills the attacker's gauge by ep_damage_ratio × the pre-cut, post-mitigation
-// amount. On this blackboard that ratio is half of damage_resistance. True and elemental hits are not
-// converted. The fill is deferred so it is not part of the same hit.
+// "转化为一半的狂躁损伤" (client prefab `caledo_s_2[damage_to_ep]`, ApplyElementDamage `_targetType: MODIFIER_TARGET`):
+// fills 镜匠's own anger gauge by ep_damage_ratio × the pre-cut, post-mitigation phys/arts damage (synergising with
+// 工匠的素养's self-heal during a 狂躁 burst). On this blackboard that ratio is half of damage_resistance. True and
+// elemental hits are not converted. The fill is deferred so it is not part of the same hit.
 // Each main attack while the skill is up adds attack@ep_damage_ratio × current ATK anger on that target.
 // S1 无公差切割 is the next attack: every blocked enemy, atk_scale physical, plus ep_damage_ratio × ATK anger.
 // Module: while she blocks, outgoing element fills × trait.bb.ep_damage_scale (菲莱 / 珊比).
@@ -23,12 +24,11 @@ function mirrorCut(unit, resist, ep) {
     if (ev.type !== 'phys' && ev.type !== 'arts') return;
     const before = ev.amount;
     ev.amount = before * (1 - resist);
-    const src = ev.source;
-    if (!(ep > 0) || !(before > 0) || !src || src === unit || !src.alive) return;
+    if (!(ep > 0) || !(before > 0) || !unit.alive) return;
     ev.defer(() => {
-      if (!src.alive) return;
+      if (!unit.alive) return;
       ev.battle.dealElementDamage({
-        source: unit, target: src, element: 'anger', amount: before * ep, tags: ['skill'],
+        source: unit, target: unit, element: 'anger', amount: before * ep, tags: ['skill'],
       });
     });
   };
