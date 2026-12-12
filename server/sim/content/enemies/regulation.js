@@ -1651,6 +1651,43 @@ function kitUbba(ab) {
   }];
 }
 
+/**
+ * 残党乐团鼓手 / 巫王乐团鼓手 (enemy_1376_ltndru / _2): client prefab `enm_pfb_15` + `enemy_ltndru[AOE]`.
+ * `enemy_database.json` leaves `rangeRadius: -1`, while prefab `Default/Attack/Selector` defines
+ * `CircleCollider2D(m_Radius: 1.5)` for ranged arts normal attacks. Every 3rd attack (`aoeAttack`, `spCost: 2`,
+ * silenceable) triggers `enemy_ltndru[AOE]` (`_damageType: MAGICAL`, `_attackType: NORMAL`, `_radius: 2.0`,
+ * centered on self, hitting all selectable allies within 2.0 — primary target already takes the normal attack).
+ * `switchMode` (沉郁 / 热情) has no field-wide variation signal in act3autochess — stays in Default mode.
+ */
+const LTNDRU_RANGE = 1.5;
+const LTNDRU_AOE_RADIUS = 2.0;
+function kitLtndru(ab) {
+  const sk = ab.sk.aoeAttack;
+  const n = nthOf(sk);
+  return [{
+    spawn(b, e, a) {
+      a.n = 0;
+      if (!(e.base.rangeRadius > 0)) e.base.rangeRadius = LTNDRU_RANGE;
+    },
+    before(c, b, e, a) {
+      if (sk && !e.s.flags.silence && (a.n ?? 0) >= n - 1) castSlot(b, e, sk);
+    },
+    attack(c, b, e, a) {
+      const cnt = a.n ?? 0;
+      if (cnt < n - 1) { a.n = cnt + 1; return; }
+      if (e.s.flags.silence) return;
+      a.n = 0;
+      const primary = new Set(c.targets || []);
+      const atk = e.s.atk;
+      b.fx('explode', { x: e.x, y: e.y, r: LTNDRU_AOE_RADIUS, kind: 'arts' });
+      for (const u of areaAllies(b, e, e.x, e.y, LTNDRU_AOE_RADIUS)) {
+        if (primary.has(u)) continue;
+        b.dealDamage({ source: e, target: u, amount: atk, type: 'arts', applyWay: 'RANGED', isAttack: true, tags: ['enemyAbility', 'splash'] });
+      }
+    },
+  }];
+}
+
 const same = (kit) => kit;
 
 export const REGULATION_KITS = Object.freeze({
@@ -1723,4 +1760,6 @@ export const REGULATION_KITS = Object.freeze({
   enemy_1373_ltnhor_2: same(kitLtnhor),
   enemy_1413_mmstck: kitMmstck,
   enemy_10196_ubba: kitUbba,
+  enemy_1376_ltndru: kitLtndru,
+  enemy_1376_ltndru_2: same(kitLtndru),
 });

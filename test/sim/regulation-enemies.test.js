@@ -1905,3 +1905,51 @@ test('第三期下半 solo 规程等级15 follows measured R1–R15 global effec
     assert.equal(r.excludeEffect, 'aceffect_enemy_31', `R${i + 1} excludeEffect`);
   }
 });
+
+for (const [label, version] of [['act1', getVersionData('act1autochess')], ['act1 V1_1', getVersionData('act1autochess@V1_1')], ['V3_1', V], ['V3_1_1', V11]]) {
+  test(label + ' · 残党/巫王乐团鼓手 (enemy_1376_ltndru/_2): ranged arts attacks at radius 1.5, every 3rd attack splashes radius 2.0 around self', () => {
+    for (const key of label.startsWith('act1') ? ['enemy_1376_ltndru'] : ['enemy_1376_ltndru', 'enemy_1376_ltndru_2']) {
+      const t1 = chessRec({ id: 't_dru_1', profession: 'GUARD', position: 'MELEE', projectile: 'none', stats: { atk: 0, maxHp: 1e6, def: 0, res: 0, blockCnt: 0 }, rangeGrid: [[0, 0]], skill: null });
+      const t2 = chessRec({ id: 't_dru_2', profession: 'GUARD', position: 'MELEE', projectile: 'none', stats: { atk: 0, maxHp: 1e6, def: 0, res: 0, blockCnt: 0 }, rangeGrid: [[0, 0]], skill: null });
+      const t3 = chessRec({ id: 't_dru_3', profession: 'GUARD', position: 'MELEE', projectile: 'none', stats: { atk: 0, maxHp: 1e6, def: 0, res: 0, blockCnt: 0 }, rangeGrid: [[0, 0]], skill: null });
+      const h = fight({
+        defs: { enemies: version.enemies, chess: { ...CHESS, t_dru_1: t1, t_dru_2: t2, t_dru_3: t3 } },
+        units: [
+          { chessId: 't_dru_1', row: 9, col: 10, uid: 1 }, // dist 2.0 from (9,8): outside 1.5 normal, inside 2.0 AoE
+          { chessId: 't_dru_2', row: 9, col: 7, uid: 2 },  // dist 1.0: inside 1.5 normal & 2.0 AoE
+          { chessId: 't_dru_3', row: 9, col: 4, uid: 3 },  // dist 4.0: outside both
+        ],
+        timeLimit: 40,
+      });
+      h.step(1);
+      const u1 = h.allies().find((u) => u.uid === 1);
+      const u2 = h.allies().find((u) => u.uid === 2);
+      const u3 = h.allies().find((u) => u.uid === 3);
+      assert.ok(u1 && u2 && u3, `${key}: all three test units deployed`);
+      const e = put(h, key, [9, 8], 'WALK');
+      assert.equal(e.base.rangeRadius, 1.5, `${key}: rangeRadius restored from prefab collider`);
+      const ways = [];
+      h.b.on('damaged', c => { if (c.source === e && c.target === u1) ways.push(c.dmg.applyWay); });
+      const atk = e.s.atk;
+      // First 2 ranged arts attacks hit only u2.
+      h.runUntil(() => e.stats.attacks >= 2, 15);
+      h.run(0.5);
+      assert.equal(u1.s.maxHp - u1.hp, 0, `${key}: u1 untouched on first 2 attacks`);
+      assert.ok(near(u2.s.maxHp - u2.hp, atk * 2), `${key}: u2 took 2 ranged arts hits`);
+      // 3rd attack hits u2 once (not double-hit) AND splashes u1 at dist 2.0, not u3.
+      h.runUntil(() => e.stats.attacks >= 3, 10);
+      h.run(0.5);
+      assert.ok(near(u1.s.maxHp - u1.hp, atk), `${key}: u1 hit by 2.0 AoE on 3rd attack`);
+      assert.deepEqual(ways, ['RANGED']);
+      assert.ok(near(u2.s.maxHp - u2.hp, atk * 3), `${key}: primary u2 not double-hit on 3rd attack`);
+      assert.equal(u3.s.maxHp - u3.hp, 0, `${key}: u3 outside 2.0 AoE untouched`);
+      h.runUntil(() => e.stats.attacks >= 5, 10);
+      h.b.applyStatus(e, 'silence', { duration: 2.5 });
+      h.runUntil(() => e.stats.attacks >= 6, 5);
+      assert.deepEqual(ways, ['RANGED'], 'silence suppresses the ready splash');
+      h.runUntil(() => e.stats.attacks >= 7, 5);
+      assert.deepEqual(ways, ['RANGED', 'RANGED'], 'the charge is retained until silence expires');
+      assert.equal(h.b.errors.length, 0, key);
+    }
+  });
+}
