@@ -63,7 +63,7 @@ test('three physical stones land 0.3 s apart; DEF and a one-hit shield each appl
   const s = field([{ uid: 1, id: 'pri', row: 10, col: 5, stats: { tauntLevel: 5 } }]);
   s.h.b.addBuff(s.h.unit(1), { key: 'test:shield', shield: s.e.s.atk, persist: true });
   assert.ok(s.h.runUntil(() => s.e.stats.attacks >= 1, 15));
-  s.h.run(0.7);
+  s.h.run(1.2);
   assert.equal(loss(s.h.unit(1)), s.e.s.atk * 2, 'a shield equal to one hit absorbs one stone');
   done(s.h);
 });
@@ -136,7 +136,7 @@ test('入戏 aims inside the side-6 square at radius 0.5 and does not force the 
     { uid: 2, id: 'near', row: 10, col: 6 },
   ], { enemies: { [KEY]: zeroed }, inPlay: true });
   assert.ok(z.h.runUntil(() => z.e.stats.attacks >= 1, 15));
-  z.h.run(0.7);
+  z.h.run(1.2);
   assert.equal(loss(z.h.unit(1)), z.e.s.atk * 3, 'bound 0 splashes on the target');
   assert.equal(loss(z.h.unit(2)), 0, 'radius 0.5 does not reach the next tile');
   done(z.h);
@@ -154,7 +154,7 @@ test('入戏 aims inside the side-6 square at radius 0.5 and does not force the 
   const sig = (seed) => {
     const { h, e } = field(cluster, { seed, inPlay: true });
     assert.ok(h.runUntil(() => e.stats.attacks >= 1, 15));
-    h.run(0.7);
+    h.run(1.5);
     const atk = e.s.atk;
     const got = [];
     for (const u of h.allies()) {

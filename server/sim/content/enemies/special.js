@@ -1,7 +1,7 @@
 // server/sim/content/enemies/special.js — SPECIAL 特异 kits (prisoners, 穿刺手, 暴虐兵长, 镜卫, chimeras, 圣杯, the act-2 specials
 // …) and their part of KITS (split from content/enemies.js).
 
-import { ALLY_COLLIDER_RADIUS } from '../../constants.js';
+import { ALLY_COLLIDER_RADIUS, PROJECTILE_SPEEDS } from '../../constants.js';
 import { canTargetAlly, areaSelectable } from '../../targeting.js';
 import { regulationWave } from '../../battle/waveTiming.js';
 import { isHpLoss, periodicDamage } from '../../attack.js';
@@ -251,7 +251,22 @@ function catapultSplash(b, e, x, y, r, skip) {
   }
 }
 
-/** One stone. `forcePrimary` hits the locked ally when they are still selectable, then splashes around the impact. */
+/** One stone impact after projectile flight. `forcePrimary` hits the locked ally when still selectable, then splashes. */
+function catapultImpact(b, e, aim, x, y, radius, forcePrimary, inPlay) {
+  if (inPlay) {
+    catapultSplash(b, e, x, y, radius, null);
+    return;
+  }
+  const t = aim.target;
+  let skip = null;
+  if (forcePrimary && t && t.alive && canTargetAlly(e, t, true)) {
+    b.dealDamage(e, t, { amount: e.s.atk, type: 'phys', isAttack: true, tags: [CATAPULT_STONE] });
+    skip = t;
+  }
+  catapultSplash(b, e, x, y, radius, skip);
+}
+
+/** One stone launch (`projectile_enemy_mnctpt`, ParacurveMovement speed 8 = PROJECTILE_SPEEDS.lob). */
 function catapultStone(b, e, aim, radius, forcePrimary, inPlay, bound) {
   let x = aim.x, y = aim.y;
   const t = aim.target;
@@ -260,16 +275,19 @@ function catapultStone(b, e, aim, radius, forcePrimary, inPlay, bound) {
     const span = bound > 0 ? bound : 0;
     x += (b.rng() * 2 - 1) * span;
     y += (b.rng() * 2 - 1) * span;
-    catapultSplash(b, e, x, y, radius, null);
-    return;
+  } else if (t && t.alive) {
+    x = t.x; y = t.y; aim.x = x; aim.y = y;
   }
-  if (t && t.alive) { x = t.x; y = t.y; aim.x = x; aim.y = y; }
-  let skip = null;
-  if (forcePrimary && t && t.alive && canTargetAlly(e, t, true)) {
-    b.dealDamage(e, t, { amount: e.s.atk, type: 'phys', isAttack: true, tags: [CATAPULT_STONE] });
-    skip = t;
-  }
-  catapultSplash(b, e, x, y, radius, skip);
+  b.addProjectile({
+    from: { x: e.x, y: e.y },
+    target: !inPlay && t && t.alive ? t : null,
+    to: { x, y },
+    hitDead: true,
+    speed: PROJECTILE_SPEEDS.lob,
+    visual: 'lob',
+    source: e,
+    onHit: ({ x: hx, y: hy }) => catapultImpact(b, e, aim, hx, hy, radius, forcePrimary, inPlay),
+  });
 }
 
 function catapultVolley(ab, b, e, aim) {
