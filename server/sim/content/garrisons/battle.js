@@ -89,14 +89,23 @@ function farToothGrants() {
 // ---------------------------------------------------------------------------------------------------------------------
 // install
 
-function makeInstance(unit, g, grantedBy = null) {
+function isEarlierGranter(candidate, current) {
+  const a = candidate?.uid;
+  const b = current?.uid;
+  if (a != null && b != null && a !== b) {
+    if (typeof a === 'number' && typeof b === 'number') return a < b;
+    return String(a) < String(b);
+  }
+  return false;
+}
+
+function makeInstance(unit, g, grantedBy = null, sharedCap = false) {
   const bb = g.bb || {};
   // a 规程 指令 may raise the per-battle cap (unit.commandLayerCapBonus, bandCommands.js)
   const cap = S.num(bb.max_add_count_per_battle, 0) > 0
     ? S.num(bb.max_add_count_per_battle) + S.num(unit.commandLayerCapBonus) : Infinity;
-  // each copy keeps its own per-battle cap: a copy another granter handed over counts apart (two 华法琳 behind one
-  // operator: 「每场战斗至多14层」 each, as fields.js layerAllowanceOf already credits them)
-  const from = grantedBy && grantedBy.unit !== unit ? `@${grantedBy.unit.id}` : '';
+  // each copy keeps its own per-battle cap unless merged as a shared-cap front grant
+  const from = !sharedCap && grantedBy && grantedBy.unit !== unit ? `@${grantedBy.unit.id}` : '';
   return {
     unit, g, gid: g.garrisonId, key: g.effectKey, bb, bbStr: g.bbStr || {}, grantedBy,
     cap, capKey: `gar:${g.garrisonId}:${unit.id}${from}`, cnt: 0, k: -1,
@@ -173,6 +182,7 @@ export function install(battle) {
   battle.onArrival((unit) => installLate(battle, unit));
 
   const all = [];
+  const mergedFrontGrants = new Map();
   const add = (unit, g, grantedBy = null) => {
     let set = battle._garOwned.get(unit);
     if (!set) { set = new Set(); battle._garOwned.set(unit, set); }
@@ -184,6 +194,37 @@ export function install(battle) {
     const key = grantedBy && grantedBy.unit !== unit ? `${g.garrisonId}@${grantedBy.unit.id}:${grantedBy.gid}` : g.garrisonId;
     if (set.has(key)) return null;
     set.add(key);
+    // In 规程 (regulationLayers), multiple same-tier front-granted garrison_add_bond traits on the same carrier
+    // (e.g. two normal or two elite 华法琳 facing one operator) share one per-battle cap while stacking per-trigger
+    // step (+2,+2,+2,+1 = 7 in 4 triggers, so 阿米娅 triggers 4 times instead of 7). Different tiers have distinct
+    // garrisonIds and remain independent instances whose caps stack.
+    const mergeSharedFront = Boolean(
+      battle.data?.regulationLayers
+      && grantedBy && grantedBy.unit !== unit
+      && grantedBy.g.battleRuneKey === 'give_garrison_to_front'
+      && g.bbStr?.garrison_type === 'garrison_add_bond',
+    );
+    if (mergeSharedFront) {
+      let byGid = mergedFrontGrants.get(unit);
+      if (!byGid) { byGid = new Map(); mergedFrontGrants.set(unit, byGid); }
+      const existing = byGid.get(g.garrisonId);
+      if (existing) {
+        existing.grantStack = (existing.grantStack || 1) + 1;
+        if (!existing.duplicateGranters) existing.duplicateGranters = [];
+        if (isEarlierGranter(grantedBy.unit, existing.grantedBy?.unit)) {
+          if (existing.grantedBy?.unit) existing.duplicateGranters.push(existing.grantedBy.unit);
+          existing.grantedBy = grantedBy;
+        } else {
+          existing.duplicateGranters.push(grantedBy.unit);
+        }
+        return null;
+      }
+      const it = makeInstance(unit, g, grantedBy, true);
+      byGid.set(g.garrisonId, it);
+      all.push(it);
+      battle._garInstances.push(it);
+      return it;
+    }
     const it = makeInstance(unit, g, grantedBy);
     all.push(it);
     battle._garInstances.push(it);
@@ -268,11 +309,13 @@ function targetBonds(battle, it) {
 
 function amountOf(battle, it) {
   const bb = it.bb;
+  let base;
   switch (it.bbStr.bond_add_type) {
-    case 'by_charcount_samerow': return S.rowMates(battle, it.unit).length * S.num(bb.bond_add_count_multi, S.num(bb.bond_add_count, 1));
-    case 'by_charlevel': return S.tierOf(it.unit) * S.num(bb.bond_add_count, 1);
-    default: return S.num(bb.bond_add_count, 0);
+    case 'by_charcount_samerow': base = S.rowMates(battle, it.unit).length * S.num(bb.bond_add_count_multi, S.num(bb.bond_add_count, 1)); break;
+    case 'by_charlevel': base = S.tierOf(it.unit) * S.num(bb.bond_add_count, 1); break;
+    default: base = S.num(bb.bond_add_count, 0); break;
   }
+  return base * (it.grantStack || 1);
 }
 
 function conditionMet(battle, it) {

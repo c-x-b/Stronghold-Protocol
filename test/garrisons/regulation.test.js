@@ -1088,6 +1088,79 @@ test('ADD_BOND grants stack per granter: two 精锐阿米娅 behind one operator
   assert.deepEqual(gain('garrison_114_b', 'garrison_114_b'), { n: 5, copies: 2 }, 'two elites: +2 +2 (the second was dropped)');
 });
 
+test('regulation 华法琳 same-tier front grants share one cap and multiply step; normal + elite stack independently', () => {
+  const castDeltas = (h, u, casts) => {
+    const out = [];
+    let prev = lg(h, 'yanShip');
+    for (let i = 0; i < casts; i++) {
+      h.b.emit('skillStart', { unit: u, skillId: 'sk' });
+      const cur = lg(h, 'yanShip');
+      out.push(cur - prev);
+      prev = cur;
+    }
+    return out;
+  };
+
+  // Two normal 华法琳 facing one operator: shared 7-layer cap, +2/+2/+2/+1 (4 triggers); lowest uid is canonical owner
+  const twoNormal = battle([
+    { id: 'op', row: 10, col: 4, bonds: ['yanShip'], uid: 10 },
+    { id: 'wHigh', g: ['garrison_122_a'], row: 10, col: 3, dir: 'RIGHT', uid: 300 },
+    { id: 'wLow', g: ['garrison_122_a'], row: 10, col: 5, dir: 'LEFT', uid: 100 },
+  ], { yanShip: B(0) });
+  const mergedNormal = twoNormal.b._garInstances.filter((x) => x.unit === twoNormal.unit('op') && x.gid === 'garrison_143_a');
+  assert.equal(mergedNormal.length, 1, 'two normal 华法琳 merge into one shared-cap instance');
+  assert.equal(mergedNormal[0].grantStack, 2);
+  assert.equal(mergedNormal[0].grantedBy.unit.uid, 100, 'lowest uid is chosen as primary granter');
+  assert.deepEqual(mergedNormal[0].duplicateGranters.map((u) => u.uid), [300]);
+  assert.deepEqual(castDeltas(twoNormal, twoNormal.unit('op'), 6), [2, 2, 2, 1, 0, 0]);
+  assert.equal(lg(twoNormal, 'yanShip'), 7);
+
+  // Two normal 华法琳 + one normal 阿米娅: 阿米娅 triggers 4 times -> +3/+3/+3/+2 = 11
+  const twoNormalAmiya = battle([
+    { id: 'op', row: 10, col: 4, bonds: ['yanShip'] },
+    { id: 'wL', g: ['garrison_122_a'], row: 10, col: 3, dir: 'RIGHT' },
+    { id: 'wR', g: ['garrison_122_a'], row: 10, col: 5, dir: 'LEFT' },
+    { id: 'amiya', g: ['garrison_114_a'], row: 9, col: 4, dir: 'UP' },
+  ], { yanShip: B(0) });
+  assert.deepEqual(castDeltas(twoNormalAmiya, twoNormalAmiya.unit('op'), 6), [3, 3, 3, 2, 0, 0]);
+  assert.equal(lg(twoNormalAmiya, 'yanShip'), 11);
+
+  // Two elite 华法琳 + one normal 阿米娅: shared 14-layer cap, +5/+5/+5/+3 = 18
+  const twoEliteAmiya = battle([
+    { id: 'op', row: 10, col: 4, bonds: ['yanShip'] },
+    { id: 'wL', g: ['garrison_122_b'], row: 10, col: 3, dir: 'RIGHT' },
+    { id: 'wR', g: ['garrison_122_b'], row: 10, col: 5, dir: 'LEFT' },
+    { id: 'amiya', g: ['garrison_114_a'], row: 9, col: 4, dir: 'UP' },
+  ], { yanShip: B(0) });
+  assert.deepEqual(castDeltas(twoEliteAmiya, twoEliteAmiya.unit('op'), 6), [5, 5, 5, 3, 0, 0]);
+  assert.equal(lg(twoEliteAmiya, 'yanShip'), 18);
+
+  // One normal + one elite 华法琳 + one normal 阿米娅: distinct garrisonIds, caps stack -> (7+7) + (14+7) = 35
+  const mixedAmiya = battle([
+    { id: 'op', row: 10, col: 4, bonds: ['yanShip'] },
+    { id: 'wN', g: ['garrison_122_a'], row: 10, col: 3, dir: 'RIGHT' },
+    { id: 'wE', g: ['garrison_122_b'], row: 10, col: 5, dir: 'LEFT' },
+    { id: 'amiya', g: ['garrison_114_a'], row: 9, col: 4, dir: 'UP' },
+  ], { yanShip: B(0) });
+  assert.equal(
+    mixedAmiya.b._garInstances.filter((x) => x.unit === mixedAmiya.unit('op') && x.gid.startsWith('garrison_143')).length,
+    2,
+    'normal + elite stay separate instances',
+  );
+  assert.deepEqual(castDeltas(mixedAmiya, mixedAmiya.unit('op'), 8), [5, 5, 5, 5, 5, 5, 5, 0]);
+  assert.equal(lg(mixedAmiya, 'yanShip'), 35);
+
+  // One normal 华法琳 + two normal 阿米娅: 7 triggers * (1 + 2) = 21
+  const oneNormalTwoAmiya = battle([
+    { id: 'op', row: 10, col: 4, bonds: ['yanShip'] },
+    { id: 'wN', g: ['garrison_122_a'], row: 10, col: 3, dir: 'RIGHT' },
+    { id: 'a1', g: ['garrison_114_a'], row: 10, col: 5, dir: 'LEFT' },
+    { id: 'a2', g: ['garrison_114_a'], row: 9, col: 4, dir: 'UP' },
+  ], { yanShip: B(0) });
+  assert.deepEqual(castDeltas(oneNormalTwoAmiya, oneNormalTwoAmiya.unit('op'), 8), [3, 3, 3, 3, 3, 3, 3, 0]);
+  assert.equal(lg(oneNormalTwoAmiya, 'yanShip'), 21);
+});
+
 test('garrison_124 grants 不屈 on a 傀儡 swap; a charger selfdead does not', () => {
   const h = battle(
     [{ id: 'op', g: ['garrison_124_a'], row: 10, col: 4, bonds: ['indomShip'], profession: 'SPECIAL', subProfessionId: 'dollkeeper' }],
