@@ -266,8 +266,9 @@ function applyStackMax(battle, it) {
   const need = ids(it.bbStr.filter_bond_ids);
   const bySelf = S.num(it.bb.filter_bond_by_self, 0) === 1;
   const mine = new Set(S.unitBonds(it.unit));
-  const flat = Object.prototype.hasOwnProperty.call(it.bb, 'max_add');
-  const factor = Object.prototype.hasOwnProperty.call(it.bb, 'max_factor');
+  const add = Object.prototype.hasOwnProperty.call(it.bb, 'max_add') ? S.num(it.bb.max_add, 0) : 0;
+  const factor = Object.prototype.hasOwnProperty.call(it.bb, 'max_factor') ? S.num(it.bb.max_factor, 0) : 0;
+  if (!add && !factor) return;
   for (const t of battle.allyUnits) {
     if (!S.isOp(t) || t.ownerId !== it.unit.ownerId || !S.onField(t)) continue;
     if (bySelf && t === it.unit) continue;
@@ -278,8 +279,16 @@ function applyStackMax(battle, it) {
     if (!global && !S.onKeys(t, keys)) continue;
     for (const inst of battle._garInstances || []) {
       if (inst.unit !== t || !Number.isFinite(inst.cap)) continue;
-      if (flat) inst.cap += S.num(it.bb.max_add, 0);
-      else if (factor) inst.cap = Math.floor(inst.cap * (1 + S.num(it.bb.max_factor, 0)));
+      // act3autochess_gar_effect_bondstackmax[add] accumulates two independent shared blackboard fields on the receiver
+      // (max_add_count_per_battle_modify_factor and max_add_count_per_battle_modify_add); live V3_1 / V3_1_1 battle
+      // layer caps match ceil(base * (1 + factorSum)) + addSum regardless of carrier order.
+      if (inst._capBase == null) inst._capBase = inst.cap;
+      if (factor) inst._capFactor = (inst._capFactor || 0) + factor;
+      if (add) inst._capAdd = (inst._capAdd || 0) + add;
+      const scaled = inst._capFactor && inst._capBase > 0
+        ? Math.ceil(inst._capBase * (1 + inst._capFactor) - 1e-9)
+        : inst._capBase;
+      inst.cap = Math.max(0, scaled) + (inst._capAdd || 0);
     }
   }
 }

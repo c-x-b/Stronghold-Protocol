@@ -765,6 +765,60 @@ test('bondstackmax filter_bond_ids matches ANY listed bond (garrison_227: 【谢
   assert.equal(it.cap, 8, 'neither listed bond: no raise');
 });
 
+test('bondstackmax rounds max_factor up with ceil, sums factors additively, and keeps max_add order-independent', () => {
+  const capOf = (h, id, gid) => h.b._garInstances.find((x) => x.unit === h.unit(id) && x.gid === gid).cap;
+
+  // Mon3tr +30% / +60% on fractional targets: ceil(7*1.3)=10, ceil(14*1.3)=19, ceil(16*1.3)=21, ceil(16*1.6)=26
+  const m3 = battle([
+    { id: 'm3', g: ['garrison_153_a', 'garrison_157_a'], row: 10, col: 5 },
+    { id: 'w1', g: ['garrison_143_a'], row: 10, col: 4, bonds: ['lethaniaShip'] }, // base 7
+    { id: 'w2', g: ['garrison_143_b'], row: 11, col: 4, bonds: ['lethaniaShip'] }, // base 14
+    { id: 'eb', g: ['garrison_08_b'], row: 10, col: 6, bonds: ['lethaniaShip'] },  // base 16
+  ], { lethaniaShip: B(0) });
+  assert.equal(capOf(m3, 'w1', 'garrison_143_a'), 10);
+  assert.equal(capOf(m3, 'w2', 'garrison_143_b'), 19);
+  assert.equal(capOf(m3, 'eb', 'garrison_08_b'), 21);
+
+  const m3b = battle([
+    { id: 'm3b', g: ['garrison_153_b', 'garrison_157_b'], row: 10, col: 5 },
+    { id: 'eb', g: ['garrison_08_b'], row: 10, col: 6, bonds: ['lethaniaShip'] }, // base 16
+  ], { lethaniaShip: B(0) });
+  assert.equal(capOf(m3b, 'eb', 'garrison_08_b'), 26);
+
+  // 凛御银灰 +75% on fractional targets: ceil(7*1.75)=13, ceil(14*1.75)=25
+  for (const [gid, expected] of [['garrison_143_a', 13], ['garrison_143_b', 25]]) {
+    const sa = battle([
+      { id: 'sa', g: ['garrison_227_a'], row: 10, col: 4 },
+      { id: 'front', g: [gid], row: 10, col: 5, bonds: ['skillfulShip'] },
+    ], { skillfulShip: B(0) });
+    assert.equal(capOf(sa, 'front', gid), expected, gid);
+  }
+
+  // Mon3tr (+30%) + 薇薇安娜 (+7): ceil(base * 1.3) + 7 regardless of unit order
+  const m3Unit = { id: 'm3', g: ['garrison_153_a', 'garrison_157_a'], row: 10, col: 5 };
+  const vivUnit = { id: 'viv', g: ['garrison_152_a', 'garrison_156_a'], row: 10, col: 7, bonds: ['lethaniaShip'] };
+  const targets = [
+    { id: 'eb', g: ['garrison_08_a'], row: 10, col: 4, bonds: ['lethaniaShip'] },  // base 8 -> 11 + 7 = 18
+    { id: 'w1', g: ['garrison_143_a'], row: 11, col: 5, bonds: ['lethaniaShip'] }, // base 7 -> 10 + 7 = 17
+    { id: 'w2', g: ['garrison_143_b'], row: 11, col: 4, bonds: ['lethaniaShip'] }, // base 14 -> 19 + 7 = 26
+  ];
+  for (const order of [[m3Unit, vivUnit, ...targets], [vivUnit, m3Unit, ...targets]]) {
+    const h = battle(order, { lethaniaShip: B(0) });
+    assert.equal(capOf(h, 'eb', 'garrison_08_a'), 18);
+    assert.equal(capOf(h, 'w1', 'garrison_143_a'), 17);
+    assert.equal(capOf(h, 'w2', 'garrison_143_b'), 26);
+  }
+
+  // Additive max_factor stacking without IEEE-754 overshoot: 3 × (+30%) on base 10 = ceil(10 * 1.9) = 19 (not 20)
+  const threeM3 = battle([
+    { id: 'm1', g: ['garrison_153_a', 'garrison_157_a'], row: 10, col: 4 },
+    { id: 'm2', g: ['garrison_153_a', 'garrison_157_a'], row: 10, col: 6 },
+    { id: 'm3', g: ['garrison_153_a', 'garrison_157_a'], row: 11, col: 5 },
+    { id: 't', g: ['garrison_124_a'], row: 10, col: 5, bonds: ['indomShip'] }, // base 10
+  ], { indomShip: B(0) });
+  assert.equal(capOf(threeM3, 't', 'garrison_124_a'), 19, 'three +30% factors sum additively without float overshoot');
+});
+
 test('addsp payloads: freeze, skill, kill, and death; garrison_155 grants no 谢拉格 layers', () => {
   const freeze = battle(
     [{ id: 'op', g: ['garrison_155_a', 'garrison_154_a'], row: 10, col: 4, bonds: ['kjeragShip'] }],
