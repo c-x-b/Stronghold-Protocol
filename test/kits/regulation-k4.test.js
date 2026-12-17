@@ -132,6 +132,28 @@ function foe(h, pos) {
 }
 
 describe('regulation K4 shared kits', { concurrency: 1 }, () => {
+  test('V3_1 深海直觉 still benefits the squad while 安哲拉 is down', (t) => {
+    const h = field(t, [
+      { charId: 'char_218_cuttle', row: 10, col: 4 },
+      { charId: 'char_4145_ulpia', row: 10, col: 5 },
+      { charId: 'char_437_mizuki', row: 10, col: 6 },
+    ]);
+    const cuttle = h.unit(1);
+    const bonus = DATA.chess[chessId('char_218_cuttle')].talents[0].bb.attack_speed;
+    h.run(1);
+    assert.equal(cuttle.s.aspd, 100 + bonus);
+    h.b.dealDamage({ source: null, target: cuttle, amount: 1e9, type: 'true' });
+    h.run(2);
+    assert.equal(cuttle.alive, false);
+    assert.equal(h.unit(2).s.aspd, 100 + bonus);
+    assert.equal(h.unit(3).s.aspd, 100, '阿戈尔 alone is not 深海猎人');
+    h.b.redeploy(cuttle, { free: true });
+    h.run(1);
+    assert.equal(cuttle.alive, true);
+    assert.equal(cuttle.s.aspd, 100 + bonus);
+    assert.equal(h.unit(2).s.aspd, 100 + bonus);
+  });
+
   test('every selectable skill of the 77 is authored, and the kit is that operator', (t) => {
     use(t);
     const bad = [];

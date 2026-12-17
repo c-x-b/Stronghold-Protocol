@@ -31,7 +31,18 @@ function cuttle(_bb, chess, def) {
   return {
     skills, skill,
     install(battle, unit) {
-      if (aspd) installAura(battle, unit, { key: 'cuttle:abyss', select: isAbyssal, mods: { aspd }, value: aspd });
+      if (aspd && battle.data.raw?.config?.version?.id === 'act3autochess@V3_1') {
+        // 编入队伍时: V3_1 hunters retain the bonus through the source's knock-out and redeployment.
+        const give = (a) => {
+          if (a?.kind !== 'op' || a.ownerId !== unit.ownerId || !isAbyssal(a)) return;
+          if ((a.findBuff('cuttle:abyss')?.mods.aspd ?? 0) >= aspd) return;
+          battle.addBuff(a, { key: 'cuttle:abyss', mods: { aspd }, persist: true, allowDead: true, source: unit });
+        };
+        for (const a of battle.allyUnits) give(a);
+        battle.on('deploy', (ctx) => give(ctx.unit), { owner: unit });
+      } else if (aspd) {
+        installAura(battle, unit, { key: 'cuttle:abyss', select: isAbyssal, mods: { aspd }, value: aspd });
+      }
       const ds = num(tb.damage_scale);
       if (ds > 0 && tb.max_dist != null) {
         const lo = num(tb.min_dist), hi = num(tb.max_dist, 4);
