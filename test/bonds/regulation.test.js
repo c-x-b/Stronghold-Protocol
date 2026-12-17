@@ -1233,6 +1233,22 @@ describe('规程·序列Ⅰ bonds', { concurrency: 1 }, () => {
     assert.ok(itemGrants(h2.b, h2.unit('reg_vic_n')).some((g) => g.lent), 'shared equip');
   });
 
+  test('阿戈尔 V3_1 devours each target’s own cultivated base ATK once along a chain', (t) => {
+    const pieces = [500, 604, 875].map((atk, i) => {
+      const p = piece('reg_eg_atk_' + i, ['egirShip'], { col: 3 + i, stats: { atk }, hp: 20000 });
+      Object.assign(p.place, { dir: 'RIGHT', cultivate: [1, 3, 1][i] });
+      return p;
+    });
+    const h = fight(t, { bonds: { egirShip: bond(3) }, pieces });
+    h.step();
+    const tail = 875 * 1.05;
+    close(h.unit(3).s.atk, tail, 'unmarked base');
+    close(h.unit(2).s.atk, 604 * 1.10 + tail, 'lower cultivation target');
+    close(h.unit(1).s.atk, 500 * 1.05 + 604 * 1.10 + tail, 'higher cultivation target and shared tail');
+    h.b.addBuff(h.unit(1), { key: 'test:pct', mods: { atkPct: 0.5 } });
+    close(h.unit(1).s.atk, 500 * 1.05 * 1.5 + 604 * 1.10 + tail, 'only own ATK scales with ATK%');
+  });
+
   test('阿戈尔 redeploys at 6 and stays down at 5; 阿戈尔_2 switches from the bench instead', (t) => {
     const low = fight(t, {
       bonds: { egirShip: bond(5, 0, 1) },

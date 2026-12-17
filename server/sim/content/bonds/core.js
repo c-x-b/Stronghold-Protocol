@@ -426,7 +426,7 @@ function egirDownAtStart(battle, u) {
  * marker as usual. Each devoured operator adds its tier to 阿戈尔 once (IN_BATTLE gain, disabled in 联防 / boss fields).
  * Tokens / devices / empty tiles are never devoured.
  */
-function devour(battle, pid, bb, members) {
+function devour(battle, pid, bb, members, inheritCultivation) {
   // 联防: an operator down at the end of its own combat (carryState.down — Battle.start forced it out right before
   // battleStart, FORCED_EXIT) takes part in the devour as if it stood on its tile: it marks in its turn, it is "the unit
   // in front" of another (the chain goes on through it when it is a member), its base ATK / block count for its marker
@@ -469,7 +469,15 @@ function devour(battle, pid, bb, members) {
     markedBy.set(m, mine);
     if (!mine.length) continue;
     let atk = 0, block = 0;
-    for (const t of mine) { atk += num(t.base.atk, 0); block += num(t.base.blockCnt, 0); marks.push([m, t]); }
+    // V3_1 live panels: each target contributes its own cultivated base, without its buffs or inherited ATK.
+    // _recalc multiplies atkFinal by the marker's cultivation, so cancel that factor on the inherited part.
+    const markerMul = m.cultMul?.atk ?? 1;
+    for (const t of mine) {
+      const scale = inheritCultivation ? (t.cultMul?.atk ?? 1) / markerMul : 1;
+      atk += num(t.base.atk, 0) * scale;
+      block += num(t.base.blockCnt, 0);
+      marks.push([m, t]);
+    }
     const mods = {};
     if (trench && S.itemsOf(m).some((id) => id.replace(/_[ab]$/, '') === trench.equip_chess_id)) {
       // "等量生命值": the victims' base max HP (AssignAttributeRawDataIntoBlackboard, as for the ATK), a 最终加算 like it
@@ -559,7 +567,8 @@ function installEgir(battle, pid, bb, members, opts = {}) {
   battle.on('battleStart', () => {
     start.depth++;
     try {
-      devour(battle, pid, bb, members);
+      const inheritCultivation = opts.respawn !== false && S.gameData().config?.version?.id === 'act3autochess@V3_1';
+      devour(battle, pid, bb, members, inheritCultivation);
     } finally {
       start.depth--;
       if (--start.passes <= 0) for (const flush of start.flush.splice(0)) flush();
