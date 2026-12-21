@@ -71,7 +71,14 @@ function battle(units, bonds = {}, extra = {}) {
   const h = makeBattle({
     seed: extra.seed || 1, bonds, kind: extra.kind, flags: extra.flags,
     data: new DataSource({ ...RAW, chess, enemies: { e_dummy: enemyRec({ key: 'e_dummy', hp: 8000, speed: 0, atk: 0 }) } }),
-    units: units.map((u) => ({ chessId: u.id, row: u.row, col: u.col, uid: u.uid, ...(u.dir ? { dir: u.dir } : {}) })),
+    units: units.map((u) => ({
+      chessId: u.id,
+      row: u.row,
+      col: u.col,
+      uid: u.uid,
+      ...(u.dir ? { dir: u.dir } : {}),
+      ...(u.commandLayerCapBonus ? { commandLayerCapBonus: u.commandLayerCapBonus } : {}),
+    })),
     autoFinish: false, timeLimit: 60,
   });
   if (extra.step !== false) h.step(1);
@@ -817,6 +824,41 @@ test('bondstackmax rounds max_factor up with ceil, sums factors additively, and 
     { id: 't', g: ['garrison_124_a'], row: 10, col: 5, bonds: ['indomShip'] }, // base 10
   ], { indomShip: B(0) });
   assert.equal(capOf(threeM3, 't', 'garrison_124_a'), 19, 'three +30% factors sum additively without float overshoot');
+});
+
+test('bondstackmax scales base cap before adding flat commandLayerCapBonus', () => {
+  const capOf = (h, id, gid) => h.b._garInstances.find((x) => x.unit === h.unit(id) && x.gid === gid).cap;
+
+  // Mon3tr (+30%) + commandLayerCapBonus (+10) + 薇薇安娜 (+7) on base 7 / 8:
+  // ceil(7 * 1.3) + 10 + 7 = 27, ceil(8 * 1.3) + 10 + 7 = 28 (command bonus is not multiplied by 1.3)
+  const m3 = { id: 'm3', g: ['garrison_153_a', 'garrison_157_a'], row: 10, col: 5 };
+  const viv = { id: 'viv', g: ['garrison_152_a', 'garrison_156_a'], row: 10, col: 7, bonds: ['lethaniaShip'] };
+  const targets = [
+    { id: 'w1', g: ['garrison_143_a'], row: 11, col: 5, bonds: ['lethaniaShip'], commandLayerCapBonus: 10 },
+    { id: 'eb', g: ['garrison_08_a'], row: 10, col: 4, bonds: ['lethaniaShip'], commandLayerCapBonus: 10 },
+  ];
+  for (const order of [[m3, viv, ...targets], [viv, m3, ...targets]]) {
+    const h = battle(order, { lethaniaShip: B(0) });
+    assert.equal(capOf(h, 'w1', 'garrison_143_a'), 27);
+    assert.equal(capOf(h, 'eb', 'garrison_08_a'), 28);
+  }
+
+  // Mon3tr (+60%) + 凛御银灰 (+75%) + commandLayerCapBonus (+13) on base 7 / 14:
+  // ceil(7 * 2.35) + 13 = 30, ceil(14 * 2.35) + 13 = 46
+  for (const [gid, expected] of [['garrison_143_a', 30], ['garrison_143_b', 46]]) {
+    const dual = battle([
+      { id: 'm3b', g: ['garrison_153_b', 'garrison_157_b'], row: 10, col: 5 },
+      { id: 'sa', g: ['garrison_227_a'], row: 10, col: 3 },
+      { id: 'front', g: [gid], row: 10, col: 4, bonds: ['skillfulShip'], commandLayerCapBonus: 13 },
+    ], { skillfulShip: B(0) });
+    assert.equal(capOf(dual, 'front', gid), expected, gid);
+  }
+
+  // Command bonus alone (no bondstackmax carrier) still applies flatly: 7 + 10 = 17
+  const cmdOnly = battle([
+    { id: 'w1', g: ['garrison_143_a'], row: 10, col: 4, bonds: ['lethaniaShip'], commandLayerCapBonus: 10 },
+  ], { lethaniaShip: B(0) });
+  assert.equal(capOf(cmdOnly, 'w1', 'garrison_143_a'), 17);
 });
 
 test('addsp payloads: freeze, skill, kill, and death; garrison_155 grants no 谢拉格 layers', () => {
