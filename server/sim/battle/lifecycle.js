@@ -6,6 +6,33 @@
 import { FORCED_EXIT, MAX_BATTLE_TIME } from '../constants.js';
 import { noteAttackCommit, updateAlly, updateEnemy } from '../ai.js';
 
+// [ASSUMED] In V3.1.1 multiplayer regular waves the SP bars grow during deployment, before DP starts.
+// Video and early SP readings fit 2 + 0.1 * round seconds from the first operator, five ticks between
+// operators. Only natural recovery runs here. Combat time, buffs, actions, DP and spawns stay at the origin.
+function recoverDeploymentSp(battle, lists, seq0) {
+  if (battle.kind !== 'normal' || battle.modeId !== 'mode_multi_abyss'
+      || battle.data.raw?.config?.version?.id !== 'act3autochess@V3_1_1'
+      || !Number.isInteger(battle.round) || battle.round < 1 || battle.round > 13) return;
+  const lastSeq = battle._deploySeq;
+  for (const list of lists) {
+    let ticks = 60 + 3 * battle.round;
+    for (const u of list) {
+      if (u.kind !== 'op' || u.deploySeq <= seq0) continue;
+      // An attack- or hurt-recovery operator still takes a deployment slot. Devices and tokens do not.
+      const seq = u.deploySeq;
+      if (seq <= lastSeq && !Number.isFinite(u.carry?.sp) && u.skill?.spType === 'time') {
+        battle._safe(() => {
+          const opening = { deployment: seq };
+          for (let i = 0; i < ticks && u.alive && u.deployed && u.deploySeq === seq; i++) {
+            u.skill.recoverTimeSp(battle.dt, opening);
+          }
+        }, 'deploymentSp', u);
+      }
+      ticks -= 5;
+    }
+  }
+}
+
 export class BattleLifecycle {
   start() {
     if (this.started) return;
@@ -52,6 +79,7 @@ export class BattleLifecycle {
         this._safe(() => { u.hp = 0; this.retreat(u, { reason: FORCED_EXIT }); }, 'forcedExit', u);
       }
     }
+    recoverDeploymentSp(this, lists, seq0);
     this.emit('battleStart', {});
     // 联防 restores the previous phase's state after all opening effects have established the new stats. In
     // particular, Egir rebuilds devour attributes without charging carried targets for its opening damage again.

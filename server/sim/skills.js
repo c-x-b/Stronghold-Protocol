@@ -405,7 +405,7 @@ export class SkillRuntime {
 
   /** Add SP (fires the `spGain` hook). Ignored while a duration/ammo/toggle skill runs (its bar shows the skill). */
   // ignoreLock is reserved for explicitly documented exceptions (黄沙罗盘), not ordinary SP gifts.
-  gainSp(amount, reason = 'time', silent = false, { ignoreLock = false } = {}) {
+  gainSp(amount, reason = 'time', silent = false, { ignoreLock = false, deployment } = {}) {
     if (this.noSkill || this.kind === 'passive' || !(amount > 0)) return 0;
     if (((this.active && this.isTimed) || this._castLocksSp()) && reason !== 'init' && !ignoreLock) return 0;
     // 阻回 (the operators' 凋亡 burst, attack/element.js): "停止并阻止任意形式的技力回复" — no SP of any kind (time, attack, hurt, gifts)
@@ -417,6 +417,8 @@ export class SkillRuntime {
     if (!silent && b._hooks.spGain) {
       const ctx = { unit: this.unit, amount: amt, reason, skill: this };
       b.emit('spGain', ctx);
+      // An opening gain belongs to the original deployment, even if a hook replaces it on the same tick.
+      if (deployment != null && (!this.unit.alive || !this.unit.deployed || this.unit.deploySeq !== deployment)) return 0;
       amt = Number.isFinite(ctx.amount) ? ctx.amount : 0;
       if (!(amt > 0)) return 0;
       // handlers may change the cost (spCostMul), end the skill or kill the unit: re-read, never use a stale cost
@@ -583,6 +585,20 @@ export class SkillRuntime {
     if (this.active && this.ammoLeft > this.ammoMax) this.ammoMax = this.ammoLeft;
   }
 
+  /** One tick of natural recovery, without running skill timers or evaluating triggers. */
+  recoverTimeSp(dt, options) {
+    const u = this.unit;
+    // natural SP recovery stops only under 阻回 (noSp; a running timed skill holds it too, and the tick a skill or clip
+    // that held it ends: `_spHeldAt`, below) — not while 晕眩 / 冻结 / 浮空
+    // keep the unit from acting: PRTS 技能 "在阻回状态或技力条已满时，保留剩余冷却时间，计时暂停"; PRTS 异常效果 STUNNED
+    // "无法攻击、释放技能、阻挡敌人类单位" says nothing of SP (community report #18: 洛洛's S2 self-stun froze her SP)
+    if (this.spType === 'time' && !(this.active && this.isTimed) && !this._castLocksSp() && this._spHeldAt !== this.battle.tickCount
+      && !u.s.flags.noSp && u.alive && u.deployed && !u.hidden) {
+      const rate = u.s.spRecovery;
+      if (rate > 0) this.gainSp(rate * dt, 'time', false, options);
+    }
+  }
+
   /** Per-tick update: durations, SP regen, tick-based triggers. */
   tick(dt) {
     if (this.noSkill) return;
@@ -603,15 +619,7 @@ export class SkillRuntime {
     } else if (this.active && this.kind === 'passive' && this.spec.onTick) {
       this._call('onTick', { dt });
     }
-    // natural SP recovery stops only under 阻回 (noSp; a running timed skill holds it too, and the tick a skill or clip
-    // that held it ends: `_spHeldAt`, below) — not while 晕眩 / 冻结 / 浮空
-    // keep the unit from acting: PRTS 技能 "在阻回状态或技力条已满时，保留剩余冷却时间，计时暂停"; PRTS 异常效果 STUNNED
-    // "无法攻击、释放技能、阻挡敌人类单位" says nothing of SP (community report #18: 洛洛's S2 self-stun froze her SP)
-    if (this.spType === 'time' && !(this.active && this.isTimed) && !this._castLocksSp() && this._spHeldAt !== this.battle.tickCount
-      && !u.s.flags.noSp && u.alive && u.deployed && !u.hidden) {
-      const rate = u.s.spRecovery;
-      if (rate > 0) this.gainSp(rate * dt, 'time');
-    }
+    this.recoverTimeSp(dt);
     if (!u.canAct) return;
     // PRTS 卫戍协议/帮助, removed 2026-03-14: 斩业星熊 S3 closes after half its duration
     // when an enemy is in its running range. Use the manual close so the kit enters 临死模式.
