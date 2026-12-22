@@ -34,7 +34,9 @@
 //   like an enemy in each of these enemy conditions for a skill that acts on it (`_allyTargetIn`, `allyTargetsOk` — the
 //   owner's rule of 2026-10-08): one that acts through the unit's own attacks, or whose kit flags `allyTargets: true` (its
 //   selectors take ally targets too); a skill that picks its own victims among enemies only is not opened by it.
-// Automatic operations cool down (constants.js AUTO_OP_COOLDOWN, "自动操作具有3s冷却，在完成一次操作或作战开始时部署的单位
+// In tested V3.1.1 multiplayer waves, the common MANUAL rules below run once per player check instead of every
+// tick / before an attack. DEFAULT tests range then too. A successful operation skips ten later visits to this
+// instance. Outside that path, automatic operations cool down (AUTO_OP_COOLDOWN, "自动操作具有3s冷却，在完成一次操作或作战开始时部署的单位
 //   将进入冷却"): the engine auto-casts a MANUAL skill (def.skillType) no sooner than 3 s after its previous cast (so a
 //   charged skill spends its charges 3 s apart) or after the unit's deployment at the battle start (Battle._deploy
 //   `initial`). AUTO skills are exempt; a kit with its own automatic cast checks `opCooling`; a cast made by activate()
@@ -177,6 +179,8 @@ export class SkillRuntime {
     this.opReadyAt = -Infinity;   // no automatic cast before this battle time (AUTO_OP_COOLDOWN)
     this.holdUntil = -Infinity;   // (see `holding`)
     this.opening = null;          // the strike frames of the clip it opens with, not yet made (`_openTick`)
+    this._skipChecks = 0;
+    this._operationTick = -1;
     this.nextCastAt = -Infinity;  // instant / charges with no attack of its own: no cast from the tick before (GitHub #298)
     if (this.kind === 'passive') this.baseSpCost = 0;
     this._spCostMul = 1;          // content may set spCostMul (e.g. 绝技 ×0.7) — see the accessor below
@@ -351,6 +355,8 @@ export class SkillRuntime {
     this.opReadyAt = -Infinity;   // (Battle._deploy starts the operation cooldown of the battle-start deployment)
     this.holdUntil = -Infinity;   // (see `holding`)
     this.opening = null;
+    this._skipChecks = 0;
+    this._operationTick = -1;
     this.nextCastAt = -Infinity;
     this._spHeldAt = -1;
     if (this.noSkill) return;
@@ -601,7 +607,8 @@ export class SkillRuntime {
 
   /** Per-tick update: durations, SP regen, tick-based triggers. */
   tick(dt) {
-    if (this.noSkill) return;
+    // A scheduled cast just began before this ally phase. Its first duration / recovery step is next tick.
+    if (this.noSkill || this._operationTick === this.battle.tickCount) return;
     const u = this.unit;
     if (this.kind !== 'passive' && this.sp > this.spCost) this._normalize();
     // a 黄条 that starts in this tick (the end of a `windup`) counts from the next one, as one cast directly
@@ -636,27 +643,56 @@ export class SkillRuntime {
       this.end('withdrawn');
       this.addCharge(1);
     }
-    if (!this.ready || u.s.flags.silence) return;
-    if ((this.active && this.isTimed) || this.cast) return;
+    if (!this.usesManualChecks) this._tryTickCast();
+  }
+
+  // TAKE_DAMAGE also has a direct damage callback. Keep it, kit-specific triggers and AUTO skills independent.
+  get usesManualChecks() {
+    return !!this.unit.manualChecks && this.manual && (this.rule === 'DEFAULT' || TICK_RULES.has(this.rule));
+  }
+
+  /** Visit this deployment once. Count even a visit without SP or while disabled, never a skipped list suffix. */
+  checkManualSkill() {
+    if (this._skipChecks > 0) {
+      this._skipChecks--;
+      return false;
+    }
+    const seq = this.unit.deploySeq;
+    if (!this.unit.canAct || !this._tryTickCast(true)) return false;
+    // A skillStart hook can retreat and immediately redeploy the operator. Only the old instance cast.
+    if (this.unit.deploySeq === seq) {
+      this._skipChecks = 10;
+      this._operationTick = this.battle.tickCount;
+    }
+    return true;
+  }
+
+  _tryTickCast(checkDefault = false) {
+    const u = this.unit;
+    if (!this.ready || u.s.flags.silence) return false;
+    if ((this.active && this.isTimed) || this.cast) return false;
     // a cast "next attack" still waits for its attack: another charge now would be spent on the same attack
-    if (this.pending || this._opCooling()) return;
+    if (this.pending || this._opCooling()) return false;
     // an instant / charge skill with no attack of its own is cast at most once per attack interval of its unit
     // (activate sets nextCastAt; GitHub #298): the casts checked here wait for it — the unit's attacks are not touched
-    if (!this.isTimed && !this.spec.attack && this.battle.time < this.nextCastAt - 1e-9) return;
+    if (!this.isTimed && !this.spec.attack && this.battle.time < this.nextCastAt - 1e-9) return false;
     if (TICK_RULES.has(this.rule)) {
-      if (this._tickRuleSatisfied()) this.activate(this.rule);
+      return this._tickRuleSatisfied() && this.activate(this.rule);
     } else if (this.rule !== 'TAKE_DAMAGE' && this.rule !== 'NEVER') {
+      if (checkDefault) return (this.triggerAllies ? this._allyTriggerSatisfied() : this._defaultCondition()) && this.activate('DEFAULT');
       // DEFAULT (and unknown rules) for units that cannot attack right now: check the initial range every tick;
       // content trigger ranges are checked every tick for everyone (nothing may be in the unit's own range)
       const prof = u.profile;
       if (prof && (prof.noAttack || (prof.noAttackUnlessSkill && !this.active))) {
-        if (this._defaultCondition()) this.activate('DEFAULT');
-      } else if (this.triggerRanges.length && !this.healSkill && this._extraTriggerSatisfied(false)) this.activate('DEFAULT');
+        return this._defaultCondition() && this.activate('DEFAULT');
+      }
+      if (this.triggerRanges.length && !this.healSkill && this._extraTriggerSatisfied(false)) return this.activate('DEFAULT');
     }
+    return false;
   }
 
-  /** The automatic operations of a MANUAL skill are cooling down (AUTO_OP_COOLDOWN). */
-  _opCooling() { return this.manual && this.battle.time < this.opReadyAt - 1e-9; }
+  /** A remaining skip count or a time-based operation delay. */
+  _opCooling() { return this.manual && (this._skipChecks > 0 || this.battle.time < this.opReadyAt - 1e-9); }
 
   /** Public form of the operation cooldown, for kits with their own automatic cast of a MANUAL skill. */
   get opCooling() { return this._opCooling(); }
@@ -748,7 +784,7 @@ export class SkillRuntime {
 
   /** Called by the attack loop right before a normal attack/heal. Returns true when the skill fired. */
   onAboutToAttack() {
-    if (!this.ready || this.unit.s.flags.silence) return false;
+    if (this.usesManualChecks || !this.ready || this.unit.s.flags.silence) return false;
     if ((this.active && this.isTimed) || this.cast) return false;
     if (this.rule === 'TAKE_DAMAGE' || this.rule === 'NEVER' || TICK_RULES.has(this.rule)) return false;
     if (this.pending || this._opCooling()) return false;
@@ -788,7 +824,8 @@ export class SkillRuntime {
     this.activations++;
     this.lastStart = this.battle.time;
     const b = this.battle;
-    if (this.manual) this.opReadyAt = b.time + AUTO_OP_COOLDOWN;
+    const checkedSeq = this.usesManualChecks ? u.deploySeq : null;
+    if (this.manual && !this.usesManualChecks) this.opReadyAt = b.time + AUTO_OP_COOLDOWN;
     if (this.isTimed) {
       // SkillSpec `windup` (前摇): the SP is spent now, the 黄条 starts `windup` s later (_windupEnd) — a number, or a
       // function of the cast's ctx returning it (a 前摇 that depends on the cast: 乌尔比安 S3's anchor flight)
@@ -836,12 +873,15 @@ export class SkillRuntime {
       else this._castHit({ hitsAt: [b.time], targets: null }, 0);
     }
     if (b._hooks.skillStart) b.emit('skillStart', { unit: u, skill: this, reason });
+    // Never finish the old operation or set its nextCastAt on a replacement inside a hook.
+    if (checkedSeq != null && u.deploySeq !== checkedSeq) return true;
     // bullets added in skillStart (拉特兰's ×(1.05 + 0.015 × layers), 逃犯引渡手续, talents): the bar's full mark
     // (community report #35: the extra bullets sat above a full bar until fewer than the base count were left)
     if (this.active && this.ammoLeft > this.ammoMax) this.ammoMax = this.ammoLeft;
     if (this.cast && this.active && this.cast.until <= b.time + 1e-9) this._castTick();   // a zero-length clip: hit and end now
     if (!this.isTimed && !this.pending && !this.cast) {
       this.end('instant');
+      if (checkedSeq != null && u.deploySeq !== checkedSeq) return true;
       // an instant / charge skill with no attack of its own (no spec.attack: a throw, a heal, a buff, DP …) waits one
       // attack interval of its unit before it is cast again from the tick (GitHub #298: 引星棘刺 S1 度算浪波, an SP_FULL
       // cast, was recast every tick once 迅捷's refund refilled its bar at once, whatever the attack speed) — on the skill

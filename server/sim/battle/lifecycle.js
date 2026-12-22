@@ -6,13 +6,29 @@
 import { FORCED_EXIT, MAX_BATTLE_TIME } from '../constants.js';
 import { noteAttackCommit, updateAlly, updateEnemy } from '../ai.js';
 
+function regulationWave(battle) {
+  return battle.kind === 'normal' && battle.modeId === 'mode_multi_abyss'
+    && battle.data.raw?.config?.version?.id === 'act3autochess@V3_1_1'
+    && Number.isInteger(battle.round) && battle.round >= 1 && battle.round <= 13;
+}
+
+// AutoChessBattleTrigger: one scan per player every 0.2 s. Stop on the first success, even if later
+// operators still have checks to skip. [ASSUMED] The six-tick grid lines up at tick 3 on the simulator
+// clock, after enemy movement and before ally recovery. This phase fits observed casts, not a data field.
+function checkManualSkills(battle) {
+  for (const list of battle._operationOrder) {
+    for (const u of list) {
+      if (battle._endReq) return;
+      if (!u.alive || !u.deployed || !u.skill?.usesManualChecks) continue;
+      if (battle._safe(() => u.skill.checkManualSkill(), 'checkManualSkill', u)) break;
+    }
+  }
+}
+
 // [ASSUMED] In V3.1.1 multiplayer regular waves the SP bars grow during deployment, before DP starts.
 // Video and early SP readings fit 2 + 0.1 * round seconds from the first operator, five ticks between
 // operators. Only natural recovery runs here. Combat time, buffs, actions, DP and spawns stay at the origin.
 function recoverDeploymentSp(battle, lists, seq0) {
-  if (battle.kind !== 'normal' || battle.modeId !== 'mode_multi_abyss'
-      || battle.data.raw?.config?.version?.id !== 'act3autochess@V3_1_1'
-      || !Number.isInteger(battle.round) || battle.round < 1 || battle.round > 13) return;
   const lastSeq = battle._deploySeq;
   for (const list of lists) {
     let ticks = 60 + 3 * battle.round;
@@ -53,6 +69,12 @@ export class BattleLifecycle {
       const col = ps.mirror ? b.homeC - a.homeC : a.homeC - b.homeC;
       return (rowBottomUp ? a.homeR - b.homeR || col : col || b.homeR - a.homeR) || a.id - b.id;
     }));
+    const regulation = regulationWave(this);
+    if (regulation) {
+      // Preserve the original board order across retreats, moves and redeploys. Limit this to board operators.
+      this._operationOrder = lists.map((list) => list.filter((u) => u.kind === 'op'));
+      for (const list of this._operationOrder) for (const u of list) u.manualChecks = true;
+    }
     // a summon piece flagged `deferDeploy` by content (one its owner's loadout does not make — 赫默 on S1 with a drone
     // piece —, or a skill's summon when shared/constants.js SKILL_SUMMON_START_DEPLOY is off: content/tokens.js
     // dockSkillSummons) stays off the field, its tile reserved (isReservedTile), until content deploys it
@@ -79,7 +101,7 @@ export class BattleLifecycle {
         this._safe(() => { u.hp = 0; this.retreat(u, { reason: FORCED_EXIT }); }, 'forcedExit', u);
       }
     }
-    recoverDeploymentSp(this, lists, seq0);
+    if (regulation) recoverDeploymentSp(this, lists, seq0);
     this.emit('battleStart', {});
     // 联防 restores the previous phase's state after all opening effects have established the new stats. In
     // particular, Egir rebuilds devour attributes without charging carried targets for its opening damage again.
@@ -128,6 +150,7 @@ export class BattleLifecycle {
       this._compactEnemies();
       this._phase('enemyIndex', () => this._buildEnemyIndex());
       this._phase('allies', () => {
+        if (this._operationOrder && this.tickCount % 6 === 3) checkManualSkills(this);
         const list = this.allyUnits;
         for (let i = 0; i < list.length && !this._endReq; i++) {
           const u = list[i];

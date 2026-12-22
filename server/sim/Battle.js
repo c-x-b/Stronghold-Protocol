@@ -106,7 +106,9 @@ export class Battle {
     // startOpCooldown: the operation cooldown of the battle-start deployment (skills.js AUTO_OP_COOLDOWN)
     this.flags = { layerGainsEnabled: this.kind === 'normal', ...DP_DEFAULTS, startOpCooldown: AUTO_OP_COOLDOWN, ...(opts.flags || {}) };
     const soc = Number(this.flags.startOpCooldown);
+    // The per-player check list starts empty of cooldowns. Honor an explicit initial delay in sandboxes.
     this.flags.startOpCooldown = this.flags.startOpCooldown != null && Number.isFinite(soc) && soc >= 0 ? soc : AUTO_OP_COOLDOWN;
+    this._manualStartDelay = opts.flags?.startOpCooldown != null && Number.isFinite(soc) && soc >= 0 ? soc : 0;
     // DP knobs may arrive as undefined/null/strings (e.g. a template without `dp`): never let them poison DP with NaN.
     for (const k of ['dpInit', 'dpPerSec', 'dpMax']) {
       const v = Number(this.flags[k]);
