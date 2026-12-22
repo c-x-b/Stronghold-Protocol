@@ -126,16 +126,90 @@ test('a timed cast starts at full duration and an explicit initial delay is hono
   checkInvariants(h.b);
 });
 
-test('natural SP that fills during ally updates waits for the next scan', () => {
-  const h = wave([{ col: 3, spType: 'time', initSp: 0 }]);
-  const sk = h.at(0).skill;
+test('manual checks include the current natural SP step, with no grace for a missing second step', () => {
+  for (const missing of [1, 2]) {
+    const h = wave([{ col: 3, spType: 'time', initSp: 0 }]);
+    const sk = h.at(0).skill;
+    h.step(3);
+    sk.setSpTotal(sk.spCost - missing * h.b.dt);
+    h.step();
+    assert.deepEqual(h.events, missing === 1 ? [[3, 1]] : []);
+    if (missing === 1) assert.equal(sk.spTotal, 0);
+    else assert.equal(sk.ready, false);
+    h.step(6);
+    assert.deepEqual(h.events, [[missing === 1 ? 3 : 9, 1]]);
+    checkInvariants(h.b);
+  }
+});
+
+test('a failed check, a blocked gain and an unvisited suffix never recover twice', () => {
+  const h = wave([{ col: 3, spType: 'time', initSp: 0, castIf: () => false },
+    { col: 4, spType: 'time', initSp: 0 }, { col: 5 }, { col: 6, spType: 'time', initSp: 0 }]);
   h.step(3);
-  sk.setSpTotal(sk.spCost - 0.01);
+  for (const i of [0, 1, 3]) h.at(i).skill.setSpTotal(0);
+  const calls = [];
+  h.b.on('spGain', (ctx) => {
+    if (ctx.reason !== 'time') return;
+    calls.push(ctx.unit.uid);
+    if (ctx.unit.uid === 2) ctx.amount = 0;
+  });
   h.step();
-  assert.equal(sk.ready, true);
-  assert.deepEqual(h.events, []);
+  assert.deepEqual(h.events, [[3, 3]]);
+  assert.deepEqual(calls, [1, 2, 4]);
+  assert.equal(h.at(0).skill.spTotal, h.b.dt);
+  assert.equal(h.at(1).skill.spTotal, 0);
+  assert.equal(h.at(3).skill.spTotal, h.b.dt);
+  checkInvariants(h.b);
+});
+
+test('an SP hook that replaces the operator cancels the old visit, even on the ready tick', () => {
+  const h = wave([{ col: 3, spType: 'time', initSp: 0 }, { col: 4 }]);
+  h.step(3);
+  const u = h.at(0), seq = u.deploySeq;
+  u.skill.setSpTotal(u.skill.spCost - h.b.dt);
+  h.b.on('spGain', (ctx) => {
+    if (ctx.reason !== 'time' || ctx.unit !== u || u.deploySeq !== seq) return;
+    h.b.kill(u);
+    h.b.redeploy(u);
+    u.skill.setSpTotal(u.skill.spCost);
+  });
+  h.step();
+  assert.notEqual(u.deploySeq, seq);
+  assert.deepEqual(h.events, [[3, 2]]);
   h.step(6);
-  assert.deepEqual(h.events, [[9, 1]]);
+  assert.deepEqual(h.events, [[3, 2], [9, 1]]);
+  checkInvariants(h.b);
+});
+
+test('a last-step stun stops activation without losing or repeating the recovery', () => {
+  const h = wave([{ col: 3, spType: 'time', initSp: 0 }, { col: 4 }]);
+  h.step(3);
+  const u = h.at(0);
+  u.skill.setSpTotal(u.skill.spCost - h.b.dt);
+  h.b.on('spGain', (ctx) => {
+    if (ctx.reason === 'time' && ctx.unit === u && h.b.tickCount === 3) h.b.applyStatus(u, 'stun', { duration: 0.1 });
+  });
+  h.step();
+  assert.equal(u.skill.ready, true);
+  assert.deepEqual(h.events, [[3, 2]]);
+  h.step(6);
+  assert.deepEqual(h.events, [[3, 2], [9, 1]]);
+  checkInvariants(h.b);
+});
+
+test('ending a timed skill on a scan tick still holds natural SP until the following step', () => {
+  const h = wave([{ col: 3, spType: 'time', initSp: 0, kind: 'duration', duration: 0.2 }]);
+  const s = h.at(0).skill;
+  h.step(3);
+  s.setSpTotal(s.spCost - h.b.dt);
+  h.step();
+  assert.equal(s.active, true);
+  assert.equal(s.timeLeft, 0.2);
+  h.step(6);
+  assert.equal(s.active, false);
+  assert.equal(s.spTotal, 0);
+  h.step();
+  assert.equal(s.spTotal, h.b.dt);
   checkInvariants(h.b);
 });
 

@@ -181,6 +181,7 @@ export class SkillRuntime {
     this.opening = null;          // the strike frames of the clip it opens with, not yet made (`_openTick`)
     this._skipChecks = 0;
     this._operationTick = -1;
+    this._scanSpTick = -1;
     this.nextCastAt = -Infinity;  // instant / charges with no attack of its own: no cast from the tick before (GitHub #298)
     if (this.kind === 'passive') this.baseSpCost = 0;
     this._spCostMul = 1;          // content may set spCostMul (e.g. 绝技 ×0.7) — see the accessor below
@@ -357,6 +358,7 @@ export class SkillRuntime {
     this.opening = null;
     this._skipChecks = 0;
     this._operationTick = -1;
+    this._scanSpTick = -1;
     this.nextCastAt = -Infinity;
     this._spHeldAt = -1;
     if (this.noSkill) return;
@@ -423,7 +425,7 @@ export class SkillRuntime {
     if (!silent && b._hooks.spGain) {
       const ctx = { unit: this.unit, amount: amt, reason, skill: this };
       b.emit('spGain', ctx);
-      // An opening gain belongs to the original deployment, even if a hook replaces it on the same tick.
+      // A deployment-scoped gain belongs to the original deployment, even if a hook replaces it on the same tick.
       if (deployment != null && (!this.unit.alive || !this.unit.deployed || this.unit.deploySeq !== deployment)) return 0;
       amt = Number.isFinite(ctx.amount) ? ctx.amount : 0;
       if (!(amt > 0)) return 0;
@@ -626,7 +628,7 @@ export class SkillRuntime {
     } else if (this.active && this.kind === 'passive' && this.spec.onTick) {
       this._call('onTick', { dt });
     }
-    this.recoverTimeSp(dt);
+    if (this._scanSpTick !== this.battle.tickCount) this.recoverTimeSp(dt);
     if (!u.canAct) return;
     // PRTS 卫戍协议/帮助, removed 2026-03-14: 斩业星熊 S3 closes after half its duration
     // when an enemy is in its running range. Use the manual close so the kit enters 临死模式.
@@ -657,8 +659,16 @@ export class SkillRuntime {
       this._skipChecks--;
       return false;
     }
-    const seq = this.unit.deploySeq;
-    if (!this.unit.canAct || !this._tryTickCast(true)) return false;
+    const u = this.unit, seq = u.deploySeq;
+    // [ASSUMED] A scan can use natural SP earned on this very step. Do the normal gain once, only for
+    // an idle operator still waiting for its first charge. Leave ongoing casts and their end ticks alone.
+    if (!this.ready && this.spType === 'time' && !this.active && !this.cast && !this.pending) {
+      this._scanSpTick = this.battle.tickCount;
+      this.recoverTimeSp(this.battle.dt, { deployment: seq });
+      // An spGain hook can remove or replace the operator. Never cast for the new deployment here.
+      if (!u.alive || !u.deployed || u.deploySeq !== seq || u.skill !== this) return false;
+    }
+    if (!u.canAct || !this._tryTickCast(true)) return false;
     // A skillStart hook can retreat and immediately redeploy the operator. Only the old instance cast.
     if (this.unit.deploySeq === seq) {
       this._skipChecks = 10;

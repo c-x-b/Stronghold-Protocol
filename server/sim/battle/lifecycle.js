@@ -14,7 +14,7 @@ function regulationWave(battle) {
 
 // AutoChessBattleTrigger: one scan per player every 0.2 s. Stop on the first success, even if later
 // operators still have checks to skip. [ASSUMED] The six-tick grid lines up at tick 3 on the simulator
-// clock, after enemy movement and before ally recovery. This phase fits observed casts, not a data field.
+// clock after enemy movement. A waiting operator can use this tick's natural recovery on its visit.
 function checkManualSkills(battle) {
   for (const list of battle._operationOrder) {
     for (const u of list) {
