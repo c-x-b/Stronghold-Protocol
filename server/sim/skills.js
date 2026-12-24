@@ -91,6 +91,7 @@
 import { absoluteRangeKeys, canTargetEnemy } from './targeting.js';
 import { acquireTargets, clipScale, clipTicks, cutSwing, effectiveProfile, performAttack, reachTicks, restartAttack, restartAttackCycle, stillLocked, waitTicks } from './ai.js';
 import { AUTO_OP_COOLDOWN, COLS, ROWS, TICK } from './constants.js';
+import { NaturalSpTimer } from './naturalSp.js';
 import { boundedCount } from '../../shared/plugins/limits.js';
 import { fieldCap } from '../../shared/plugins/officialBounds.js';
 
@@ -323,6 +324,11 @@ export class SkillRuntime {
     return this.charges >= this.maxCharges ? this.maxCharges * cost : this.charges * cost + this.sp;
   }
 
+  // Only the display gets fractional progress toward the next natural point.
+  get spProgress() {
+    return this.charges >= this.maxCharges ? 0 : this._naturalSp?.progress ?? 0;
+  }
+
   /**
    * Set the official 技力 to `total` (charges rebuilt, nothing fired — a 修改, not a gain): the 联防 carry, applied again
    * once the deployment is done (Battle._deploy). A passive skill, or a timed one that runs already or winds up (its SP
@@ -361,6 +367,7 @@ export class SkillRuntime {
     this._scanSpTick = -1;
     this.nextCastAt = -Infinity;
     this._spHeldAt = -1;
+    this._naturalSp = this.unit.manualChecks && this.spType === 'time' ? new NaturalSpTimer() : null;
     if (this.noSkill) return;
     if (this.kind === 'passive') {
       this._startPassive();
@@ -413,7 +420,7 @@ export class SkillRuntime {
 
   /** Add SP (fires the `spGain` hook). Ignored while a duration/ammo/toggle skill runs (its bar shows the skill). */
   // ignoreLock is reserved for explicitly documented exceptions (黄沙罗盘), not ordinary SP gifts.
-  gainSp(amount, reason = 'time', silent = false, { ignoreLock = false, deployment } = {}) {
+  gainSp(amount, reason = 'time', silent = false, { ignoreLock = false, deployment, naturalStep } = {}) {
     if (this.noSkill || this.kind === 'passive' || !(amount > 0)) return 0;
     if (((this.active && this.isTimed) || this._castLocksSp()) && reason !== 'init' && !ignoreLock) return 0;
     // 阻回 (the operators' 凋亡 burst, attack/element.js): "停止并阻止任意形式的技力回复" — no SP of any kind (time, attack, hurt, gifts)
@@ -435,6 +442,12 @@ export class SkillRuntime {
       if (this.charges >= this.maxCharges && this.sp >= cost) return 0;
     }
     if (cost <= 0) return 0; // free skills never recharge (see reset)
+    if (naturalStep && this._naturalSp) {
+      // Preserve per-update hooks (conditional recovery bonuses, suppression). Only
+      // recoverTimeSp advances the timer. Explicit gains can still be fractional.
+      amt = this._naturalSp.advance(amt / naturalStep);
+      if (!amt) return 0;
+    }
     const before = this.spTotal;
     this.sp += amt;
     // within 1e-9 of the cost is the cost (the timer tolerance of `timeLeft` below; PR #402): 300 time gains of 1/30 SP
@@ -596,6 +609,12 @@ export class SkillRuntime {
   /** One tick of natural recovery, without running skill timers or evaluating triggers. */
   recoverTimeSp(dt, options) {
     const u = this.unit;
+    // Rate changes can shorten the remaining period even while recovery is paused.
+    // Conditional spGain hooks adjust the effective rate on the next eligible update.
+    if (this._naturalSp && this._naturalSp.baseRate !== u.s.spRecovery) {
+      this._naturalSp.baseRate = u.s.spRecovery;
+      this._naturalSp.setRate(u.s.spRecovery);
+    }
     // natural SP recovery stops only under 阻回 (noSp; a running timed skill holds it too, and the tick a skill or clip
     // that held it ends: `_spHeldAt`, below) — not while 晕眩 / 冻结 / 浮空
     // keep the unit from acting: PRTS 技能 "在阻回状态或技力条已满时，保留剩余冷却时间，计时暂停"; PRTS 异常效果 STUNNED
@@ -603,7 +622,8 @@ export class SkillRuntime {
     if (this.spType === 'time' && !(this.active && this.isTimed) && !this._castLocksSp() && this._spHeldAt !== this.battle.tickCount
       && !u.s.flags.noSp && u.alive && u.deployed && !u.hidden) {
       const rate = u.s.spRecovery;
-      if (rate > 0) this.gainSp(rate * dt, 'time', false, options);
+      if (rate > 0) this.gainSp(rate * dt, 'time', false, this._naturalSp
+        ? { deployment: u.deploySeq, ...options, naturalStep: dt } : options);
     }
   }
 

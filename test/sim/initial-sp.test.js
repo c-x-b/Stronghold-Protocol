@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chessRec, makeBattle, checkInvariants } from '../helpers/battleHarness.js';
 import { DataSource, getDefaultSource } from '../../server/sim/simdata.js';
+import { unitTuple } from '../../server/sim/snapshot.js';
 
 const current = 'act3autochess@V3_1_1';
 const modeId = 'mode_multi_abyss';
@@ -20,8 +21,10 @@ function wave({ version = current, round = 4, units, setup, ...opts } = {}) {
   return h;
 }
 function sp(h, j, expected) {
-  const actual = h.unit('sp_test_' + j).skill.spTotal;
-  assert.ok(Math.abs(actual - expected) < 1e-8, 'slot ' + j + ': ' + actual + ' vs ' + expected);
+  const { spTotal, spProgress } = h.unit('sp_test_' + j).skill;
+  // These fixtures all start with whole points and run for less than four seconds.
+  assert.equal(spTotal, Math.floor(expected), 'granted SP in slot ' + j);
+  assert.ok(Math.abs(spTotal + spProgress - expected) < 0.00001, 'visible progress in slot ' + j);
 }
 
 test('regular multiplayer: initial natural SP follows column and row order, including non-time operators in the count', () => {
@@ -237,4 +240,108 @@ test('a replacement during an opening gain inherits neither that tick nor the re
   for (const u of h.b.allyUnits) assert.ok(u.alive && u.deployed);
   sp(h, 0, 4);
   sp(h, 1, 4);
+});
+
+test('fixed time SP retains the timer residual across grants and only spends completed points', () => {
+  const h = wave();
+  const sk = h.unit('sp_test_0').skill;
+  sk.reset();
+  let elapsed = 0;
+  for (const [tick, granted] of [[29, 0], [30, 1], [299, 9], [300, 10], [330, 10], [331, 11],
+    [540, 17], [541, 18], [660, 21], [661, 22]]) {
+    h.step(tick - elapsed);
+    elapsed = tick;
+    assert.equal(sk.spTotal, 4 + granted, 'after update ' + tick);
+  }
+  checkInvariants(h.b);
+});
+
+test('a partly filled bar cannot pay for an activation and explicit gains keep their fractions', () => {
+  const h = wave();
+  const u = h.unit('sp_test_0'), sk = u.skill;
+  sk.reset();
+  sk.setSpTotal(39);
+  h.step(20);
+  assert.equal(unitTuple(u, h.b.time)[5], 39.7);
+  assert.equal(sk.spTotal, 39);
+  sk.gainSp(0.5, 'talent');
+  assert.equal(sk.spTotal, 39.5);
+  assert.equal(sk.ready, false);
+  sk.gainSp(0.5, 'skill');
+  assert.equal(sk.ready, true);
+  assert.equal(sk.spProgress, 0);
+  h.step(15);
+  sk.setSpTotal(1);
+  h.step(9);
+  assert.equal(sk.spTotal, 1);
+  h.step();
+  assert.equal(sk.spTotal, 2);
+});
+
+test('a rate change preserves elapsed seconds while a stop pauses and a zero rate invalidates the timer', () => {
+  const h = wave();
+  const u = h.unit('sp_test_0'), sk = u.skill;
+  sk.reset();
+  h.step(10);
+  h.b.addBuff(u, { key: 'stop', flags: { noSp: true } });
+  h.b.addBuff(u, { key: 'boost', mods: { spRecoveryFlat: 1 } });
+  h.step(30);
+  assert.equal(sk.spTotal, 4);
+  assert.ok(Math.abs(sk.spProgress - 2 / 3) < 0.00001);
+  h.b.removeBuff(u, 'stop');
+  h.step(4);
+  assert.equal(sk.spTotal, 4);
+  h.step();
+  assert.equal(sk.spTotal, 5);
+  h.step(10);
+  h.b.addBuff(u, { key: 'zero', mods: { spRecoveryFlat: -2 } });
+  h.step();
+  assert.equal(sk.spProgress, 0);
+  h.b.removeBuff(u, 'zero');
+  h.step(14);
+  assert.equal(sk.spTotal, 5);
+  h.step();
+  assert.equal(sk.spTotal, 6);
+});
+
+test('one fast update may grant multiple points, and redeployment resets the partial period', () => {
+  const h = wave({ units: [{ row: 10, col: 4, rate: 75 }] });
+  const u = h.unit('sp_test_0');
+  u.skill.reset();
+  h.step();
+  sp(h, 0, 6.5);
+  h.b.retreat(u);
+  assert.ok(h.b.redeploy(u));
+  sp(h, 0, 4);
+  h.step();
+  sp(h, 0, 6.5);
+});
+
+test('a retreat on the grant tick cannot transfer that point or the elapsed period to the new deployment', () => {
+  const h = wave();
+  const u = h.unit('sp_test_0'), seq = u.deploySeq;
+  u.skill.reset();
+  h.step(29);
+  h.b.on('spGain', (v) => {
+    if (v.reason === 'time' && u.deploySeq === seq) {
+      h.b.retreat(u);
+      h.b.redeploy(u);
+    }
+  });
+  h.step();
+  assert.ok(u.deployed && u.deploySeq !== seq);
+  sp(h, 0, 4);
+  h.step(29);
+  sp(h, 0, 4 + 29 / 30);
+  h.step();
+  sp(h, 0, 5);
+  checkInvariants(h.b);
+});
+
+test('other rulesets retain their continuous recovery', () => {
+  for (const args of [{ version: 'act3autochess@V3_1' }, { kind: 'unite' }, { modeId: 'mode_single_abyss' }]) {
+    const h = wave(args);
+    h.step();
+    assert.equal(h.unit('sp_test_0').skill.spTotal, 4 + h.b.dt);
+  }
 });

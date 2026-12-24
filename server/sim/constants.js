@@ -5,6 +5,8 @@ import { GEO } from '../../shared/constants.js';
 
 /** Fixed simulation step in game seconds (DESIGN §4). */
 export const TICK = 1 / 30;
+/** Step subtracted by V3.1.1 fixed-point timers. The public simulation clock still uses TICK. */
+export const FIXED_STEP = 143165440 / 0x100000000;
 /** Snapshots are produced every N ticks by the match (20 Hz at 2× real time). */
 export const SNAPSHOT_EVERY = 3;
 

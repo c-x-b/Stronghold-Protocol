@@ -133,6 +133,7 @@ export function unitTuple(u, t) {
   const sk = u.skill;
   let spMax = sk && !sk.noSkill ? sk.spCost : 0;
   let sp = sk && !sk.noSkill ? sk.sp : 0;
+  if (sk?.spProgress) sp = Math.min(spMax, sp + sk.spProgress);
   if (sk && sk.active && sk.isTimed) {
     // show remaining duration/ammo as a draining bar — ammo out of the activation's real total (base + bullets added:
     // 拉特兰, 逃犯引渡手续, refills; community report #35), so every bullet shortens it

@@ -1,5 +1,5 @@
 // Only regular multiplayer fields with a known deployment clock use this schedule.
-import { TICK } from '../constants.js';
+import { FIXED_STEP as STEP, TICK } from '../constants.js';
 
 export function regulationWave(battle) {
   return battle.kind === 'normal' && battle.modeId === 'mode_multi_abyss'
@@ -9,7 +9,6 @@ export function regulationWave(battle) {
 
 // Client fixed step in seconds. Action timestamps are added in single precision, then waits
 // are rounded separately. Rounding absolute times loses the yields between actions.
-const STEP = 143165440 / 0x100000000;
 const f = Math.fround;
 
 // Nonzero Enemy.delayToBorn values in the V3.1.1 enemy prefabs, by enemy_database key.

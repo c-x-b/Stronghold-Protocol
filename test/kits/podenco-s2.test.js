@@ -64,13 +64,19 @@ test('Podenco S2 holds SP for the 33-tick clip, throws at the clip’s strike an
   assert.equal(h.sk.active, false);
   assert.equal(h.sk.spTotal, 0);
   h.step();
-  assert.ok(Math.abs(h.sk.spTotal - 1 / 30) < 1e-8);
+  assert.equal(h.sk.spTotal, 0);
+  assert.ok(Math.abs(h.sk.spProgress - 1 / 30) < 1e-7);
   h.step(958);
-  assert.ok(Math.abs(h.sk.spTotal - 959 / 30) < 1e-8);
+  assert.equal(h.sk.spTotal, 31);
+  assert.ok(Math.abs(h.sk.spProgress - 29 / 30) < 0.00004);
+  // The fixed-point timer still has a small positive remainder after 960 updates.
   h.step();
-  assert.ok(h.sk.ready || h.starts[1] === start + 993);
+  assert.equal(h.sk.ready, false);
+  assert.equal(h.starts.length, 1);
+  h.step();
+  assert.ok(h.sk.ready || h.starts[1] === start + 994);
   assert.ok(h.runUntil(() => h.starts.length === 2, 3));
-  assert.ok(h.starts[1] >= start + 993);
+  assert.ok(h.starts[1] >= start + 994);
   assert.equal(h.b.errorCount, 0);
   checkInvariants(h.b);
 });
