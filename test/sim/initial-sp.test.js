@@ -29,11 +29,11 @@ test('regular multiplayer: initial natural SP follows column and row order, incl
     { row: 10, col: 8, skill: { initSp: 5 } }, { row: 11, col: 6 }, { row: 12, col: 6 },
     { row: 9, col: 4, spType: attack }, { row: 9, col: 6 }, { row: 10, col: 9, spType: hurt },
   ] });
-  sp(h, 0, 5 + 52 / 30);
-  sp(h, 1, 4 + 62 / 30);
-  sp(h, 2, 4 + 67 / 30);
+  sp(h, 0, 5 + 53 / 30);
+  sp(h, 1, 4 + 63 / 30);
+  sp(h, 2, 4 + 68 / 30);
   sp(h, 3, 4);
-  sp(h, 4, 4 + 57 / 30);
+  sp(h, 4, 4 + 58 / 30);
   sp(h, 5, 4);
   assert.equal(h.b.tickCount, 0);
   assert.equal(h.b.time, 0);
@@ -41,10 +41,26 @@ test('regular multiplayer: initial natural SP follows column and row order, incl
   const dp = h.b.players[0].dp;
   h.b.start();
   assert.equal(h.b.players[0].dp, dp);
-  sp(h, 2, 4 + 67 / 30);
-  h.step();
   sp(h, 2, 4 + 68 / 30);
+  h.step();
+  sp(h, 2, 4 + 69 / 30);
   checkInvariants(h.b);
+});
+
+test('the update that unlocks DP still counts for natural SP, exactly once before tick zero', () => {
+  const h = wave({ round: 2, units: [
+    { row: 10, col: 3, spType: attack }, { row: 10, col: 4, spType: hurt },
+    { row: 10, col: 5, skill: { initSp: 4, spCost: 6 } },
+  ] });
+  const skill = h.unit('sp_test_2').skill;
+  // Deployed ten updates after the first operator. The unlock follows update 67.
+  sp(h, 2, 4 + 57 / 30);
+  assert.equal(h.b.tickCount, 0);
+  h.step(2);
+  assert.equal(skill.ready, false);
+  h.step();
+  assert.equal(skill.ready, true);
+  assert.equal(skill.activations, 0);
 });
 
 test('opening recovery respects round, rate, time gain hooks, charge rollover and the cap', () => {
@@ -57,13 +73,13 @@ test('opening recovery respects round, rate, time gain hooks, charge rollover an
       if (v.unit.uid === 4 && v.reason === 'time') { ticks++; v.amount *= 0.5; }
     });
   } });
-  sp(h, 0, 4 + 63 * 1.5 / 30);
-  sp(h, 1, 4 + 58 / 30);
+  sp(h, 0, 4 + 64 * 1.5 / 30);
+  sp(h, 1, 4 + 59 / 30);
   assert.equal(h.unit('sp_test_1').skill.charges, 1);
   sp(h, 2, 5);
-  assert.equal(ticks, 48);
-  sp(h, 3, 4 + 24 / 30);
-  sp(wave({ round: 13 }), 0, 4 + 99 / 30);
+  assert.equal(ticks, 49);
+  sp(h, 3, 4 + 49 * 0.5 / 30);
+  sp(wave({ round: 13 }), 0, 4 + 100 / 30);
 });
 
 test('no natural SP through an initial lock, no charge on a second deployment, and no countdown on the battle clock', () => {
@@ -74,7 +90,7 @@ test('no natural SP through an initial lock, no charge on a second deployment, a
   } });
   const u = h.unit('sp_test_1');
   sp(h, 0, 4);
-  sp(h, 1, 4 + 67 / 30);
+  sp(h, 1, 4 + 68 / 30);
   assert.ok(h.unit('sp_test_0').findBuff('held'));
   h.b.kill(u);
   assert.ok(h.b.redeploy(u));
@@ -100,8 +116,8 @@ test('opening operator order ignores an intervening token and a failed deploymen
   } });
   assert.ok(token?.deployed);
   assert.equal(h.unit('sp_test_1').deployed, false);
-  sp(h, 0, 4 + 72 / 30);
-  sp(h, 2, 4 + 67 / 30);
+  sp(h, 0, 4 + 73 / 30);
+  sp(h, 2, 4 + 68 / 30);
 });
 
 test('a deployment skill holds SP including the tick of interruption, and its timer is not advanced', () => {
@@ -142,7 +158,7 @@ test('carry is preserved and a non-lethal retreat stops opening recovery', () =>
   assert.equal(recovered, 3);
   assert.equal(h.unit('sp_test_1').deployed, false);
   sp(h, 0, 7);
-  sp(h, 2, 4 + 62 / 30);
+  sp(h, 2, 4 + 63 / 30);
 });
 
 test('full SP from the countdown cannot start a skill until the first regular combat check', () => {
@@ -165,7 +181,7 @@ test('battleStart sees each opening charge once, including an operator with only
       b.on('battleStart', () => { seen = b.allyUnits[0].skill.spTotal; });
     },
   });
-  sp(h, 0, 4 + 72 / 30);
+  sp(h, 0, 4 + 73 / 30);
   assert.equal(seen, h.unit('sp_test_0').skill.spTotal);
   assert.equal(h.unit('sp_test_0').hpRatio, 0.5);
 });

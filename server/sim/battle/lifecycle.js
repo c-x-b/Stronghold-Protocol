@@ -20,13 +20,13 @@ function checkManualSkills(battle) {
   }
 }
 
-// [ASSUMED] In V3.1.1 multiplayer regular waves the SP bars grow during deployment, before DP starts.
-// Video and early SP readings fit 2 + 0.1 * round seconds from the first operator, five ticks between
-// operators. Only natural recovery runs here. Combat time, buffs, actions, DP and spawns stay at the origin.
+// The deployment coroutine waits 2 + 0.1 * round seconds, then yields once before unlocking DP.
+// An operator first updates on the tick after deployment. The last pre-unlock update counts too.
+// Only natural SP runs here. Combat time, buffs, actions, DP and spawns stay at the origin.
 function recoverDeploymentSp(battle, lists, seq0) {
   const lastSeq = battle._deploySeq;
   for (const list of lists) {
-    let ticks = 60 + 3 * battle.round;
+    let ticks = 60 + 3 * battle.round + 1;
     for (const u of list) {
       if (u.kind !== 'op' || u.deploySeq <= seq0) continue;
       // An attack- or hurt-recovery operator still takes a deployment slot. Devices and tokens do not.
