@@ -113,11 +113,15 @@ export class BattleStatus {
       for (let i = 0, n = units.length; i < n; i++) { // units created by onTick handlers start ticking next tick
         const u = units[i];
         if (!u.alive || u.removed) continue;
-        if (u.buffs.length) {
+        const opening = u.skill?._openingMode || u.skill?._openingControlled;
+        if (u.buffs.length || opening) {
           const src = u.buffs;
           let m = 0;
           for (let j = 0; j < src.length; j++) arr[m++] = src[j];
           arr.length = m;
+          // Read control before the holder's statuses expire. An opening mode's capacity
+          // modifier must come off here, before later enemies get their next attack.
+          if (opening) this._safe(() => u.skill._tickOpeningMode(false), 'openingMode', u);
           for (let k = 0; k < arr.length; k++) {
             const b = arr[k];
             if (!u.alive) break;

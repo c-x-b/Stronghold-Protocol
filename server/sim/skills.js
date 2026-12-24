@@ -352,8 +352,11 @@ export class SkillRuntime {
    * "将对应单位的生命比例、技力修改至与上一阶段结束时相同": a skill that was running enters 联防 switched off, with the SP it
    * had left (spent at its activation: 0 for a one-charge skill — PRTS 技能 "触发技能后…消耗相应的技力").
    */
-  reset(carry = null) {
+  reset(carry = null, opening = null) {
     if (this._modeChange) this._cancelModeChange();
+    this._openingMode = null;
+    this._openingControlled = false;
+    this._openingWaitTick = -1;
     this.active = false;
     this.pending = false;
     this.cast = null;
@@ -382,7 +385,12 @@ export class SkillRuntime {
     this.gainSp(carry && Number.isFinite(carry.sp) ? carry.sp : this.initSp, 'init', true);
     // a free (spCost 0) non-passive skill is available once per deployment
     if (this.spCost <= 0) this.charges = this.maxCharges;
-    if (this.spec.activateOnDeploy) this.activate('deploy');
+    if (this.spec.activateOnDeploy) {
+      if (opening && this.spec.openingAttackMode && this.unit._lifeSeq === opening.deployment) {
+        this._openingMode = { life: opening.deployment, attached: false, born: 1 };
+      }
+      if (!this.activate('deploy')) this._openingMode = null;
+    }
   }
 
   _startPassive() {
@@ -570,11 +578,12 @@ export class SkillRuntime {
     // charge is spent now, while the old attack can still strike until the buff attaches next update.
     const swap = this.spec.switchAttackMode && this.unit.manualChecks;
     const anew = this.restarts;
-    if (!swap && (anew == null ? this.unit.swing : anew & 1)) restartAttack(this.battle, this.unit);
+    if (!swap && !this._openingMode && (anew == null ? this.unit.swing : anew & 1)) restartAttack(this.battle, this.unit);
     this.active = true;
     this.timeLeft = this.kind === 'duration' ? Math.max(0.01, this.duration) : (this.kind === 'ammo' && this.duration > 0 ? this.duration : Infinity);
     this.ammoLeft = this.kind === 'ammo' ? Math.max(1, this.ammo) : 0;
     this.ammoMax = this.ammoLeft;
+    if (this._openingMode) return;
     if (!swap) {
       this._applyMods();
       this._initOpeningHold();
@@ -613,6 +622,40 @@ export class SkillRuntime {
   _replaceAttack() {
     this.unit.swing = null;
     this.unit.atkCd = 0;
+  }
+
+  // Fang S2's OnBorn cast yields once. Applying the mode restarts Born with its one-second
+  // Start_2 clip. A move doesn't create a new life, but a withdrawal clears the cast.
+  _attachOpeningMode() {
+    const mode = this._openingMode, u = this.unit;
+    if (!mode || mode.attached || !this.active || !u.alive || !u.deployed || u.skill !== this || u._lifeSeq !== mode.life) return;
+    mode.attached = true;
+    this._replaceAttack();
+    this._applyMods();
+  }
+
+  _tickOpeningMode(preparing) {
+    const mode = this._openingMode, u = this.unit;
+    if (u.skill !== this || !u.alive || !u.deployed || (mode && mode.life !== u._lifeSeq)) return;
+    const born = mode?.born > 0;
+    if (mode?.attached && born) mode.born -= FIXED_STEP;
+    // The state update precedes the buff container. Finishing Born or returning from
+    // control enters Idle without a second state update (ordinary search) this tick.
+    if (!preparing) {
+      if (born || this._openingControlled) this._openingWaitTick = this.battle.tickCount;
+      if (this._openingControlled || (mode?.attached && mode.born <= 0)) {
+        // applyStatus records these two states separately. The shared stun flag also
+        // covers sleep and levitation, which have different state transitions.
+        this._openingControlled = u.buffs.some(({ status }) => status === 'stun' || status === 'freeze');
+        if (this._openingControlled) {
+          this._openingWaitTick = this.battle.tickCount;
+          cutSwing(u);
+        }
+      }
+    }
+    if (!mode?.attached) return;
+    this.timeLeft -= FIXED_STEP;
+    if (this.timeLeft <= 0) this.end('duration');
   }
 
   /**
@@ -687,7 +730,7 @@ export class SkillRuntime {
   /** Per-tick update: durations, SP regen, tick-based triggers. */
   tick(dt) {
     // A scheduled cast just began before this ally phase. Its first duration / recovery step is next tick.
-    if (this.noSkill || this._operationTick === this.battle.tickCount || this._modeChange) return;
+    if (this.noSkill || this._operationTick === this.battle.tickCount || this._modeChange || this._openingMode) return;
     const u = this.unit;
     if (this.kind !== 'passive' && this.sp > this.spCost) this._normalize();
     // a 黄条 that starts in this tick (the end of a `windup`) counts from the next one, as one cast directly
@@ -1030,6 +1073,8 @@ export class SkillRuntime {
     if (!this.active || this.kind === 'passive' && reason !== 'death') return;
     const u = this.unit;
     const b = this.battle;
+    const mode = this._openingMode;
+    this._openingMode = null;
     // a skill that held SP (a running timed skill, a clip cut short) gives no natural SP in the tick it ends (§37.521)
     if (this.isTimed || this._castLocksSp()) this._spHeldAt = b.tickCount;
     if (this._modeChange) this._cancelModeChange();
@@ -1047,15 +1092,27 @@ export class SkillRuntime {
     // listeners (骑士戒律) clear the new cast and the client would see the skill off while it runs
     if (this.active || this.activations !== n) return;
     this._removeMods();
+    if (mode) {
+      // A release hook can replace the holder or start another cast synchronously.
+      if (u.skill !== this || u._lifeSeq !== mode.life || this.activations !== n) return;
+      if (mode.attached && u.alive && u.deployed) {
+        // Unloading the old Attack interrupts an unissued strike, never a hit already
+        // delivered. The default selector has no target cached on this initial cast.
+        this._replaceAttack();
+        b._attackCommit?.delete(u.id);
+        this._openingWaitTick = b.tickCount;
+      }
+    }
     const anew = this.restarts ?? 0;   // the ordinary attack begins anew (at its interval of now: the skill's mods are gone)
-    if (anew & 6) restartAttack(b, u);
+    if (!mode && (anew & 6)) restartAttack(b, u);
     if (b._hooks.skillEnd) b.emit('skillEnd', { unit: u, skill: this, reason });
+    if (mode && (u.skill !== this || u._lifeSeq !== mode.life || this.activations !== n)) return;
     if (this.kind !== 'passive') b._ev(['skill', u.id, 0]);
   }
 
   /** The attack override to use for the next attack, or null. */
   attackOverride() {
-    if (!this.active) return null;
+    if (!this.active || this._openingMode?.attached === false) return null;
     if (this.isTimed || this.kind === 'passive') return this.spec.attack || null;
     return this.pending ? (this.spec.attack || null) : null;
   }

@@ -92,7 +92,7 @@ export class BattleDeploy {
     if (!mobile) this._occ[k] = u;
     this._refreshRange(u); // also rebuilds baseRangeKeys (initial range incl. permanent rangeExtend)
     if (!u.skill) this._setupUnit(u);
-    u.skill.reset(restoreLater ? null : cs);
+    u.skill.reset(restoreLater ? null : cs, first && u.kind === 'op' && u.commandReserveFor == null ? opening : null);
     const sk = u.skill;
     // "自动操作具有3s冷却，在完成一次操作或作战开始时部署的单位将进入冷却" (PRTS 卫戍协议/帮助; skills.js)
     if (initial) sk.opReadyAt = this.time + (sk.usesManualChecks ? this._manualStartDelay : this.flags.startOpCooldown);

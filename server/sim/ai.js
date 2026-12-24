@@ -101,7 +101,7 @@ function swingClip(u) {
   const sk = u.skill;
   const own = (sk && d.skillAnims?.[String(d.skill?.index ?? 0)]) || null;
   if (u.form && d.formAnims?.[u.form]) return d.formAnims[u.form];
-  if (own && sk.active && sk.kind !== 'passive' && !(own.cast && sk.isTimed)) return own;
+  if (own && sk.active && sk._openingMode?.attached !== false && sk.kind !== 'passive' && !(own.cast && sk.isTimed)) return own;
   return own?.carried ? (own.carried === true ? own : own.carried) : d.attackAnim;
 }
 
@@ -215,6 +215,7 @@ export function updateAlly(b, u, _dt) {
   // a rangeExtend change (buff added / expired) rebuilds the range — also for units that never attack (auras)
   if (b.rangeChanged(u)) b._refreshRange(u);
   const sk = u.skill;
+  if (sk?._openingWaitTick === b.tickCount) return;
   let prof = effectiveProfile(u);
   // no attack now — nor the rest of a swing under way (cutSwing). A skill's cast clip (SkillSpec `cast`, skills.js
   // header) or the one a skill that lasts is opened with (`holding`): no attack until it ends
@@ -223,6 +224,7 @@ export function updateAlly(b, u, _dt) {
     if (!strikeIfDue(b, u) || !u.alive || !u.canAct) return;
     // nobody was left to hit: the next swing may start in this tick
     due = chained = u.atkCd <= 0;
+    if (sk?._openingWaitTick === b.tickCount) return; // a hit callback just unloaded this mode
     prof = effectiveProfile(u);
     if (prof.noAttack || (prof.noAttackUnlessSkill && !(sk && sk.active)) || u.s.flags.disarm || (sk && (sk.cast || sk.holding))) return;
   }
@@ -317,6 +319,7 @@ export function noteAttackCommit(b, _dt) {
   for (let i = 0; i < allies.length; i++) {
     const u = allies[i];
     if (!u.alive || !u.deployed || !u.canAct || !u.profile) continue;
+    if (u.skill?._openingWaitTick === b.tickCount) continue;
     if (u.s.flags.disarm) continue;
     if (u.swing) continue;   // its swing locked its targets already
     if (!attackDue(u, b.tickCount)) continue;

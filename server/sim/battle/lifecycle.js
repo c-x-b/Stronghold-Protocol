@@ -25,21 +25,24 @@ function checkManualSkills(battle) {
 }
 
 // Existing objects update before the deployment coroutine resumes. Later operators' hooks
-// must not affect earlier ticks. [ASSUMED] Track natural SP and block polling during preparation,
-// leaving the battle clock, effect durations, attacks, DP and wave actions at their origin.
+// must not affect earlier ticks. Advance opening attack modes, natural SP and block polling only.
+// Leave the battle clock, other effect durations, attacks, DP and wave actions at their origin.
 function deployOpening(battle, lists) {
   const lanes = lists.map((list) => ({
     ...deploymentClock(battle.round, list.length), index: 0, next: 0,
     queue: [...list.filter((u) => u.kind === 'op'), ...list.filter((u) => u.kind === 'token')],
   }));
-  const recovering = [];
+  const recovering = [], modes = [];
   const updates = lanes[0]?.updates ?? 0;
   for (let tick = 0; tick <= updates; tick++) {
+    for (const skill of modes) skill._tickOpeningMode(true);
     for (const { u, opening } of recovering) {
       if (u.alive && u.deployed && u.deploySeq === opening.deployment) {
         battle._safe(() => u.skill.recoverTimeSp(battle.dt, opening), 'deploymentSp', u);
       }
     }
+    // A cast started by the deployment coroutine resumes after the next object pass.
+    for (const skill of modes) skill._attachOpeningMode();
     for (const lane of lanes) {
       // Keep even over-capacity custom boards playable. Pieces beyond the window receive no updates.
       if (tick < lane.next && tick < updates) continue;
@@ -51,6 +54,7 @@ function deployOpening(battle, lists) {
         // The first object update after deployment is poll 1. Count the preparation updates
         // even without a skill or a target. A replacement has a different deploySeq.
         if (u.kind === 'op') u._openingBlock = { deployment: opening.deployment, updates: updates - tick };
+        if (u.skill?._openingMode) modes.push(u.skill);
         if (u.kind === 'op' && u.skill?.spType === 'time' && !Number.isFinite(u.carry?.sp)) {
           recovering.push({ u, opening });
         }
@@ -58,6 +62,10 @@ function deployOpening(battle, lists) {
         if (tick < updates) break;
       }
     }
+  }
+  // A piece outside the preparation window has not had its first update yet.
+  for (const skill of modes) if (skill._openingMode && !skill._openingMode.attached) {
+    battle.on('tick', () => skill._attachOpeningMode(), { once: true });
   }
 }
 
