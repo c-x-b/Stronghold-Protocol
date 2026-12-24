@@ -23,6 +23,7 @@ const NO_MUL = Object.freeze({ atk: 1, def: 1, hp: 1 });
 /** Aggregates can overflow (huge stacked *Mul mods → Infinity) — fall back to `d` so no stat is ever non-finite. */
 const fin = (v, d) => (Number.isFinite(v) ? v : d);
 const spRate = (base, add, mul) => Math.max(0, fin((base.spRecovery + (add.spRecoveryFlat ?? 0)) * (mul.spRecoveryMul ?? 1), 0));
+const blockCount = (base, add) => Math.max(0, fin(Math.round(base.blockCnt + (add.blockCnt ?? 0)), 0));
 
 /**
  * An attack interval in whole frames of the 30 Hz battle (header: 四舍五入 to the nearest frame, at least one). The
@@ -174,6 +175,14 @@ export class Unit {
     return { spRecovery: spRate(this.base, add, mul), spCostFlat: add.spCostFlat ?? 0, flags };
   }
 
+  // Earlier contact polls need current ground blocking flags and capacity only.
+  // Leave any pending HP adjustment for the next ordinary stats read.
+  readGroundBlockStats() {
+    if (!this._dirty) return this._s;
+    const { add, flags } = aggregateMods(this.buffs);
+    return { blockCnt: blockCount(this.base, add), flags };
+  }
+
   _recalc() {
     const prevMax = this._s ? this._s.maxHp : this.base.maxHp;
     const { add, mul, flags, shield, permRangeExtend } = aggregateMods(this.buffs);
@@ -197,7 +206,7 @@ export class Unit {
       interval: frameInterval((bat * 100) / aspd),
       // the stat before the frame rounding (bat × 100 / aspd): the formula the kits' data gives; timing reads `interval`
       intervalExact: (bat * 100) / aspd,
-      blockCnt: Math.max(0, fin(Math.round(b.blockCnt + a('blockCnt')), 0)),
+      blockCnt: blockCount(b, add),
       moveSpeed: Math.max(this.mem.moveSpeedFloor ?? 0, fin((b.moveSpeed + a('moveFlat')) * m('moveMul'), fin(b.moveSpeed, 0))),
       rangeExtend: Math.max(0, Math.round(a('rangeExtend'))),
       // 阻挡半径倍率 − 1 (PRTS 数值范围 BLOCK_RADIUS_SCALE "影响阻挡模式为飞行阻挡的单位的阻挡半径"): Battle._checkBlock

@@ -158,6 +158,13 @@ test('a birth does not suppress targeting, blocking, release on retreat or an ea
   const b = field([slot(1)], [run(1, 0, sailor)], { routes, players });
   through(b, 16);
   const e = b.enemies[0], u = b.allyUnits[0];
+  // Targetable on the update after creation. The first operator has already had
+  // 64 preparation updates, so its next contact poll is tick 17, still in BORN.
+  assert.ok(e.hp < e.s.maxHp);
+  assert.equal(e.blockedBy, null);
+  assert.equal(u.blocking.length, 0);
+  through(b, 17);
+  assert.ok(e.bornUntilTick >= 17);
   assert.equal(e.blockedBy, u);
   assert.equal(e.swing, false);
   assert.equal(e.atkCd, 0);

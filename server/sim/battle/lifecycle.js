@@ -25,7 +25,7 @@ function checkManualSkills(battle) {
 }
 
 // Existing objects update before the deployment coroutine resumes. Later operators' hooks
-// must not affect earlier ticks. [ASSUMED] Simulate natural SP alone during preparation,
+// must not affect earlier ticks. [ASSUMED] Track natural SP and block polling during preparation,
 // leaving the battle clock, effect durations, attacks, DP and wave actions at their origin.
 function deployOpening(battle, lists) {
   const lanes = lists.map((list) => ({
@@ -48,6 +48,9 @@ function deployOpening(battle, lists) {
         if (u.deferDeploy) continue;
         const opening = {};
         if (!battle._safe(() => battle._deploy(u, { initial: true, opening }), 'initialDeploy', u)) continue;
+        // The first object update after deployment is poll 1. Count the preparation updates
+        // even without a skill or a target. A replacement has a different deploySeq.
+        if (u.kind === 'op') u._openingBlock = { deployment: opening.deployment, updates: updates - tick };
         if (u.kind === 'op' && u.skill?.spType === 'time' && !Number.isFinite(u.carry?.sp)) {
           recovering.push({ u, opening });
         }
@@ -158,8 +161,15 @@ export class BattleLifecycle {
       this._phase('enemies', () => {
         // enemies spawned by hooks during this loop start moving next tick (a leak hook that spawns an enemy which
         // leaks at once would otherwise loop forever inside a single tick)
-        const list = this.enemies;
-        for (let i = 0, n = list.length; i < n && !this._endReq; i++) {
+        const list = this.enemies, n = list.length;
+        // Opening operators check contact before later enemies attack or move. Keep the
+        // same snapshot for both passes, including when a block callback spawns an enemy.
+        if (this._operationOrder) for (let i = 0; i < n && !this._endReq; i++) {
+          const e = list[i];
+          if (!e.alive || e.kind === 'device' || e.blockedBy || e.hidden || e.mem.carrier) continue;
+          try { this._checkBlock(e, 'opening'); } catch (err) { this._internalError('openingBlock', err); }
+        }
+        for (let i = 0; i < n && !this._endReq; i++) {
           const e = list[i];
           if (!e.alive || e.kind === 'device') continue; // fixed hostile stage devices also live outside the road rect
           try { updateEnemy(this, e, dt); } catch (err) { this._internalError('updateEnemy', err); }

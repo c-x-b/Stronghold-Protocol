@@ -883,7 +883,7 @@ export function updateEnemy(b, e, dt) {
   if (stunned && !e.hidden) {
     e.atkStandUntil = -Infinity;
     if (e.blockedBy && e.s.flags.sleep) b._unblock(e);
-    b._checkBlock(e);
+    b._checkBlock(e, 'movement');
     return;
   }
   if (e.blockedBy) {
@@ -894,7 +894,7 @@ export function updateEnemy(b, e, dt) {
     if (!bl.alive || !bl.deployed || bl.hidden || bl.s.flags.noBlock || bl.s.flags.sleep || ef.unblockable || ef.levitate || ef.fear) b._unblock(e);
     else return;
   }
-  if (!e.hidden && b._checkBlock(e)) return;
+  if (!e.hidden && b._checkBlock(e, 'movement')) return;
   // BORN holds this enemy's state machine only. Targetability, block checks and release
   // still follow the individual selectors and flags, including an early knock-out.
   if (beingBorn || b.time < e.pauseUntil) return;
@@ -1017,7 +1017,7 @@ function advanceRoute(b, e, dt, R, standing = false) {
         e.y += (dy / d) * dist;
         dist = 0;
       }
-      if (b._checkBlock(e)) return;
+      if (b._checkBlock(e, 'movement')) return;
     }
     budget = dist / speed;
     if (R.pts && R.ptIdx >= R.pts.length) {
