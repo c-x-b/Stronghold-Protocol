@@ -28,7 +28,7 @@ export class BattleSpawns {
     for (const s of spawns) {
       if (s && typeof s === 'object') this._safe(() => this._queueSpawn(s, true, actions), 'queueSpawn');
     }
-    if (actions) scheduleWave(wave.spawns, actions);
+    this._waveAfterObjects = !!(actions && scheduleWave(wave.spawns, actions));
   }
 
   _queueSpawn(s, precount, actions) {
@@ -151,6 +151,7 @@ export class BattleSpawns {
     e.deploySeq = ++this._deploySeq;
     e.deployedAt = this.time;
     resetClock(e, this.tickCount);
+    e.bornUntilTick = opts._scheduled && opts.bornTicks ? this.tickCount + opts.bornTicks : -1;
     e.pauseUntil = -Infinity;      // content holds (暴鸰's drop)
     e.atkStandUntil = -Infinity;   // standing for its attack clip (ai.js attackStand)
     e.unbalanceUntil = -Infinity;  // 失衡 (UNBALANCE) after a push / pull (battle/displacement.js _unbalance, ai.js)
@@ -190,6 +191,7 @@ export class BattleSpawns {
     e.hp = e.bossPool ? e.hp : e.s.maxHp;
     this.units.push(e);
     this.enemies.push(e);
+    if (opts._scheduled && this._waveAfterObjects) this._buildEnemyIndex();
     this._ev(['spawn', unitInfo(e)]);
     if (this._hooks.deploy) this.emit('deploy', { unit: e, initial: false });
     if (this._hooks.enemySpawn) this.emit('enemySpawn', { enemy: e });

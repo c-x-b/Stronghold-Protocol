@@ -12,6 +12,18 @@ export function regulationWave(battle) {
 const STEP = 143165440 / 0x100000000;
 const f = Math.fround;
 
+// Nonzero Enemy.delayToBorn values in the V3.1.1 enemy prefabs, by enemy_database key.
+// None of these prefabs restricts the delay to a particular start tile. Only the regular
+// scheduler consumes this table. In particular, an enemy created by a summon has no action slot.
+const birthDelays = new Map([
+  ['enemy_1220_dzoms', 1], ['enemy_1220_dzoms_2', 1],
+  ['enemy_1221_dzomg', 1], ['enemy_1221_dzomg_2', 1],
+  ['enemy_1367_dseed', 1], ['enemy_2123_dyjsww', f(0.1)],
+  ['enemy_9027_acfnca', 2.5], ['enemy_9028_acfncb', 1],
+  ['enemy_10027_vtsk', f(1.333)],
+  ['enemy_10042_prtrop', 1], ['enemy_10042_prtrop_2', 1], ['enemy_10043_sailor', 1],
+]);
+
 // The fragment scheduler compares only the time offset. Equal offsets exchange places during a
 // midpoint partition. Both the initial order and the previews in the same array affect which
 // enemy is created first. Keep the inclusive ranges on a stack to avoid unbounded recursion.
@@ -76,10 +88,12 @@ export function scheduleWave(template, actions) {
       // changing any queued unit, including runs split around inserted bounties.
       if (f(spawn.time) !== f(slot.time + i * interval)) return;
       // Each single-unit action appends itself before recursively queuing its two previews.
-      events.push({ at, spawn });
+      const delay = birthDelays.get(spawn.enemyKey) ?? 0;
+      const creation = Math.max(0, f(at - delay));
+      events.push({ at: creation, spawn, delay });
       const bounty = spawn.tag === 'bounty';
       if (bounty ? bountyPreview : ownPreview) {
-        const start = f(at - 3);
+        const start = f(creation - 3);
         events.push({ at: start }, { at: f(start + f(0.3)) });
         if (bounty) bountyPreview = false;
         else ownPreview = false;
@@ -92,10 +106,16 @@ export function scheduleWave(template, actions) {
   // The queue starts half a second after DP unlocks. A negative first preview runs
   // immediately but remains the origin of the next wait. Each event yields one tick.
   let tick = 15, last = Math.min(0, events[0].at);
-  for (const { at, spawn } of events) {
+  for (const { at, spawn, delay } of events) {
     if (at > last) tick += waitTicks(at - last);
-    if (spawn) spawn.time = tick * TICK;
+    if (spawn) {
+      spawn.time = tick * TICK;
+      // BORN consumes a whole update even at zero delay. It subtracts the fixed step until
+      // the remainder is nonpositive. MOVE can first advance on the following update.
+      spawn.bornTicks = Math.max(1, Math.ceil(delay / STEP));
+    }
     last = at;
     tick++;
   }
+  return true;
 }

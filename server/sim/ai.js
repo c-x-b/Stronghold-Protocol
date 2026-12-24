@@ -868,7 +868,8 @@ export function updateEnemy(b, e, dt) {
   // damage frame does not land, and the next one starts when its interval is over (enemyAttack)
   if (stunned || e.hidden || unbalanced) leaveAttack(e);
   // true: an unblocked ranged enemy in the wind-up of its next attack with a target in range (it stands)
-  const winding = !e.hidden && !stunned && !unbalanced && enemyAttack(b, e, due);
+  const beingBorn = b.tickCount <= e.bornUntilTick;
+  const winding = !beingBorn && !e.hidden && !stunned && !unbalanced && enemyAttack(b, e, due);
   if (!e.alive) return;
   // a stun / freeze / sleep cuts the attack clip short: no stand left once it ends [ASSUMED]. 沉睡 also holds 不可阻挡
   // (PRTS 异常效果 SLEEPING = 无法行动+无敌+不可阻挡): a sleeper's blocker lets go — its swing was cut above; Battle.applyStatus
@@ -894,7 +895,9 @@ export function updateEnemy(b, e, dt) {
     else return;
   }
   if (!e.hidden && b._checkBlock(e)) return;
-  if (b.time < e.pauseUntil) return;
+  // BORN holds this enemy's state machine only. Targetability, block checks and release
+  // still follow the individual selectors and flags, including an early knock-out.
+  if (beingBorn || b.time < e.pauseUntil) return;
   // standing for an attack clip (attackStand, GitHub #58) or a 持续施法 (channel, SIM.md §移动): only the walking waits — a
   // checkpoint's WAIT keeps running and DISAPPEAR / APPEAR legs still happen (advanceRoute); drawn idle (the client plays the
   // clip, then Move again); a 恐惧 runs at once (it cannot attack). 失衡 holds the walking too — under 恐惧 / 诱导 as well

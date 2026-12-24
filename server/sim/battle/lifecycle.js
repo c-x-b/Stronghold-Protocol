@@ -144,7 +144,7 @@ export class BattleLifecycle {
       if (!this.started) this._phase('start', () => this.start());
       const dt = this.dt;
       this._phase('scheduled', () => this._runScheduled());
-      this._phase('spawns', () => this._processSpawns());
+      if (!this._waveAfterObjects) this._phase('spawns', () => this._processSpawns());
       this._phase('dp', () => {
         for (const ps of this.players) ps.dp = Math.min(this.flags.dpMax, ps.dp + this.flags.dpPerSec * dt);
       });
@@ -181,6 +181,9 @@ export class BattleLifecycle {
       // number, and the view adopts that too - see render/units.js sync - so the event is a fast path, not the only one.)
       this._phase('rate', () => this._emitRateChanges());
       this._phase('projectiles', () => this.projectiles.update(dt));
+      // Regular wave actions run as coroutines after the object pass. Newly created enemies
+      // are observable now but first take part in object updates on the next step.
+      if (this._waveAfterObjects) this._phase('spawns', () => this._processSpawns());
       this._phase('redeploy', () => this._checkRedeploys());
       this._phase('boss', () => this._bossSync());
       if (this._hooks.tick) this._phase('tickHook', () => this.emit('tick', { dt }));
