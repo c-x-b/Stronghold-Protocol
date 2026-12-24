@@ -21,6 +21,16 @@ const source = loadData(fileURLToPath(new URL('../../data/versions/act3autochess
   { log: { warn() {}, error() {}, info() {} } });
 before(() => setGameData(source));
 after(() => setGameData(null));
+// The fixture has taken tick zero. A full manual skill still waits for the first
+// regular board scan. Keep all clip and projectile checks relative to that cast.
+function firstCast(h, starts) {
+  assert.equal(h.b.tickCount, 1);
+  h.step(20);
+  assert.deepEqual(starts, []);
+  h.step();
+  assert.deepEqual(starts, [21]);
+}
+
 function wave({ elite = false, skillIndex = 1, version = source.config.version.id, enemy = true, ...opts } = {}) {
   const id = elite ? 'chess_char_2_13_b' : 'chess_char_2_13_a';
   const data = new DataSource({
@@ -44,7 +54,7 @@ function wave({ elite = false, skillIndex = 1, version = source.config.version.i
   });
   const zones = () => h.eventsOf('fx').filter((e) => e[1] === 'zone' && e[4]?.skill === 'spores');
   h.step();
-  if (enemy && u.skill.spec.cast) assert.ok(h.runUntil(() => starts.length === 1, 0.3));
+  if (enemy && u.skill.spec.cast) firstCast(h, starts);
   return { ...h, u, sk: u.skill, target: h.enemies()[0], hits, starts, shots, zones };
 }
 
@@ -60,7 +70,9 @@ test('Podenco S2 holds SP for the 33-tick clip, throws at the clip’s strike an
   h.step();
   assert.deepEqual(h.shots, [[start + throwAt, h.target.id]]);
   assert.equal(h.zones().length, 0);
-  h.step(overAt - (h.b.tickCount - start));
+  h.step(overAt - 1 - (h.b.tickCount - start));
+  assert.equal(h.sk.active, true);
+  h.step();
   assert.equal(h.sk.active, false);
   assert.equal(h.sk.spTotal, 0);
   h.step();
@@ -86,7 +98,7 @@ test('no enemy means no cast, and the committed target wins over a new one', () 
   assert.equal(h.sk.activate(), false);
   assert.equal(h.sk.ready, true);
   const lock = h.spawn('dummy', { pos: [10, 6] });
-  assert.ok(h.runUntil(() => h.starts.length === 1, 0.3));
+  firstCast(h, h.starts);
   h.spawn('dummy', { pos: [10, 5] });
   const { throwAt } = castTicks(h.u);
   h.step(throwAt); // the tick that reaches frame 21 (§37.557)
