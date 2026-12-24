@@ -24,6 +24,8 @@ export class BattleTiles {
     if (this.downOn(r, c)) return false;
     const ok = unit.tileR * COLS + unit.tileC;
     if (this._occ[ok] === unit) this._occ[ok] = null;
+    // A deploy hook may move the operator before the opening poll is installed.
+    if (unit.manualChecks && ok !== k) unit._leftOpeningTile = true;
     this.releaseBlocked(unit);
     if (unit.obstacle) this.grid.setObstacle(unit.tileR, unit.tileC, false, unit.obstacleKind);
     unit.tileR = r; unit.tileC = c; unit.x = c; unit.y = r;

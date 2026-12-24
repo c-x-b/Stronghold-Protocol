@@ -5,6 +5,10 @@
 import { ROWS, COLS, BLOCK_RADIUS_SQ, STEALTH_RESTORE } from '../constants.js';
 import { canTargetEnemy, stealthOffKey } from '../targeting.js';
 
+// An explicit refresh can establish a new contact between the very same units.
+// Only a ground contact made by the opening poll has the verified release order.
+const openingContacts = new WeakMap();
+
 function rejectsBlock(f) {
   return f.unblockable || f.levitate || f.fear || f.sleep;
 }
@@ -85,6 +89,9 @@ export class BattleBlocking {
     if (!u) return false;
     e.blockedBy = u;
     u.blocking.push(e);
+    // The spawn flag identifies the inspected regular-wave ground templates
+    // even when idle. A runtime child may share the template and inTotal flag.
+    if (opening && e._lockBlockerLife) openingContacts.set(e, u._openingBlock);
     e.moving = false;
     if (this._hooks.blocked) this.emit('blocked', { blocker: u, enemy: e });
     return true;
@@ -134,6 +141,34 @@ export class BattleBlocking {
     return used + w <= cap;
   }
 
+  // BlockManager checks the total volume on the attribute change, before a
+  // later enemy can start another attack. Existing swings keep their targets.
+  _releaseOpeningExcess(u, before) {
+    const poll = u._openingBlock, held = u.blocking;
+    // [ASSUMED] An unblocked hook can restore capacity, replace the deployment
+    // or release other contacts. Recheck the survivors after each notification.
+    for (let n = held.length; n > 0 && held.length; n--) {
+      if (u.blocking !== held || held.length > n || u.deploySeq !== poll.deployment || u._leftOpeningTile
+        || !u.alive || !u.deployed || u.hidden || !u.ground || u.form || u.trait.doll || u.trait.dollSwitching) return;
+      const { blockCnt, flags } = u.readGroundBlockStats();
+      if (blockCnt >= before || flags.noBlock || flags.noNewBlock || flags.liftoff || flags.sleep) return;
+      let used = 0;
+      for (const e of held) {
+        // Leave mixed, special and airborne groups to the ordinary ally pass.
+        // Stealth restoration has its own timer and must not tick early.
+        if (openingContacts.get(e) !== poll || e.blockedBy !== u || !e.alive || e.hidden || e.motion !== 'WALK'
+          || e.mem.ab || e.form || e.mem.carrier) return;
+        const f = e.readGroundBlockStats().flags;
+        if (rejectsBlock(f) || f.float || f.stealth) return;
+        used += e.blockWeight ?? 1;
+      }
+      if (used <= blockCnt) return;
+      const last = held.pop();
+      last.blockedBy = null;
+      this._blockEnded(last, u, false); // stealth was checked without resolving pending HP changes
+    }
+  }
+
   _unblock(e) {
     const bl = e.blockedBy;
     if (!bl) return;
@@ -160,8 +195,9 @@ export class BattleBlocking {
    * (畸变恶性瘤's attack speed ×0.2 on its blocker, DESIGN §37.514) ends before the blocker's next swing samples its
    * attack interval.
    */
-  _blockEnded(e, blocker) {
-    this._stealthSwitch(e);
+  _blockEnded(e, blocker, checkStealth = true) {
+    openingContacts.delete(e);
+    if (checkStealth) this._stealthSwitch(e);
     if (this._hooks.unblocked) this.emit('unblocked', { blocker, enemy: e });
   }
 

@@ -59,7 +59,7 @@ export class BattleStatus {
       const same = list.filter((x) => x.key === buff.key);
       if (same.length >= buff.maxStacks) {
         const oldest = same.reduce((a, c) => (a.seq < c.seq ? a : c));
-        this._removeBuffAt(unit, list.indexOf(oldest), true);
+        this._removeBuffAt(unit, list.indexOf(oldest), 'replace');
       }
     }
     list.push(buff);
@@ -79,21 +79,26 @@ export class BattleStatus {
     let n = 0;
     for (const b of matches) {
       const i = unit.buffs.indexOf(b);
-      if (i >= 0) { this._removeBuffAt(unit, i, true); n++; }
+      if (i >= 0) { this._removeBuffAt(unit, i); n++; }
     }
     return n;
   }
 
-  _removeBuffAt(unit, i, callRemove = true) {
+  _removeBuffAt(unit, i, reason = 'remove') {
     const b = unit.buffs[i];
     if (!b) return;
+    // Evicting an independent stack is part of a refresh. Persistent bonuses can
+    // themselves be maintained by special block effects (Reborn Creations).
+    const before = reason !== 'replace' && !b.persist && b.mods?.blockCnt > 0 && unit._openingBlock && unit.blocking.length
+      ? unit.readGroundBlockStats().blockCnt : 0;
     unit.buffs.splice(i, 1);
     buffChanged(unit, b.mods);
     if ((b.visible || b.status)) {
       const key = b.status ?? b.key;
       if (!unit.buffs.some((x) => (x.status ?? x.key) === key)) this._ev(['status', unit.id, key, 0]);
     }
-    if (callRemove && b.onRemove) this._safe(() => b.onRemove({ battle: this, unit, buff: b }), 'buff.onRemove', unit);
+    if (before) this._releaseOpeningExcess(unit, before);
+    if (reason !== 'expire' && b.onRemove) this._safe(() => b.onRemove({ battle: this, unit, buff: b }), 'buff.onRemove', unit);
   }
 
   _tickBuffs(dt) {
@@ -140,7 +145,7 @@ export class BattleStatus {
               if (b.timeLeft <= 1e-9) {
                 const i = u.buffs.indexOf(b);
                 if (i >= 0) {
-                  this._removeBuffAt(u, i, false);
+                  this._removeBuffAt(u, i, 'expire');
                   if (b.onExpire) this._safe(() => b.onExpire({ battle: this, unit: u, buff: b }), 'buff.onExpire', u);
                 }
               }
