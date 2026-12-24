@@ -23,27 +23,45 @@ function wave(rows, { version = 'act3autochess@V3_1_1', split = false, ...opts }
   return { ...h, events, at: (i) => h.unit('check_' + i) };
 }
 
+test('the first manual visit is tick 21, with no early visits at ticks 3, 9 or 15', () => {
+  for (const round of [1, 13]) {
+    const h = wave([{ col: 3, castIf: () => false }], { round, flags: { startOpCooldown: 0 } });
+    const visits = [];
+    const sk = h.at(0).skill;
+    const check = sk.checkManualSkill.bind(sk);
+    sk.checkManualSkill = () => { visits.push(h.b.tickCount); return check(); };
+    h.step(21);
+    assert.deepEqual(visits, []);
+    h.step(13);
+    assert.deepEqual(visits, [21, 27, 33]);
+    assert.deepEqual(h.events, []);
+    checkInvariants(h.b);
+  }
+});
+
 test('manual list scans by original column and row, not input order, with only one success per visit', () => {
   const h = wave([{ col: 6 }, { col: 4 }, { col: 4, row: 11 }]);
-  h.step(3);
+  h.step(21);
   assert.deepEqual(h.events, []);
   h.step(1);
-  assert.deepEqual(h.events, [[3, 3]]);
+  assert.deepEqual(h.events, [[21, 3]]);
   h.step(12);
-  assert.deepEqual(h.events, [[3, 3], [9, 2], [15, 1]]);
+  assert.deepEqual(h.events, [[21, 3], [27, 2], [33, 1]]);
   checkInvariants(h.b);
 });
 
 test('the operation limit is per player, while AUTO and direct damage triggers remain independent', () => {
   const a = wave([{ col: 3 }, { col: 5 }], { split: true });
-  a.step(4);
-  assert.deepEqual(a.events, [[3, 1], [3, 2]]);
+  a.step(22);
+  assert.deepEqual(a.events, [[21, 1], [21, 2]]);
   const b = wave([{ col: 3, skillType: 'AUTO' }, { col: 4, trigger: 'TAKE_DAMAGE' }, { col: 5 },
     { col: 6, trigger: 'NEVER' }], { flags: { startOpCooldown: 0 } });
   b.step(3);
   b.at(1).skill.onDamaged();
-  b.step(7);
-  assert.deepEqual(b.events, [[0, 1], [3, 2], [3, 3]]);
+  b.step(18);
+  assert.deepEqual(b.events, [[0, 1], [3, 2]]);
+  b.step();
+  assert.deepEqual(b.events, [[0, 1], [3, 2], [21, 3]]);
   checkInvariants(a.b);
   checkInvariants(b.b);
 });
@@ -51,13 +69,14 @@ test('the operation limit is per player, while AUTO and direct damage triggers r
 test('a failed cast condition, silence and a missing target let the next operator try', () => {
   let valid = false;
   const h = wave([{ col: 3, castIf: () => valid }, { col: 4 }, { col: 5, trigger: 'SEARCH' }, { col: 6 }]);
+  h.step(18);
   h.b.addBuff(h.at(1), { key: 'quiet', flags: { silence: true }, duration: 0.2 });
   h.step(4);
-  assert.deepEqual(h.events, [[3, 4]]);
+  assert.deepEqual(h.events, [[21, 4]]);
   assert.equal(h.at(0).skill.ready, true);
   valid = true;
   h.step(12);
-  assert.deepEqual(h.events, [[3, 4], [9, 1], [15, 2]]);
+  assert.deepEqual(h.events, [[21, 4], [27, 1], [33, 2]]);
   checkInvariants(h.b);
 });
 
@@ -66,57 +85,59 @@ test('DEFAULT tests an injured ally on the grid and cannot cast again from the a
   const s = h.at(0).skill;
   h.at(1).hp /= 2;
   assert.equal(s.onAboutToAttack(), false);
-  h.step(4);
-  assert.deepEqual(h.events, [[3, 1]]);
+  h.step(22);
+  assert.deepEqual(h.events, [[21, 1]]);
   h.step(6);
-  assert.deepEqual(h.events, [[3, 1], [9, 2]]);
+  assert.deepEqual(h.events, [[21, 1], [27, 2]]);
   checkInvariants(h.b);
 });
 
 test('skip ten visits, including while unready, then allow a repeat after 66 ticks', () => {
   const h = wave([{ col: 3 }]);
-  h.step(64);
+  h.step(82);
   const s = h.at(0).skill;
   assert.equal(s.ready, false);
   s.addCharge(1);
   h.step(5);
-  assert.deepEqual(h.events, [[3, 1]]);
+  assert.deepEqual(h.events, [[21, 1]]);
   h.step(1);
-  assert.deepEqual(h.events, [[3, 1], [69, 1]]);
+  assert.deepEqual(h.events, [[21, 1], [87, 1]]);
   checkInvariants(h.b);
 });
 
 test('an earlier success skips the suffix entirely, delaying the repeat by one more scan', () => {
   let open = false;
   const h = wave([{ col: 3, castIf: () => open }, { col: 4 }]);
-  h.step(4);
+  h.step(22);
   h.at(1).skill.addCharge(1);
   open = true;
   h.step(66);
-  assert.deepEqual(h.events, [[3, 2], [9, 1]]);
+  assert.deepEqual(h.events, [[21, 2], [27, 1]]);
   h.step(6);
-  assert.deepEqual(h.events, [[3, 2], [9, 1], [75, 2]]);
+  assert.deepEqual(h.events, [[21, 2], [27, 1], [93, 2]]);
   checkInvariants(h.b);
 });
 
 test('a same-frame replacement keeps board priority but inherits no skipped checks', () => {
   const h = wave([{ col: 3 }, { col: 4 }]);
   h.b.on('skillStart', ({ unit }) => {
-    if (h.b.tickCount === 3 && unit.uid === 1) {
+    if (h.b.tickCount === 21 && unit.uid === 1) {
       h.b.kill(unit);
       h.b.redeploy(unit);
     }
   });
-  h.step(16);
-  assert.deepEqual(h.events, [[3, 1], [9, 1], [15, 2]]);
+  h.step(34);
+  assert.deepEqual(h.events, [[21, 1], [27, 1], [33, 2]]);
   assert.equal(h.b.errorCount, 0);
   checkInvariants(h.b);
 });
 
 test('a timed cast starts at full duration and an explicit initial delay is honored', () => {
-  const h = wave([{ col: 3, kind: 'duration', duration: 1 }], { flags: { startOpCooldown: 0.2 } });
-  h.step(10);
-  assert.deepEqual(h.events, [[9, 1]]);
+  const h = wave([{ col: 3, kind: 'duration', duration: 1 }], { flags: { startOpCooldown: 0.8 } });
+  h.step(27);
+  assert.deepEqual(h.events, []);
+  h.step();
+  assert.deepEqual(h.events, [[27, 1]]);
   const s = h.at(0).skill;
   assert.equal(s.timeLeft, 1);
   h.step(29);
@@ -128,9 +149,9 @@ test('a timed cast starts at full duration and an explicit initial delay is hono
 
 function primeNaturalRecovery(h, missing = 1) {
   const sk = h.at(0).skill;
-  // The first operator has had 73 preparation updates and three normal updates. Arrange
-  // the next point (update 90) within one or two updates of the first check.
-  for (let i = 76; i < 90 - missing; i++) sk.recoverTimeSp(h.b.dt);
+  // Round four gives the first operator 73 preparation updates and 21 normal ones before
+  // the first scan. Put the next point (update 120) one or two updates away.
+  for (let i = 94; i < 120 - missing; i++) sk.recoverTimeSp(h.b.dt);
   sk.setSpTotal(sk.spCost - 1);
 }
 
@@ -138,14 +159,14 @@ test('manual checks include the current natural SP step, with no grace for a mis
   for (const missing of [1, 2]) {
     const h = wave([{ col: 3, spType: 'time', initSp: 0 }]);
     const sk = h.at(0).skill;
-    h.step(3);
+    h.step(21);
     primeNaturalRecovery(h, missing);
     h.step();
-    assert.deepEqual(h.events, missing === 1 ? [[3, 1]] : []);
+    assert.deepEqual(h.events, missing === 1 ? [[21, 1]] : []);
     if (missing === 1) assert.equal(sk.spTotal, 0);
     else assert.equal(sk.ready, false);
     h.step(6);
-    assert.deepEqual(h.events, [[missing === 1 ? 3 : 9, 1]]);
+    assert.deepEqual(h.events, [[missing === 1 ? 21 : 27, 1]]);
     checkInvariants(h.b);
   }
 });
@@ -153,7 +174,7 @@ test('manual checks include the current natural SP step, with no grace for a mis
 test('a failed check, a blocked gain and an unvisited suffix never recover twice', () => {
   const h = wave([{ col: 3, spType: 'time', initSp: 0, castIf: () => false },
     { col: 4, spType: 'time', initSp: 0 }, { col: 5 }, { col: 6, spType: 'time', initSp: 0 }]);
-  h.step(3);
+  h.step(21);
   for (const i of [0, 1, 3]) h.at(i).skill.setSpTotal(0);
   const progress = h.b.allyUnits.map((u) => u.skill.spProgress);
   const calls = [];
@@ -163,7 +184,7 @@ test('a failed check, a blocked gain and an unvisited suffix never recover twice
     if (ctx.unit.uid === 2) ctx.amount = 0;
   });
   h.step();
-  assert.deepEqual(h.events, [[3, 3]]);
+  assert.deepEqual(h.events, [[21, 3]]);
   assert.deepEqual(calls, [1, 2, 4]);
   for (const i of [0, 1, 3]) {
     assert.equal(h.at(i).skill.spTotal, 0);
@@ -174,7 +195,7 @@ test('a failed check, a blocked gain and an unvisited suffix never recover twice
 
 test('an SP hook that replaces the operator cancels the old visit, even on the ready tick', () => {
   const h = wave([{ col: 3, spType: 'time', initSp: 0 }, { col: 4 }]);
-  h.step(3);
+  h.step(21);
   const u = h.at(0), seq = u.deploySeq;
   primeNaturalRecovery(h);
   h.b.on('spGain', (ctx) => {
@@ -185,32 +206,32 @@ test('an SP hook that replaces the operator cancels the old visit, even on the r
   });
   h.step();
   assert.notEqual(u.deploySeq, seq);
-  assert.deepEqual(h.events, [[3, 2]]);
+  assert.deepEqual(h.events, [[21, 2]]);
   h.step(6);
-  assert.deepEqual(h.events, [[3, 2], [9, 1]]);
+  assert.deepEqual(h.events, [[21, 2], [27, 1]]);
   checkInvariants(h.b);
 });
 
 test('a last-step stun stops activation without losing or repeating the recovery', () => {
   const h = wave([{ col: 3, spType: 'time', initSp: 0 }, { col: 4 }]);
-  h.step(3);
+  h.step(21);
   const u = h.at(0);
   primeNaturalRecovery(h);
   h.b.on('spGain', (ctx) => {
-    if (ctx.reason === 'time' && ctx.unit === u && h.b.tickCount === 3) h.b.applyStatus(u, 'stun', { duration: 0.1 });
+    if (ctx.reason === 'time' && ctx.unit === u && h.b.tickCount === 21) h.b.applyStatus(u, 'stun', { duration: 0.1 });
   });
   h.step();
   assert.equal(u.skill.ready, true);
-  assert.deepEqual(h.events, [[3, 2]]);
+  assert.deepEqual(h.events, [[21, 2]]);
   h.step(6);
-  assert.deepEqual(h.events, [[3, 2], [9, 1]]);
+  assert.deepEqual(h.events, [[21, 2], [27, 1]]);
   checkInvariants(h.b);
 });
 
 test('ending a timed skill on a scan tick still holds natural SP until the following step', () => {
   const h = wave([{ col: 3, spType: 'time', initSp: 0, kind: 'duration', duration: 0.2 }]);
   const s = h.at(0).skill;
-  h.step(3);
+  h.step(21);
   primeNaturalRecovery(h);
   h.step();
   assert.equal(s.active, true);
@@ -225,10 +246,10 @@ test('ending a timed skill on a scan tick still holds natural SP until the follo
 });
 
 test('a pending next attack cannot spend a second charge or block a later operator', () => {
-  const h = wave([{ col: 3, attack: {}, charges: 2 }, { col: 4, castIf: () => h.b.tickCount >= 69 }]);
+  const h = wave([{ col: 3, attack: {}, charges: 2 }, { col: 4, castIf: () => h.b.tickCount >= 87 }]);
   h.at(0).skill.addCharge(1);
-  h.step(70);
-  assert.deepEqual(h.events, [[3, 1], [69, 2]]);
+  h.step(88);
+  assert.deepEqual(h.events, [[21, 1], [87, 2]]);
   assert.equal(h.at(0).skill.charges, 1);
   assert.equal(h.at(0).skill.pending, true);
   checkInvariants(h.b);

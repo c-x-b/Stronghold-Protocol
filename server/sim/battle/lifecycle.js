@@ -7,9 +7,13 @@ import { FORCED_EXIT, MAX_BATTLE_TIME } from '../constants.js';
 import { noteAttackCommit, updateAlly, updateEnemy } from '../ai.js';
 import { deploymentClock, regulationWave } from './waveTiming.js';
 
-// AutoChessBattleTrigger: one scan per player every 0.2 s. Stop on the first success, even if later
-// operators still have checks to skip. [ASSUMED] The six-tick grid lines up at tick 3 on the simulator
-// clock after enemy movement. A waiting operator can use this tick's natural recovery on its visit.
+// Tick zero is the first DP update. After the opening half-second and the main coroutine's
+// yield, AutoChessBattleTrigger waits another 0.2 s before its first scan at tick 21.
+const FIRST_MANUAL_SCAN = 21;
+const MANUAL_SCAN_PERIOD = 6;
+
+// One scan per player. Stop on the first success, even if later operators still have checks
+// to skip. [ASSUMED] Check after enemy movement and include this tick's natural recovery.
 function checkManualSkills(battle) {
   for (const list of battle._operationOrder) {
     for (const u of list) {
@@ -165,7 +169,8 @@ export class BattleLifecycle {
       this._compactEnemies();
       this._phase('enemyIndex', () => this._buildEnemyIndex());
       this._phase('allies', () => {
-        if (this._operationOrder && this.tickCount % 6 === 3) checkManualSkills(this);
+        if (this._operationOrder && this.tickCount >= FIRST_MANUAL_SCAN
+          && (this.tickCount - FIRST_MANUAL_SCAN) % MANUAL_SCAN_PERIOD === 0) checkManualSkills(this);
         const list = this.allyUnits;
         for (let i = 0; i < list.length && !this._endReq; i++) {
           const u = list[i];
