@@ -40,6 +40,16 @@ function waitTicks(seconds) {
   return Math.max(1, rounded);
 }
 
+// One coroutine per map. Its spacing uses the number of board entries (operators AND
+// summon pieces) before any attempts fail. A failed attempt does not start a wait.
+export function deploymentClock(round, count) {
+  const duration = f(2 + f(f(0.1) * round));
+  return {
+    updates: waitTicks(duration) + 1, // one further fixed update before DP unlocks
+    gap: waitTicks(Math.min(f(0.15), f(duration / (count + 1)))),
+  };
+}
+
 export function scheduleWave(template, actions) {
   if (!Array.isArray(template) || !actions.length) return;
   const groups = new Map();

@@ -120,6 +120,39 @@ test('opening operator order ignores an intervening token and a failed deploymen
   sp(h, 2, 4 + 68 / 30);
 });
 
+test('the board size includes summon pieces but a failed deployment adds no wait', () => {
+  for (const count of [13, 14]) {
+    let elapsed = 0, onArrival;
+    const units = [{ row: 12, col: 3 }, { row: 12, col: 3 }, { row: 11, col: 3 }];
+    for (let i = 0; i < count - 3; i++) units.push({
+      kind: 'token', ownerUid: 1, row: 12 - i % 4, col: 4 + Math.floor(i / 4),
+      def: { name: 'board token', stats: { maxHp: 100, atk: 0, blockCnt: 0 } },
+    });
+    const h = wave({ round: 1, units, setup(b) {
+      b.on('spGain', (v) => { if (v.unit.uid === 1 && v.reason === 'time') elapsed++; });
+      b.on('deploy', ({ unit }) => { if (unit.uid === 3) onArrival = elapsed; });
+    } });
+    const gap = count === 13 ? 5 : 4;
+    assert.equal(h.unit('sp_test_1').deployed, false);
+    assert.equal(onArrival, gap);
+    assert.equal(elapsed, 64);
+    sp(h, 2, 4 + (64 - gap) / 30);
+  }
+});
+
+test('later deploy hooks affect only subsequent opening updates', () => {
+  const observations = [];
+  const h = wave({ round: 2, units: [{ row: 11, col: 4 }, { row: 10, col: 4 }], setup(b) {
+    b.on('spGain', (v) => { if (v.reason === 'time') observations.push(v.unit.uid); });
+    b.on('deploy', ({ unit }) => {
+      if (unit.uid === 2) b.on('spGain', (v) => { if (v.unit.uid === 1) v.amount = 0; });
+    });
+  } });
+  assert.deepEqual(observations.slice(0, 9), [1, 1, 1, 1, 1, 1, 2, 1, 2]);
+  sp(h, 0, 4 + 5 / 30);
+  sp(h, 1, 4 + 62 / 30);
+});
+
 test('a deployment skill holds SP including the tick of interruption, and its timer is not advanced', () => {
   for (const interrupt of [false, true]) {
     const h = wave({

@@ -5,7 +5,7 @@
 
 import { FORCED_EXIT, MAX_BATTLE_TIME } from '../constants.js';
 import { noteAttackCommit, updateAlly, updateEnemy } from '../ai.js';
-import { regulationWave } from './waveTiming.js';
+import { deploymentClock, regulationWave } from './waveTiming.js';
 
 // AutoChessBattleTrigger: one scan per player every 0.2 s. Stop on the first success, even if later
 // operators still have checks to skip. [ASSUMED] The six-tick grid lines up at tick 3 on the simulator
@@ -20,26 +20,36 @@ function checkManualSkills(battle) {
   }
 }
 
-// The deployment coroutine waits 2 + 0.1 * round seconds, then yields once before unlocking DP.
-// An operator first updates on the tick after deployment. The last pre-unlock update counts too.
-// Only natural SP runs here. Combat time, buffs, actions, DP and spawns stay at the origin.
-function recoverDeploymentSp(battle, lists, seq0) {
-  const lastSeq = battle._deploySeq;
-  for (const list of lists) {
-    let ticks = 60 + 3 * battle.round + 1;
-    for (const u of list) {
-      if (u.kind !== 'op' || u.deploySeq <= seq0) continue;
-      // An attack- or hurt-recovery operator still takes a deployment slot. Devices and tokens do not.
-      const seq = u.deploySeq;
-      if (seq <= lastSeq && !Number.isFinite(u.carry?.sp) && u.skill?.spType === 'time') {
-        battle._safe(() => {
-          const opening = { deployment: seq };
-          for (let i = 0; i < ticks && u.alive && u.deployed && u.deploySeq === seq; i++) {
-            u.skill.recoverTimeSp(battle.dt, opening);
-          }
-        }, 'deploymentSp', u);
+// Existing objects update before the deployment coroutine resumes. Later operators' hooks
+// must not affect earlier ticks. [ASSUMED] Simulate natural SP alone during preparation,
+// leaving the battle clock, effect durations, attacks, DP and wave actions at their origin.
+function deployOpening(battle, lists) {
+  const lanes = lists.map((list) => ({
+    ...deploymentClock(battle.round, list.length), index: 0, next: 0,
+    queue: [...list.filter((u) => u.kind === 'op'), ...list.filter((u) => u.kind === 'token')],
+  }));
+  const recovering = [];
+  const updates = lanes[0]?.updates ?? 0;
+  for (let tick = 0; tick <= updates; tick++) {
+    for (const { u, opening } of recovering) {
+      if (u.alive && u.deployed && u.deploySeq === opening.deployment) {
+        battle._safe(() => u.skill.recoverTimeSp(battle.dt, opening), 'deploymentSp', u);
       }
-      ticks -= 5;
+    }
+    for (const lane of lanes) {
+      // Keep even over-capacity custom boards playable. Pieces beyond the window receive no updates.
+      if (tick < lane.next && tick < updates) continue;
+      while (lane.index < lane.queue.length) { // loop-cap: consume one board slot per attempt
+        const u = lane.queue[lane.index++];
+        if (u.deferDeploy) continue;
+        const opening = {};
+        if (!battle._safe(() => battle._deploy(u, { initial: true, opening }), 'initialDeploy', u)) continue;
+        if (u.kind === 'op' && u.skill?.spType === 'time' && !Number.isFinite(u.carry?.sp)) {
+          recovering.push({ u, opening });
+        }
+        lane.next = tick + lane.gap;
+        if (tick < updates) break;
+      }
     }
   }
 }
@@ -76,7 +86,8 @@ export class BattleLifecycle {
     // (_startDeploying: a board piece content brings in during this deployment — a tactician's 流形 / 狼群 comes with
     // its owner's deploy — takes its 联防 carry on that first deployment too)
     this._startDeploying = true;
-    for (const kind of ['op', 'token']) {
+    if (regulation) deployOpening(this, lists);
+    else for (const kind of ['op', 'token']) {
       const per = lists.map((l) => l.filter((u) => u.kind === kind && !u.deferDeploy));
       const n = Math.max(0, ...per.map((l) => l.length));
       for (let i = 0; i < n; i++) for (const l of per) if (l[i]) this._safe(() => this._deploy(l[i], { initial: true }), 'initialDeploy', l[i]);
@@ -96,7 +107,6 @@ export class BattleLifecycle {
         this._safe(() => { u.hp = 0; this.retreat(u, { reason: FORCED_EXIT }); }, 'forcedExit', u);
       }
     }
-    if (regulation) recoverDeploymentSp(this, lists, seq0);
     this.emit('battleStart', {});
     // 联防 restores the previous phase's state after all opening effects have established the new stats. In
     // particular, Egir rebuilds devour attributes without charging carried targets for its opening damage again.

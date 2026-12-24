@@ -23,7 +23,7 @@ export class BattleDeploy {
    * operator that left the field comes back on its body tile, restTile). `keepSp` = { sp, charges }
    * restored right after the skill reset, before the `deploy` hook fires.
    */
-  _deploy(u, { initial = false, carry = null, tile = null, keepSp = null, preBattleAggroSeq = null, mobilePosition = null } = {}) {
+  _deploy(u, { initial = false, carry = null, tile = null, keepSp = null, preBattleAggroSeq = null, mobilePosition = null, opening = null } = {}) {
     if ((u.alive && u.deployed) || u._removing) return false;
     const R0 = tile ? tile[0] : u.homeR, C0 = tile ? tile[1] : u.homeC;
     const mobile = u.kind === 'token' && u.mem?.lethaniaPursuit === true;
@@ -67,6 +67,7 @@ export class BattleDeploy {
     u.tileR = R0; u.tileC = C0;
     u.blocking = [];
     u.deploySeq = ++this._deploySeq;
+    if (opening) opening.deployment = u.deploySeq; // capture before a deploy hook can replace this life
     // A prepared map character is instantiated after the board deployment but keeps an earlier target order.
     // Its deploySeq remains the identity of this actual deployment for scheduled effects and redeploy checks.
     u.aggroSeq = preBattleAggroSeq ?? u.deploySeq;
