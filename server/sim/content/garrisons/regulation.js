@@ -10,6 +10,7 @@
 import * as S from '../support/index.js';
 import { absoluteRangeKeys } from '../../targeting.js';
 import { COLS } from '../../constants.js';
+import { isHpLoss } from '../../attack.js';
 
 const ids = (s) => String(s ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 
@@ -501,8 +502,10 @@ export const REGULATION_INSTALLERS = {
     });
   },
   act3autochess_gar_effect_attackslow_inrange(battle, list) {
-    battle.on('damaged', ({ source, credit, target, amount }) => {
+    battle.on('damaged', ({ source, credit, target, amount, dmg }) => {
       if (!(amount > 0) || !target) return;
+      // Paying HP does not output damage.
+      if (source === target && target.manualChecks && isHpLoss(dmg) && dmg.tags.includes('hpCost')) return;
       for (const it of list) {
         const steps = bondSteps(battle, it);
         if (!(steps > 0)) continue;

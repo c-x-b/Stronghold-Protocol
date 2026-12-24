@@ -629,8 +629,8 @@ export class SkillRuntime {
     this.unit.atkCd = 0;
   }
 
-  // Fang S2 restarts Born on attachment. Skadi S2 attaches after Locate, with Born
-  // already complete. A move preserves this life, while a withdrawal ends it.
+  // Fang S2 restarts Born on attachment. Locate skills attach with Born already
+  // complete. A move preserves this life, while a withdrawal ends it.
   _attachOpeningMode(onLocate = false) {
     const mode = this._openingMode, u = this.unit;
     if (!mode || mode.attached || mode.onLocate !== onLocate || !this.active) return;
@@ -644,6 +644,9 @@ export class SkillRuntime {
     }
     if (!onLocate) this._replaceAttack();
     this._applyMods();
+    // Locate announces the cast first. Its effects (including any HP cost) run
+    // only if that same cast survives through attachment.
+    if (onLocate && this._openingMode === mode) this._call('onStart', { reason: 'deploy' });
   }
 
   // Trigger before charging the lifetime. Keep overshoot when advancing the next period.
@@ -1038,7 +1041,7 @@ export class SkillRuntime {
     // the client plays the skill clip for the whole cast; a moment's cast shows it for the bounded window
     u.skillAnimUntil = this.cast ? this.cast.until : b.time + SKILL_ANIM_WINDOW;
     if (this.cast && this.cast.windup) return true;   // onStart / skillStart when the 黄条 starts (_windupEnd)
-    if (!this._openingMode?.periodic) this._call('onStart', { reason });
+    if (!this._openingMode?.periodic && !this._openingMode?.onLocate) this._call('onStart', { reason });
     if (this.opening) this._openTick();
     if (this.cast && !this.isTimed && this.active && this.cast.aim === 'cast' && (this.cast.attack || this.spec.aim)) this._aim(this.cast, this.cast.attack ? effectiveProfile(u) : null);
     // (no clip known: its effect at once, as a skill without `cast`)
@@ -1141,8 +1144,8 @@ export class SkillRuntime {
       // A release hook can replace the holder or start another cast synchronously.
       if (u.skill !== this || u._lifeSeq !== mode.life || this.activations !== n) return;
       if (mode.attached && !mode.periodic && u.alive && u.deployed) {
-        // Both modes unload the old Attack and stop its pending coroutines. Skadi
-        // doesn't restart the state machine: this update already ran in the old
+        // Unload the old Attack and stop its pending coroutines. Locate skills
+        // don't restart the state machine: this update already ran in the old
         // mode. The fresh default Attack can check for targets on the next update.
         this._replaceAttack();
         b._attackCommit?.delete(u.id);
@@ -1159,6 +1162,7 @@ export class SkillRuntime {
   /** The attack override to use for the next attack, or null. */
   attackOverride() {
     if (!this.active || this._openingMode?.attached === false) return null;
+    if (this._openingMode?.onLocate && this.spec.openingAttack) return this.spec.openingAttack;
     if (this.isTimed || this.kind === 'passive') return this.spec.attack || null;
     return this.pending ? (this.spec.attack || null) : null;
   }

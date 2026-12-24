@@ -1,6 +1,7 @@
 // Battle marks of 规程 指令. Targets arrive in the server's PlayerBattleInput; no automatic column selection.
 import { buffsOf, bodyInRangeTile, fxOn, isOp, onField } from '../support/index.js';
 import { roundHalfEven } from '../../detmath.js';
+import { isHpLoss } from '../../attack.js';
 import { addShieldLayer, reviveNow } from '../items/battle.js';
 
 /** Blackboard enemy_id of skill_add_pos_effect_enemy (“模拟宝藏”). The payoff is gated on this id, not a band id. */
@@ -51,6 +52,8 @@ const MARKS = {
     let used = false;
     battle.on('damaged', c => {
       if (used || c.target !== unit || !(c.amount > 0)) return;
+      // A direct skill cost changes HP without triggering damage taken.
+      if (c.source === unit && unit.manualChecks && isHpLoss(c.dmg) && c.dmg.tags.includes('hpCost')) return;
       used = true;
       if (unit.alive) battle.kill(unit);
       if (!reserve) return;
