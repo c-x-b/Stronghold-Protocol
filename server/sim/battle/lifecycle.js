@@ -62,9 +62,11 @@ function deployOpening(battle, lists) {
         if (tick < updates) break;
       }
     }
+    // Locate starts in this object pass, after the existing deployment coroutine was queued.
+    for (const skill of modes) skill._attachOpeningMode(true);
   }
   // A piece outside the preparation window has not had its first update yet.
-  for (const skill of modes) if (skill._openingMode && !skill._openingMode.attached) {
+  for (const skill of modes) if (skill._openingMode && !skill._openingMode.onLocate && !skill._openingMode.attached) {
     battle.on('tick', () => skill._attachOpeningMode(), { once: true });
   }
 }

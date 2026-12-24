@@ -386,8 +386,10 @@ export class SkillRuntime {
     // a free (spCost 0) non-passive skill is available once per deployment
     if (this.spCost <= 0) this.charges = this.maxCharges;
     if (this.spec.activateOnDeploy) {
-      if (opening && this.spec.openingAttackMode && this.unit._lifeSeq === opening.deployment) {
-        this._openingMode = { life: opening.deployment, attached: false, born: 1 };
+      const onLocate = !!this.spec.openingOnLocate;
+      if (opening && (this.spec.openingAttackMode || onLocate) && this.unit._lifeSeq === opening.deployment) {
+        this._openingMode = { life: opening.deployment, attached: false, born: 1, onLocate };
+        if (onLocate) return;
       }
       if (!this.activate('deploy')) this._openingMode = null;
     }
@@ -624,13 +626,14 @@ export class SkillRuntime {
     this.unit.atkCd = 0;
   }
 
-  // Fang S2's OnBorn cast yields once. Applying the mode restarts Born with its one-second
-  // Start_2 clip. A move doesn't create a new life, but a withdrawal clears the cast.
-  _attachOpeningMode() {
+  // Fang S2 restarts Born on attachment. Skadi S2 attaches after Locate, with Born
+  // already complete. A move preserves this life, while a withdrawal ends it.
+  _attachOpeningMode(onLocate = false) {
     const mode = this._openingMode, u = this.unit;
-    if (!mode || mode.attached || !this.active || !u.alive || !u.deployed || u.skill !== this || u._lifeSeq !== mode.life) return;
+    if (!mode || mode.attached || mode.onLocate !== onLocate || !this.active) return;
+    if (!u.alive || !u.deployed || u.skill !== this || u._lifeSeq !== mode.life) return;
     mode.attached = true;
-    this._replaceAttack();
+    if (!onLocate) this._replaceAttack();
     this._applyMods();
   }
 
@@ -638,12 +641,20 @@ export class SkillRuntime {
     const mode = this._openingMode, u = this.unit;
     if (u.skill !== this || !u.alive || !u.deployed || (mode && mode.life !== u._lifeSeq)) return;
     const born = mode?.born > 0;
-    if (mode?.attached && born) mode.born -= FIXED_STEP;
+    if (born && (mode.attached || mode.onLocate)) mode.born -= FIXED_STEP;
+    // Locate is dispatched in Born's final update, before switching to Idle or control.
+    // Its coroutine can resume after that same object pass.
+    if (mode?.onLocate && born && mode.born <= 0) {
+      if (!preparing) this._openingWaitTick = this.battle.tickCount;
+      if (!this.activate('deploy')) this._openingMode = null;
+      if (this._openingMode !== mode) return;
+      if (!preparing) this.battle.on('tick', () => this._attachOpeningMode(true), { once: true });
+    }
     // The state update precedes the buff container. Finishing Born or returning from
     // control enters Idle without a second state update (ordinary search) this tick.
     if (!preparing) {
       if (born || this._openingControlled) this._openingWaitTick = this.battle.tickCount;
-      if (this._openingControlled || (mode?.attached && mode.born <= 0)) {
+      if (this._openingControlled || (mode && mode.born <= 0)) {
         // applyStatus records these two states separately. The shared stun flag also
         // covers sleep and levitation, which have different state transitions.
         this._openingControlled = u.buffs.some(({ status }) => status === 'stun' || status === 'freeze');
@@ -939,6 +950,7 @@ export class SkillRuntime {
   /** Activate now (consumes one charge). Returns true on success. */
   activate(reason = 'manual', { free = false } = {}) {
     if (this.noSkill || this.kind === 'passive') return false;
+    if (this._openingMode?.onLocate && this._openingMode.born > 0) return false;
     if (!free && !this.ready) return false;
     if ((this.active && this.isTimed) || this.cast) return false;
     const u = this.unit;
@@ -1096,8 +1108,9 @@ export class SkillRuntime {
       // A release hook can replace the holder or start another cast synchronously.
       if (u.skill !== this || u._lifeSeq !== mode.life || this.activations !== n) return;
       if (mode.attached && u.alive && u.deployed) {
-        // Unloading the old Attack interrupts an unissued strike, never a hit already
-        // delivered. The default selector has no target cached on this initial cast.
+        // Both modes unload the old Attack and stop its pending coroutines. Skadi
+        // doesn't restart the state machine: this update already ran in the old
+        // mode. The fresh default Attack can check for targets on the next update.
         this._replaceAttack();
         b._attackCommit?.delete(u.id);
         this._openingWaitTick = b.tickCount;
