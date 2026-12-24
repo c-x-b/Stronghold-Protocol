@@ -31,6 +31,7 @@ function pithst(bb, chess, def) {
   return {
     skill: {
       kind: 'duration',
+      switchAttackMode: true,   // 战术咏唱·双型 attaches a separate multi-target attack with its ASPD buff
       mods: { aspd: num(bb.attack_speed) },
       targeting: { maxTargets: Math.max(1, Math.floor(num(bb['attack@max_target'], 1))) },
     },

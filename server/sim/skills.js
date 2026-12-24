@@ -349,6 +349,7 @@ export class SkillRuntime {
    * had left (spent at its activation: 0 for a one-charge skill — PRTS 技能 "触发技能后…消耗相应的技力").
    */
   reset(carry = null) {
+    if (this._modeChange) this._cancelModeChange();
     this.active = false;
     this.pending = false;
     this.cast = null;
@@ -553,13 +554,32 @@ export class SkillRuntime {
    * with a restart, the next one is the skill's (§37.522). A cast made as the unit is about to attack (DEFAULT) comes before its swing.
    */
   _beginTimed() {
+    // Only the regular multiplayer board uses the verified manual operation clock. With switchAttackMode the
+    // charge is spent now, while the old attack can still strike until the buff attaches next update.
+    const swap = this.spec.switchAttackMode && this.unit.manualChecks;
     const anew = this.restarts;
-    if (anew == null ? this.unit.swing : anew & 1) restartAttack(this.battle, this.unit);
+    if (!swap && (anew == null ? this.unit.swing : anew & 1)) restartAttack(this.battle, this.unit);
     this.active = true;
     this.timeLeft = this.kind === 'duration' ? Math.max(0.01, this.duration) : (this.kind === 'ammo' && this.duration > 0 ? this.duration : Infinity);
     this.ammoLeft = this.kind === 'ammo' ? Math.max(1, this.ammo) : 0;
     this.ammoMax = this.ammoLeft;
-    this._applyMods();
+    if (!swap) {
+      this._applyMods();
+      this._initOpeningHold();
+      return;
+    }
+    const b = this.battle, u = this.unit, seq = u.deploySeq, due = b.tickCount + 1;
+    this._modeChange = b.on('tick', () => {
+      if (b.tickCount < due) return;
+      this._cancelModeChange();
+      if (!this.active || !u.alive || !u.deployed || u.deploySeq !== seq) return;
+      this._replaceAttack();
+      this._applyMods();
+      this._initOpeningHold();
+    }, { owner: u });
+  }
+
+  _initOpeningHold() {
     // a skill the client opens with a cast of its own (data `skillCasts[].opens`: 刺玫 S2, 森蚺 S3 …) or a stage before it (`skillHolds`:
     // 蒂比 takes off): it runs from the cast on, its attacks start when the clip is over (§37.550; ai.js updateAlly). SkillSpec
     // `hold` (s) gives another length
@@ -569,6 +589,18 @@ export class SkillRuntime {
     this.holdUntil = now + (this.spec.hold ?? opening);
     // … and what that clip does on its strike frames (SkillSpec `onOpen`: 瑕光 S2's sleep, 阿 S2's shots); with the skill itself when the record has none
     this.opening = this.spec.onOpen ? { hitsAt: (clip?.hits.length ? clip.hits : [0]).map((h) => now + h), next: 0, aim: clip?.aim ?? 'cast', targets: null } : null;
+  }
+
+  _cancelModeChange() {
+    this.battle.off(this._modeChange);
+    this._modeChange = null;
+  }
+
+  // Each mode attaches a fresh, ready attack even if the previous attack was already in recovery. Missiles
+  // released before the switch are independent and finish their flight.
+  _replaceAttack() {
+    this.unit.swing = null;
+    this.unit.atkCd = 0;
   }
 
   /**
@@ -630,7 +662,7 @@ export class SkillRuntime {
   /** Per-tick update: durations, SP regen, tick-based triggers. */
   tick(dt) {
     // A scheduled cast just began before this ally phase. Its first duration / recovery step is next tick.
-    if (this.noSkill || this._operationTick === this.battle.tickCount) return;
+    if (this.noSkill || this._operationTick === this.battle.tickCount || this._modeChange) return;
     const u = this.unit;
     if (this.kind !== 'passive' && this.sp > this.spCost) this._normalize();
     // a 黄条 that starts in this tick (the end of a `windup`) counts from the next one, as one cast directly
@@ -972,6 +1004,8 @@ export class SkillRuntime {
     const b = this.battle;
     // a skill that held SP (a running timed skill, a clip cut short) gives no natural SP in the tick it ends (§37.521)
     if (this.isTimed || this._castLocksSp()) this._spHeldAt = b.tickCount;
+    if (this._modeChange) this._cancelModeChange();
+    else if (this.spec.switchAttackMode && u.manualChecks) this._replaceAttack();
     this.active = false;
     this.pending = false;
     this.cast = this.opening = null;   // a cast clip ended early (death, retreat, stop) loses a hit it had not made yet
@@ -999,7 +1033,7 @@ export class SkillRuntime {
   }
 
   targetingOverride() {
-    if (!this.active || !this.spec.targeting) return null;
+    if (!this.active || this._modeChange || !this.spec.targeting) return null;
     if (!this.isTimed && this.kind !== 'passive' && !this.pending) return null;
     return this.spec.targeting;
   }
