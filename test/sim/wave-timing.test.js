@@ -84,3 +84,28 @@ test('a known template in the matching regular field is required', () => {
     assert.deepEqual(ticks(field(tpl, spawns, {}, version)), [60]);
   }
 });
+
+test('equal offsets exchange across the midpoint and still consume separate updates', () => {
+  const b = field([slot(1), slot(1), slot(1), slot(1)], [run(1, 0), run(1, 1), run(1, 2), run(1, 3)]);
+  assert.deepEqual(ticks(b), [45, 46, 47, 48]);
+  assert.deepEqual(b._pending.map((p) => p.seq), [3, 4, 1, 2]);
+  assert.equal(b.total, 4);
+});
+
+test('a preview is appended after its own spawn before partitioning the whole queue', () => {
+  const pair = [run(3, 0), run(3, 1)];
+  const a = field([slot(3), slot(3)], pair);
+  const b = field([slot(3), slot(3, { autoPreviewRoute: true })], pair);
+  assert.deepEqual(a._pending.map((p) => p.seq), [2, 1]);
+  assert.deepEqual(b._pending.map((p) => p.seq), [1, 2]);
+  assert.deepEqual(ticks(b), [107, 108]);
+  assert.equal(b.total, 2);
+});
+
+test('a positive wait of exactly half a step rounds to even with a one-step minimum', () => {
+  const dt = 143165440 / 0x100000000;
+  for (const [steps, tick] of [[0.5, 16], [1.5, 17], [2.5, 17], [3.5, 19]]) {
+    const time = dt * steps;
+    assert.deepEqual(ticks(field([slot(time)], [run(time, 0)])), [tick]);
+  }
+});

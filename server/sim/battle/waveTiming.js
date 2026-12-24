@@ -12,6 +12,34 @@ export function regulationWave(battle) {
 const STEP = 143165440 / 0x100000000;
 const f = Math.fround;
 
+// The fragment scheduler compares only the time offset. Equal offsets exchange places during a
+// midpoint partition. Both the initial order and the previews in the same array affect which
+// enemy is created first. Keep the inclusive ranges on a stack to avoid unbounded recursion.
+function orderEvents(events) {
+  const ranges = [[0, events.length - 1]];
+  while (ranges.length) { // loop-cap: the pivot removes at least one element from each child range
+    const [lo, hi] = ranges.pop();
+    let i = lo, j = hi;
+    const pivot = events[(lo + hi) >>> 1].at;
+    while (i <= j) { // loop-cap: bounded scans and an exchange at each pair
+      while (i < hi && events[i].at < pivot) i++; // loop-cap: hi
+      while (j > lo && events[j].at > pivot) j--; // loop-cap: lo
+      if (i > j) break;
+      const left = events[i];
+      events[i++] = events[j];
+      events[j--] = left;
+    }
+    if (lo < j) ranges.push([lo, j]);
+    if (i < hi) ranges.push([i, hi]);
+  }
+}
+
+function waitTicks(seconds) {
+  const steps = f(f(seconds) / STEP), whole = Math.floor(steps);
+  const rounded = steps - whole === 0.5 && whole % 2 === 0 ? whole : Math.round(steps);
+  return Math.max(1, rounded);
+}
+
 export function scheduleWave(template, actions) {
   if (!Array.isArray(template) || !actions.length) return;
   const groups = new Map();
@@ -37,6 +65,8 @@ export function scheduleWave(template, actions) {
       // Custom schedules keep their requested times. Validate the whole field before
       // changing any queued unit, including runs split around inserted bounties.
       if (f(spawn.time) !== f(slot.time + i * interval)) return;
+      // Each single-unit action appends itself before recursively queuing its two previews.
+      events.push({ at, spawn });
       const bounty = spawn.tag === 'bounty';
       if (bounty ? bountyPreview : ownPreview) {
         const start = f(at - 3);
@@ -44,17 +74,16 @@ export function scheduleWave(template, actions) {
         if (bounty) bountyPreview = false;
         else ownPreview = false;
       }
-      events.push({ at, spawn });
       at = f(at + step);
     }
   }
 
-  events.sort((a, b) => a.at - b.at);
+  orderEvents(events);
   // The queue starts half a second after DP unlocks. A negative first preview runs
   // immediately but remains the origin of the next wait. Each event yields one tick.
   let tick = 15, last = Math.min(0, events[0].at);
   for (const { at, spawn } of events) {
-    if (at > last) tick += Math.max(1, Math.round(f(f(at - last) / STEP)));
+    if (at > last) tick += waitTicks(at - last);
     if (spawn) spawn.time = tick * TICK;
     last = at;
     tick++;
