@@ -20,6 +20,19 @@ const FALLBACK_ENEMY = Object.freeze({
   tags: [], abilities: [], skills: [], talent: {}, spine: 'unknown', avatar: 'unknown', raw: {},
 });
 
+// The regular V3.1.1 records with this shape use a single OnAttack event, lock
+// their input target at cast start and disallow empty casts. Other melee
+// abilities can reselect, cast without a target or use several damage frames.
+export function isPlainMelee(def) {
+  const raw = def.raw;
+  return raw?.key === def.key && raw.spine === def.key && !def.key.startsWith('enemy_x_') && !raw.tokenOnly
+    && def.rank === 'NORMAL' && def.motion === 'WALK' && def.applyWay === 'MELEE'
+    && def.dmgType === 'phys' && def.rangeRadius === 0 && !def.attackMoves
+    && raw.attackAnim?.clip === 'Attack' && def.attackAnim?.hit > 0
+    && !raw.effectRef && !def.skills.length && !def.abilities.length
+    && !Object.keys(def.talent).length && !Object.keys(raw.talents?.bbStr ?? {}).length;
+}
+
 export class BattleSpawns {
   _queueWave(spawns, waveId) {
     const wave = regulationWave(this) && waveId ? this.data.getWave(waveId) : null;
@@ -179,6 +192,9 @@ export class BattleSpawns {
     // numerator and denominator, while `counted` (LP, 破坏完美作战, `killed`) keeps counting it as before (`uniteRuntime`
     // above is a billing flag only: it moves no counter).
     e.inTotal = opts.inTotal === true && e.counted;
+    // A runtime summon can share a stage enemy's record, even its inTotal flag.
+    if (opts._scheduled && e.inTotal && !e.tag && !e.bounty && regulationWave(this) && !ov
+      && def.raw === this.data.raw?.enemies?.[def.key] && isPlainMelee(def)) e._lockBlockerLife = true;
     if (e.inTotal && !opts._precounted) {
       this.total++;
       const pp = this._pp(e.ownerId);

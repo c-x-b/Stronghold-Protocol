@@ -67,6 +67,9 @@ export class BattleDeploy {
     u.tileR = R0; u.tileC = C0;
     u.blocking = [];
     u.deploySeq = ++this._deploySeq;
+    // Only a fresh life changes this stamp. A moveRedeploy also advances
+    // deploySeq for aggro and deployment effects, without an exit.
+    if (u.kind === 'op' && u.manualChecks) u._lifeSeq = u.deploySeq;
     if (opening) opening.deployment = u.deploySeq; // capture before a deploy hook can replace this life
     // A prepared map character is instantiated after the board deployment but keeps an earlier target order.
     // Its deploySeq remains the identity of this actual deployment for scheduled effects and redeploy checks.

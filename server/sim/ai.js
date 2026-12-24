@@ -1135,6 +1135,48 @@ function attackTargets(b, e, radius, reach, own) {
   return targets;
 }
 
+function plainSwing(e) {
+  const p = e.profile;
+  return p && !e.mem.ab && !e.form && !p.noAttack && !p.dmgType && p.atkScale === 1 && p.melee == null && !p.canTarget
+    && !p.blockFree && !p.deferHit && !p.attackMoves && p.maxTargets === 1 && !e.s.maxTargets;
+}
+
+function beginEnemySwing(b, e, found, radius) {
+  const c = enemyClip(e), T = e.s.intervalExact, plan = swingPlan(c, T, !(e.atkEnd >= 0 && b.tickCount <= e.atkEnd + 1));
+  startClock(e, b.tickCount, T, plan);
+  e.atkOpen = !!c && !e.blockedBy;
+  e.swing = { at: b.tickCount + (c ? plan.wind : 0), targets: found.slice(), seqs: seqsOf(found), clip: c };
+  if (e._lockBlockerLife && found.length === 1 && plainSwing(e)) e.swing.blockerLife = found[0]._lifeSeq;
+  if (c && plan.wind) {
+    if (found.length > 1) sortAllyTargets(e, found);
+    const shoots = c.shot > 0 || c.life > 0 || (radius > 0 && !(found[0] === e.blockedBy && radius < 1));
+    swingStarts(b, e, found, e.profile?.deferHit ? (e.profile.shot || 'none') : shoots ? 'enemy' : 'none', plan.wind);
+  }
+}
+
+// TARGET_DEAD before the first damage frame clears the remaining cooldown.
+// The combat state can immediately begin another full swing at its current
+// blocker. Do not run a new contact check or replay any strike callbacks.
+function finishLostMelee(b, e) {
+  leaveAttack(e);
+  e.atkCd = 0;
+  const u = e.blockedBy;
+  if (!u?._lifeSeq || !u.alive || !u.deployed || u.hidden) return false;
+  const blocker = u.readGroundBlockStats();
+  if (blocker.flags.noBlock || blocker.flags.sleep) return false;
+  // The later ally update drops excess contacts newest first (enforceBlockCapacity).
+  const index = u.blocking.indexOf(e);
+  if (index < 0) return false;
+  let room = blocker.blockCnt;
+  for (let i = 0; i <= index; i++) room -= u.blocking[i].blockWeight ?? 1;
+  if (room < 0) return false;
+  const f = e.s.flags;
+  if (!e.alive || e.hidden || e.s.atk <= 0 || !plainSwing(e) || b.time < e.unbalanceUntil - 1e-9
+    || f.stun || f.disarm || f.tremble || f.fear || f.levitate || f.unblockable) return false;
+  beginEnemySwing(b, e, [u], 0);
+  return false;
+}
+
 /**
  * One tick of an enemy's attack. `due` (updateEnemy): its interval is over (attackClock.js, as an operator's): with a target in reach
  * (attackTargets) the swing starts, the interval runs from that tick, and it strikes on its clip's damage frame (attackWindup) — a ready enemy
@@ -1175,21 +1217,16 @@ function enemyAttack(b, e, due) {
     // begins with an enemy's attack: no phase.)
     const found = attackTargets(b, e, radius, reach, own);
     if (!found.length) return false;
-    const c = enemyClip(e), T = e.s.intervalExact, plan = swingPlan(c, T, !(e.atkEnd >= 0 && b.tickCount <= e.atkEnd + 1));
-    startClock(e, b.tickCount, T, plan);
-    e.atkOpen = !!c && !e.blockedBy;
-    e.swing = { at: b.tickCount + (c ? plan.wind : 0), targets: found.slice(), seqs: seqsOf(found), clip: c };
-    if (c && plan.wind) {
-      if (found.length > 1) sortAllyTargets(e, found);
-      const shoots = c.shot > 0 || c.life > 0 || (radius > 0 && !(found[0] === e.blockedBy && radius < 1));
-      swingStarts(b, e, found, e.profile?.deferHit ? (e.profile.shot || 'none') : shoots ? 'enemy' : 'none', plan.wind);
-    }
+    beginEnemySwing(b, e, found, radius);
   }
   // the wind-up (GitHub #58): an unblocked ranged enemy stands through it (a 「不停止移动」 one walks on)
   if (b.tickCount < e.swing.at) return !e.blockedBy && radius > 0 && !(e.profile?.attackMoves ?? def.attackMoves);
   const sw = e.swing;
   e.swing = null;
-  const locked = sw.clip?.late === 1 ? attackTargets(b, e, radius, reach, own) : sw.targets.filter((t, i) => t.deploySeq === sw.seqs[i]);
+  const original = sw.targets[0];
+  const lost = () => sw.blockerLife && (!original.alive || !original.deployed || original._lifeSeq !== sw.blockerLife);
+  // A move changes deploySeq but does not end the blocker's life.
+  const locked = sw.blockerLife ? (lost() ? [] : [original]) : sw.clip?.late === 1 ? attackTargets(b, e, radius, reach, own) : sw.targets.filter((t, i) => t.deploySeq === sw.seqs[i]);
   // Out of reach is still a hit. Dead, hidden, asleep or (for a ranged shot) stealthed is not.
   const still = (t) => {
     if (!t || !t.alive) return false;
@@ -1223,6 +1260,7 @@ function enemyAttack(b, e, due) {
     b.fx('palsy', { x: e.x, y: e.y, id: e.id });
     return false;
   }
+  if (lost()) return finishLostMelee(b, e);
   if (!targets.length && !sw.clip?.empty) {   // 空A: no interval; one that nobody blocks is back to walking first (foeDue)
     leaveAttack(e);
     e.atkCd = 0;
@@ -1237,6 +1275,7 @@ function enemyAttack(b, e, due) {
     const ctx = { attacker: e, targets: targets.length ? targets : locked, isSkill: false, profile: e.profile };
     b.emit('beforeAttack', ctx);
     if (!e.alive || !ctx.targets || !ctx.targets.length) return false;
+    if (lost()) return finishLostMelee(b, e);
     targets = ctx.targets.filter(still);
   }
   e.lastAttackAt = b.time;
