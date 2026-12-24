@@ -22,6 +22,7 @@ const EMPTY = Object.freeze({});
 const NO_MUL = Object.freeze({ atk: 1, def: 1, hp: 1 });
 /** Aggregates can overflow (huge stacked *Mul mods → Infinity) — fall back to `d` so no stat is ever non-finite. */
 const fin = (v, d) => (Number.isFinite(v) ? v : d);
+const spRate = (base, add, mul) => Math.max(0, fin((base.spRecovery + (add.spRecoveryFlat ?? 0)) * (mul.spRecoveryMul ?? 1), 0));
 
 /**
  * An attack interval in whole frames of the 30 Hz battle (header: 四舍五入 to the nearest frame, at least one). The
@@ -167,6 +168,12 @@ export class Unit {
   get maxHp() { return this.s.maxHp; }
   get atk() { return this.s.atk; }
 
+  // A rate notification must not resolve a pending max-HP change by reading this.s.
+  readSpStats() {
+    const { add, mul, flags } = aggregateMods(this.buffs);
+    return { spRecovery: spRate(this.base, add, mul), spCostFlat: add.spCostFlat ?? 0, flags };
+  }
+
   _recalc() {
     const prevMax = this._s ? this._s.maxHp : this.base.maxHp;
     const { add, mul, flags, shield, permRangeExtend } = aggregateMods(this.buffs);
@@ -219,7 +226,7 @@ export class Unit {
       healingDealtMul: m('healingDealtMul'),
       healingTakenMul: m('healingTakenMul'),
       atkScaleMul: m('atkScaleMul'),
-      spRecovery: Math.max(0, fin((b.spRecovery + a('spRecoveryFlat')) * m('spRecoveryMul'), 0)),
+      spRecovery: spRate(b, add, mul),
       spCostFlat: a('spCostFlat'),
       redeployMul: m('redeployMul'),
       costMul: m('costMul'),

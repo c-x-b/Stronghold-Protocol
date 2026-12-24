@@ -304,6 +304,224 @@ test('a rate change preserves elapsed seconds while a stop pauses and a zero rat
   assert.equal(sk.spTotal, 6);
 });
 
+test('a rate modifier updates the bar immediately without spending or advancing time', () => {
+  const h = wave();
+  const u = h.unit('sp_test_0'), sk = u.skill;
+  sk.reset();
+  h.step(10);
+  h.b.addBuff(u, { key: 'boost', mods: { spRecoveryFlat: 1 } });
+  assert.equal(unitTuple(u, h.b.time)[5], 4.7);
+  sp(h, 0, 4 + 2 / 3);
+  h.b.addBuff(u, { key: 'boost', refresh: 'extend', mods: { spRecoveryMul: 1.5 } });
+  sp(h, 0, 4.5);
+  h.b.addBuff(u, { key: 'boost', refresh: 'stack', maxStacks: 2 });
+  sp(h, 0, 4.75);
+  h.b.addBuff(u, { key: 'boost', mods: { atkFlat: 10 } });
+  sp(h, 0, 4 + 1 / 3);
+  h.step(19);
+  assert.equal(sk.spTotal, 4);
+  h.step();
+  assert.equal(sk.spTotal, 5);
+});
+
+test('two changes between updates settle only the old period, without another time hook', () => {
+  for (const n of [14, 15, 20]) {
+    const h = wave();
+    const u = h.unit('sp_test_0'), sk = u.skill;
+    sk.reset();
+    h.step(n);
+    let calls = 0;
+    h.b.on('spGain', () => { calls++; });
+    h.b.addBuff(u, { key: 'boost', mods: { spRecoveryMul: 2 } });
+    assert.equal(sk.spTotal, 4);
+    // Refreshing this key leaves the rate unchanged.
+    h.b.addBuff(u, { key: 'boost', mods: { spRecoveryMul: 2 } });
+    assert.equal(sk.spTotal, 4);
+    h.b.removeBuff(u, 'boost');
+    // At 15 steps there are still 2048 Q32 units left, inside the readiness tolerance.
+    sp(h, 0, n === 14 ? 4 + n / 30 : 5);
+    assert.equal(calls, 0);
+    h.step();
+    assert.equal(calls, 1);
+    sp(h, 0, n === 14 ? 4.5 : 5 + 1 / 30);
+    checkInvariants(h.b);
+  }
+});
+
+test('rate changes leave max HP lazy through a due point, including under older rules', () => {
+  for (const [opts, gain] of [[{}, 1], [{ version: 'act3autochess@V3_1' }, 0], [{ round: 14 }, 0]]) {
+    const h = wave(opts);
+    const u = h.unit('sp_test_0'), sk = u.skill;
+    sk.reset();
+    h.step(20);
+    const max = u.s.maxHp, before = sk.sp;
+    u.hp = max / 2;
+    h.b.addBuff(u, { key: 'boost', mods: { spRecoveryFlat: 1, hpPct: 1 } });
+    assert.equal(u.hp, max / 2);
+    u.hp += 10;
+    h.b.addBuff(u, { key: 'boost', mods: { hpPct: 1 } });
+    assert.equal(u.hp, max / 2 + 10);
+    assert.equal(sk.sp, before + gain);
+    assert.equal(u.s.maxHp, max * 2);
+    assert.equal(u.hp, max + 20);
+    checkInvariants(h.b);
+  }
+});
+
+test('a due point uses the new cost and noSp flag without resolving pending HP changes', () => {
+  for (const noSp of [false, true]) {
+    const h = wave();
+    const u = h.unit('sp_test_0'), sk = u.skill;
+    sk.reset();
+    h.step(20);
+    h.b.addBuff(u, { key: 'boost', mods: { spRecoveryFlat: 1 } });
+    const max = u.s.maxHp;
+    h.b.addBuff(u, { key: 'boost', mods: { hpPct: 1, spCostFlat: -35 }, flags: { noSp } });
+    assert.equal(u.hp, max);
+    assert.equal(sk.sp, noSp ? 4 : 5);
+    assert.equal(sk.ready, !noSp);
+    assert.equal(sk.spCost, 5);
+    assert.equal(u.hp, max * 2);
+    checkInvariants(h.b);
+  }
+});
+
+test('a rate change checks the new total SP cap even before charges are rebuilt', () => {
+  for (const [maxChargeTime, cost] of [[1, 4], [1, 3], [2, 2], [2, 4]]) {
+    const h = wave({ units: [{ row: 10, col: 4, skill: { maxChargeTime } }] });
+    const u = h.unit('sp_test_0'), sk = u.skill;
+    sk.reset();
+    h.step(20);
+    h.b.addBuff(u, { key: 'boost', mods: { spRecoveryFlat: 1 } });
+    assert.equal(sk.charges, 0);
+    h.b.addBuff(u, { key: 'boost', mods: { spCostFlat: cost - 40 } });
+    if (maxChargeTime * cost > 4) {
+      // One charge at the new cost, still room for a second.
+      sp(h, 0, 5);
+      continue;
+    }
+    // Reopen the bar without resetting the timer. The due half second was kept.
+    h.b.removeBuff(u, 'boost');
+    sk.setSpTotal(4);
+    sp(h, 0, 4.5);
+    h.step(14);
+    assert.equal(sk.spTotal, 4);
+    h.step();
+    assert.equal(sk.spTotal, 5);
+  }
+});
+
+test('a stopped or full timer changes periods without collecting a due point', () => {
+  for (const full of [false, true]) {
+    const h = wave();
+    const u = h.unit('sp_test_0'), sk = u.skill;
+    sk.reset();
+    h.step(20);
+    if (full) sk.setSpTotal(40);
+    else h.b.addBuff(u, { key: 'held', flags: { noSp: true } });
+    h.b.addBuff(u, { key: 'boost', mods: { spRecoveryFlat: 1 } });
+    h.b.removeBuff(u, 'boost');
+    assert.equal(sk.spTotal, full ? 40 : 4);
+    if (full) sk.setSpTotal(4);
+    else h.b.removeBuff(u, 'held');
+    // The short period capped elapsed time at half a second.
+    sp(h, 0, 4.5);
+    h.step(14);
+    assert.equal(sk.spTotal, 4);
+    h.step();
+    assert.equal(sk.spTotal, 5);
+  }
+});
+
+test('a transient zero rate drops elapsed time after settling any previously due point', () => {
+  for (const due of [false, true]) {
+    const h = wave();
+    const u = h.unit('sp_test_0'), sk = u.skill;
+    sk.reset();
+    h.step(20);
+    if (due) h.b.addBuff(u, { key: 'boost', mods: { spRecoveryFlat: 1 } });
+    h.b.addBuff(u, { key: 'zero', mods: { spRecoveryMul: 0 } });
+    const expected = due ? 5 : 4;
+    sp(h, 0, expected);
+    h.b.removeBuff(u, 'boost');
+    h.b.removeBuff(u, 'zero');
+    h.step(29);
+    assert.equal(sk.spTotal, expected);
+    h.step();
+    assert.equal(sk.spTotal, expected + 1);
+  }
+});
+
+test('expiry settles before its callback and an immediate redeployment starts fresh', () => {
+  const h = wave();
+  const u = h.unit('sp_test_0'), sk = u.skill;
+  sk.reset();
+  h.step(20);
+  let atExpiry;
+  h.b.addBuff(u, { key: 'boost', duration: h.b.dt, mods: { spRecoveryFlat: 1 }, onExpire() {
+    atExpiry = sk.spTotal;
+    h.b.retreat(u);
+    h.b.redeploy(u);
+  } });
+  h.step();
+  assert.equal(atExpiry, 5);
+  sp(h, 0, 4 + 1 / 30);
+  assert.deepEqual(h.b.errors, []);
+});
+
+test('conditional time hooks keep sampling the effective rate once per eligible step', () => {
+  const h = wave();
+  const u = h.unit('sp_test_0'), sk = u.skill;
+  sk.reset();
+  let calls = 0;
+  h.b.on('spGain', (ctx) => {
+    if (ctx.reason !== 'time') return;
+    calls++;
+    ctx.amount *= 2;
+  });
+  h.step(10);
+  h.b.addBuff(u, { key: 'boost', mods: { spRecoveryFlat: 2 } });
+  h.b.removeBuff(u, 'boost');
+  sp(h, 0, 4 + 2 / 3);
+  h.step(5);
+  assert.equal(sk.spTotal, 5);
+  assert.equal(calls, 15);
+});
+
+test('a cancelled time hook cannot pay itself by changing the rate during the request', () => {
+  const h = wave();
+  const u = h.unit('sp_test_0'), sk = u.skill;
+  sk.reset();
+  h.step(20);
+  h.b.on('spGain', (ctx) => {
+    h.b.addBuff(u, { key: 'boost', mods: { spRecoveryFlat: 1 } });
+    h.b.removeBuff(u, 'boost');
+    ctx.amount = 0;
+  }, { once: true });
+  h.step();
+  sp(h, 0, 4 + 2 / 3);
+  h.step();
+  sp(h, 0, 4.7);
+  h.b.addBuff(u, { key: 'boost', mods: { spRecoveryFlat: 1 } });
+  h.b.removeBuff(u, 'boost');
+  sp(h, 0, 5);
+  assert.deepEqual(h.b.errors, []);
+});
+
+test('a rate pulse between steps does not change continuous recovery outside the fixed timer', () => {
+  for (const opts of [{ version: 'act3autochess@V3_1' }, { round: 14 }, { kind: 'unite' }]) {
+    const h = wave(opts);
+    const u = h.unit('sp_test_0');
+    h.step(20);
+    const before = u.skill.spTotal;
+    h.b.addBuff(u, { key: 'boost', mods: { spRecoveryFlat: 1 } });
+    h.b.removeBuff(u, 'boost');
+    assert.equal(u.skill.spTotal, before);
+    h.step();
+    assert.equal(u.skill.spTotal, before + h.b.dt);
+  }
+});
+
 test('one fast update may grant multiple points, and redeployment resets the partial period', () => {
   const h = wave({ units: [{ row: 10, col: 4, rate: 75 }] });
   const u = h.unit('sp_test_0');

@@ -290,7 +290,11 @@ export class SkillRuntime {
   }
 
   get spCost() {
-    const c = Math.floor(this.baseSpCost * this.spCostMul + (this.unit.s ? this.unit.s.spCostFlat : 0));
+    return this._costWithFlat(this.unit.s ? this.unit.s.spCostFlat : 0);
+  }
+
+  _costWithFlat(flat) {
+    const c = Math.floor(this.baseSpCost * this.spCostMul + flat);
     // content writes spCostMul / spCostFlat: a NaN/Infinity cost would freeze SP forever — use the base cost instead
     return Number.isFinite(c) ? Math.max(0, c) : this.baseSpCost;
   }
@@ -432,6 +436,9 @@ export class SkillRuntime {
     const b = this.battle;
     if (!silent && b._hooks.spGain) {
       const ctx = { unit: this.unit, amount: amt, reason, skill: this };
+      // A time hook may change the rate or cancel the update. While it runs (and
+      // until it supplies an unmodified rate), keep sampling only on regular steps.
+      if (naturalStep && this._naturalSp) this._naturalSp.sampleOnStep = true;
       b.emit('spGain', ctx);
       // A deployment-scoped gain belongs to the original deployment, even if a hook replaces it on the same tick.
       if (deployment != null && (!this.unit.alive || !this.unit.deployed || this.unit.deploySeq !== deployment)) return 0;
@@ -446,10 +453,20 @@ export class SkillRuntime {
     if (naturalStep && this._naturalSp) {
       // Preserve per-update hooks (conditional recovery bonuses, suppression). Only
       // recoverTimeSp advances the timer. Explicit gains can still be fractional.
+      this._naturalSp.sampleOnStep = amt !== amount;
       amt = this._naturalSp.advance(amt / naturalStep);
       if (!amt) return 0;
     }
     const before = this.spTotal;
+    this._creditSp(amt, cost);
+    // #657: only extra recovery, after hooks, charge rollover and the cap; never the mutable spGain request.
+    if (reason === 'bond' || reason === 'talent' || reason === 'skill') {
+      b.resourceNumber?.(this.unit, 'sp', this.spTotal - before, reason);
+    }
+    return amt;
+  }
+
+  _creditSp(amt, cost) {
     this.sp += amt;
     // within 1e-9 of the cost is the cost (the timer tolerance of `timeLeft` below; PR #402): 300 time gains of 1/30 SP
     // add up to 9.999999999999975 in floating point, which held a 10-SP charge one tick
@@ -459,11 +476,6 @@ export class SkillRuntime {
       else this.sp = cost;
     }
     if (this.charges >= this.maxCharges) this.sp = cost;
-    // #657: only extra recovery, after hooks, charge rollover and the cap; never the mutable spGain request.
-    if (reason === 'bond' || reason === 'talent' || reason === 'skill') {
-      b.resourceNumber?.(this.unit, 'sp', this.spTotal - before, reason);
-    }
-    return amt;
   }
 
   /** Re-establish sp/charges invariants after an SP-cost change (e.g. content sets spCostMul mid-battle). */
@@ -638,21 +650,34 @@ export class SkillRuntime {
     if (this.active && this.ammoLeft > this.ammoMax) this.ammoMax = this.ammoLeft;
   }
 
-  /** One tick of natural recovery, without running skill timers or evaluating triggers. */
-  recoverTimeSp(dt, options) {
+  _canRecoverTimeSp(stats) {
     const u = this.unit;
-    // Rate changes can shorten the remaining period even while recovery is paused.
-    // Conditional spGain hooks adjust the effective rate on the next eligible update.
-    if (this._naturalSp && this._naturalSp.baseRate !== u.s.spRecovery) {
-      this._naturalSp.baseRate = u.s.spRecovery;
-      this._naturalSp.setRate(u.s.spRecovery);
-    }
     // natural SP recovery stops only under 阻回 (noSp; a running timed skill holds it too, and the tick a skill or clip
     // that held it ends: `_spHeldAt`, below) — not while 晕眩 / 冻结 / 浮空
     // keep the unit from acting: PRTS 技能 "在阻回状态或技力条已满时，保留剩余冷却时间，计时暂停"; PRTS 异常效果 STUNNED
     // "无法攻击、释放技能、阻挡敌人类单位" says nothing of SP (community report #18: 洛洛's S2 self-stun froze her SP)
-    if (this.spType === 'time' && !(this.active && this.isTimed) && !this._castLocksSp() && this._spHeldAt !== this.battle.tickCount
-      && !u.s.flags.noSp && u.alive && u.deployed && !u.hidden) {
+    return this.spType === 'time' && !(this.active && this.isTimed) && !this._castLocksSp() && this._spHeldAt !== this.battle.tickCount
+      && !(stats ?? u.s).flags.noSp && u.alive && u.deployed && !u.hidden;
+  }
+
+  onSpRecoveryChanged() {
+    const timer = this._naturalSp, u = this.unit;
+    if (!timer || timer.sampleOnStep || this.noSkill || this.kind === 'passive' || !u.alive || !u.deployed) return;
+    // Full or blocked units still change periods. A due point has already passed
+    // through the time-step hooks, so pay it without running those hooks twice.
+    const stats = u.readSpStats();
+    const cost = this._costWithFlat(stats.spCostFlat);
+    // A cost reduction can already fill the bar before the charge count is updated.
+    const hasRoom = this.sp < (this.maxCharges - this.charges) * cost;
+    const due = timer.setBaseRate(stats.spRecovery, hasRoom && this._canRecoverTimeSp(stats));
+    if (due) this._creditSp(due, cost);
+  }
+
+  /** One tick of natural recovery, without running skill timers or evaluating triggers. */
+  recoverTimeSp(dt, options) {
+    const u = this.unit;
+    this._naturalSp?.setBaseRate(u.s.spRecovery);
+    if (this._canRecoverTimeSp()) {
       const rate = u.s.spRecovery;
       if (rate > 0) this.gainSp(rate * dt, 'time', false, this._naturalSp
         ? { deployment: u.deploySeq, ...options, naturalStep: dt } : options);

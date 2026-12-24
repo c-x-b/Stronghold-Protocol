@@ -9,12 +9,24 @@ const STEP = FIXED_STEP * ONE;
 export class NaturalSpTimer {
   constructor() {
     this.baseRate = null;
+    this.sampleOnStep = false;
     this.period = 0;
     this.remaining = 0;
   }
 
   get progress() {
     return this.period ? Math.max(0, Math.min(1, 1 - this.remaining / this.period)) : 0;
+  }
+
+  // A modifier can shorten a period until it is due. The next rate change settles
+  // that old period (zero elapsed time) before applying the new rate.
+  setBaseRate(rate, collect = false) {
+    // [ASSUMED] Same-rate aura refreshes do not establish a new modifier notification.
+    if (this.baseRate === rate) return 0;
+    const due = collect ? this.settle() : 0;
+    this.baseRate = rate;
+    this.setRate(rate);
+    return due;
   }
 
   // SpController.UpdateSpRecoveryPerSec resets an invalid timer. Otherwise keep the
@@ -35,7 +47,11 @@ export class NaturalSpTimer {
     this.setRate(rate);
     if (!this.period) return 0;
     this.remaining -= STEP;
-    if (this.remaining >= EPSILON) return 0;
+    return this.settle();
+  }
+
+  settle() {
+    if (!this.period || this.remaining >= EPSILON) return 0;
     const extra = Math.round(-this.remaining * ONE / this.period) / ONE;
     const count = 1 + Math.max(0, Math.floor(extra));
     this.remaining += count * this.period;

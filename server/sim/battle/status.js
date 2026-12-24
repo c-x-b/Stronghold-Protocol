@@ -9,6 +9,15 @@ import { palsyBuff } from '../attack.js';
 import { evadesGround } from '../targeting.js';
 import { stampFear } from '../fear.js';
 
+const affectsSpRate = (mods) => mods?.spRecoveryFlat != null || mods?.spRecoveryMul != null;
+
+// A second modifier can arrive before the next stats read. Notify on the mutation,
+// including replacement of a rate modifier by a buff without one.
+function buffChanged(unit, mods, previous) {
+  unit.markDirty();
+  if (unit.manualChecks && (affectsSpRate(mods) || affectsSpRate(previous))) unit.skill?.onSpRecoveryChanged();
+}
+
 export class BattleStatus {
   addBuff(unit, b) {
     if (!unit || (!unit.alive && !b.allowDead)) return null;
@@ -18,7 +27,7 @@ export class BattleStatus {
     let idx = -1;
     for (let i = 0; i < list.length; i++) if (list[i].key === buff.key) { idx = i; break; }
     if (idx >= 0 && buff.refresh !== 'independent') {
-      const old = list[idx];
+      const old = list[idx], previous = old.mods;
       switch (buff.refresh) {
         case 'keep':
           return old;
@@ -29,7 +38,7 @@ export class BattleStatus {
           old.duration = buff.duration;
           if (buff.mods) old.mods = buff.mods;
           if (buff.flags) old.flags = buff.flags;
-          unit.markDirty();
+          buffChanged(unit, old.mods, previous);
           return old;
         case 'extend':
           old.timeLeft = Math.max(old.timeLeft, buff.duration);
@@ -38,11 +47,11 @@ export class BattleStatus {
           if (buff.flags) old.flags = buff.flags;
           if (buff.shield > old.shield) old.shield = buff.shield;
           if (buff.shieldHits > old.shieldHits) old.shieldHits = buff.shieldHits;
-          unit.markDirty();
+          buffChanged(unit, old.mods, previous);
           return old;
         default:
           list[idx] = buff;
-          unit.markDirty();
+          buffChanged(unit, buff.mods, previous);
           return buff;
       }
     }
@@ -54,7 +63,7 @@ export class BattleStatus {
       }
     }
     list.push(buff);
-    unit.markDirty();
+    buffChanged(unit, buff.mods);
     if (buff.visible || buff.status) {
       const key = buff.status ?? buff.key;
       if (list.filter((x) => (x.status ?? x.key) === key).length === 1) this._ev(['status', unit.id, key, 1]);
@@ -79,7 +88,7 @@ export class BattleStatus {
     const b = unit.buffs[i];
     if (!b) return;
     unit.buffs.splice(i, 1);
-    unit.markDirty();
+    buffChanged(unit, b.mods);
     if ((b.visible || b.status)) {
       const key = b.status ?? b.key;
       if (!unit.buffs.some((x) => (x.status ?? x.key) === key)) this._ev(['status', unit.id, key, 0]);
