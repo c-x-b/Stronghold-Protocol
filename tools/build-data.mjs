@@ -2225,7 +2225,7 @@ function resolveRoute(r) {
 }
 
 /** Expand sequential phases/fragments of actions into absolute-time spawn entries. */
-function expandActions(groups, slots, bossKeys, label) {
+function expandActions(groups, slots, bossKeys, label, includePreviews = false) {
   const spawns = [];
   let cursor = 0;
   for (const g of groups) {
@@ -2237,6 +2237,7 @@ function expandActions(groups, slots, bossKeys, label) {
       const interval = cleanNum(a.interval || 0);
       const e = { time, key: a.key, count, interval, routeIndex: a.routeIndex ?? 0 };
       if (a.actionType !== 'SPAWN') e.action = a.actionType;
+      if (includePreviews && a.autoPreviewRoute) e.autoPreviewRoute = true;
       const slot = slots[a.key];
       if (slot) e.slot = slot;
       if (bossKeys.has(a.key)) e.tag = 'boss';
@@ -2289,7 +2290,9 @@ function buildWaves(ctx, enemies) {
     for (const w of lv.waves || []) {
       (w.fragments || []).forEach((f, fi) => groups.push({ preDelay: (fi === 0 ? (w.preDelay || 0) : 0) + (f.preDelay || 0), actions: f.actions }));
     }
-    const spawns = expandActions(groups, slots, bossKeys, `template ${id}`);
+    const previews = VERSION.id === 'act3autochess@V3_1_1'
+      && uses.some((u) => u.modeId === 'mode_multi_abyss' && u.round >= 1 && u.round <= 13);
+    const spawns = expandActions(groups, slots, bossKeys, `template ${id}`, previews);
     const branches = {};
     for (const [name, b] of Object.entries(lv.branches || {})) {
       // Each phase is kept separately (times relative to the phase start); see DATA.md.

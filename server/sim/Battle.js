@@ -175,7 +175,7 @@ export class Battle {
 
     // ---- spawns
     this._pending = [];
-    for (const s of opts.spawns ?? []) if (s && typeof s === 'object') this._safe(() => this._queueSpawn(s, true), 'queueSpawn');
+    this._queueWave(opts.spawns ?? [], opts.waveId);
     this._pending.sort((a, b) => a.time - b.time || a.seq - b.seq);
 
     // ---- content

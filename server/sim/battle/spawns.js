@@ -11,6 +11,7 @@ import { compileRoute } from '../ai.js';
 import { unitInfo } from '../snapshot.js';
 import { normalizeRoute, normalizeEnemy } from '../simdata.js';
 import { fin } from './util.js';
+import { regulationWave, scheduleWave } from './waveTiming.js';
 
 const FALLBACK_ENEMY = Object.freeze({
   type: 'enemy', id: 'enemy_unknown', key: 'enemy_unknown', name: '未知敌人', rank: 'NORMAL', maxHp: 2000, atk: 200, def: 100, res: 0,
@@ -20,7 +21,17 @@ const FALLBACK_ENEMY = Object.freeze({
 });
 
 export class BattleSpawns {
-  _queueSpawn(s, precount) {
+  _queueWave(spawns, waveId) {
+    const wave = regulationWave(this) && waveId ? this.data.getWave(waveId) : null;
+    const matches = Array.isArray(wave?.usedBy) && wave.usedBy.some((u) => u.modeId === this.modeId && u.round === this.round);
+    const actions = matches ? [] : null;
+    for (const s of spawns) {
+      if (s && typeof s === 'object') this._safe(() => this._queueSpawn(s, true, actions), 'queueSpawn');
+    }
+    if (actions) scheduleWave(wave.spawns, actions);
+  }
+
+  _queueSpawn(s, precount, actions) {
     if (Number(s.time) === Infinity) return; // "never" — not scheduled, not counted
     // capped: a bogus count (Infinity, 1e9) would otherwise hang the constructor / exhaust memory
     const count = Math.min(MAX_ALIVE_ENEMIES, Math.max(1, Math.floor(fin(s.count ?? 1, 1)) || 1));
@@ -46,6 +57,7 @@ export class BattleSpawns {
         p.precounted = true;
       }
       this._pending.push(p);
+      if (actions) actions.push({ spawn: p, index: s.actionIndex });
     }
   }
 

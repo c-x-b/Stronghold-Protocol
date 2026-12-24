@@ -5,12 +5,7 @@
 
 import { FORCED_EXIT, MAX_BATTLE_TIME } from '../constants.js';
 import { noteAttackCommit, updateAlly, updateEnemy } from '../ai.js';
-
-function regulationWave(battle) {
-  return battle.kind === 'normal' && battle.modeId === 'mode_multi_abyss'
-    && battle.data.raw?.config?.version?.id === 'act3autochess@V3_1_1'
-    && Number.isInteger(battle.round) && battle.round >= 1 && battle.round <= 13;
-}
+import { regulationWave } from './waveTiming.js';
 
 // AutoChessBattleTrigger: one scan per player every 0.2 s. Stop on the first success, even if later
 // operators still have checks to skip. [ASSUMED] The six-tick grid lines up at tick 3 on the simulator
