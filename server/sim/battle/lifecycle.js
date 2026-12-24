@@ -62,7 +62,8 @@ function resumeOpening(battle) {
 // Leave the battle clock, other effect durations, attacks, DP and wave actions at their origin.
 function deployOpening(battle, lists) {
   const lanes = lists.map((list) => ({
-    ...deploymentClock(battle.round, list.length), index: 0, next: 0,
+    // Command reserves come from the hand. Deferred summons still occupy board tiles.
+    ...deploymentClock(battle.round, list.filter(u => u.commandReserveFor == null).length), index: 0, next: 0,
     queue: [...list.filter((u) => u.kind === 'op'), ...list.filter((u) => u.kind === 'token')],
   }));
   const recovering = [], modes = [];
