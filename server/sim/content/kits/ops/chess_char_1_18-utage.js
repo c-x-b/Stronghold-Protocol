@@ -47,13 +47,20 @@ export default {
         });
         const maxAs = num(t.min_attack_speed), minHp = num(t.min_hp_ratio);
         if (maxAs > 0 && minHp < 1) {
-          battle.on('tick', () => {
+          const refresh = (sampled) => {
             if (!up(unit)) return;
             const v = maxAs * Math.max(0, Math.min(1, (1 - unit.hpRatio) / (1 - minHp)));
             const cur = unit.findBuff('utage:serious');
-            if (cur && Math.abs((cur.data?.v ?? 0) - v) < 0.5) return;
-            if (v < 0.5) { if (cur) battle.removeBuff(unit, 'utage:serious'); return; }
+            if (cur && (sampled ? cur.data?.v === v : Math.abs((cur.data?.v ?? 0) - v) < 0.5)) return;
+            if (sampled ? v === 0 : v < 0.5) { if (cur) battle.removeBuff(unit, 'utage:serious'); return; }
             battle.addBuff(unit, { key: 'utage:serious', mods: { aspd: v }, data: { v }, tags: ['talent'] });
+          };
+          // limit_bonus[attack_speed] belongs to the operator, independent of either skill.
+          if (def?.charId === 'char_337_utage' && !def.standInFor && !def.diyFor) {
+            unit.trait.openingAspd = { interval: 0.25, refresh: () => refresh(true) };
+          }
+          battle.on('tick', () => {
+            if (!unit.skill?._openingAspd) refresh(false);
           }, { owner: unit });
         }
         // 庇护 (ba.protect "受到的物理和法术伤害降低相应比例（同名效果取最高）") while below hp_ratio HP: the shared 庇护 — the

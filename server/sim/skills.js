@@ -356,6 +356,9 @@ export class SkillRuntime {
    */
   reset(carry = null, opening = null) {
     if (this._modeChange) this._cancelModeChange();
+    // A root talent runs through skill changes but belongs to this deployment alone.
+    const talent = opening && this.unit._lifeSeq === opening.deployment && this.unit.trait.openingAspd;
+    this._openingAspd = talent ? { ...talent, remaining: talent.interval } : null;
     this._openingMode = null;
     this._openingControlled = false;
     this._openingWaitTick = -1;
@@ -660,6 +663,25 @@ export class SkillRuntime {
     }
     buff.timeLeft -= FIXED_STEP;
     if (buff.timeLeft <= 0) this.battle.removeBuff(this.unit, buff);
+  }
+
+  _tickOpening(preparing) {
+    const talent = this._openingAspd, u = this.unit;
+    if (this._openingMode || this._openingControlled) this._tickOpeningMode(preparing);
+    // A Locate hook can stop the skill without interrupting the root talent,
+    // or replace the whole deployment. Charge only the original lifetime.
+    if (!talent || this._openingAspd !== talent || u.skill !== this || !u.alive || !u.deployed) return;
+    talent.remaining -= FIXED_STEP;
+    if (talent.remaining >= TIMER_EPSILON) return;
+    talent.remaining += talent.interval;
+    // The state machine checks for attacks before the talent samples HP. Regeneration
+    // and attacks later in this step can only affect a subsequent sample.
+    const before = u.s.interval;
+    talent.refresh();
+    if (!preparing && u.s.interval !== before) {
+      talent.changedAt = this.battle.tickCount;
+      talent.previousInterval = before;
+    }
   }
 
   _tickOpeningMode(preparing) {

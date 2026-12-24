@@ -25,7 +25,7 @@ function checkManualSkills(battle) {
 }
 
 // Existing objects update before the deployment coroutine resumes. Later operators' hooks
-// must not affect earlier ticks. Advance opening attack modes, natural SP and block polling only.
+// must not affect earlier ticks. Advance opening attack modes, talents, natural SP and block polling only.
 // Leave the battle clock, other effect durations, attacks, DP and wave actions at their origin.
 function deployOpening(battle, lists) {
   const lanes = lists.map((list) => ({
@@ -35,7 +35,7 @@ function deployOpening(battle, lists) {
   const recovering = [], modes = [];
   const updates = lanes[0]?.updates ?? 0;
   for (let tick = 0; tick <= updates; tick++) {
-    for (const skill of modes) skill._tickOpeningMode(true);
+    for (const skill of modes) skill._tickOpening(true);
     for (const { u, opening } of recovering) {
       if (u.alive && u.deployed && u.deploySeq === opening.deployment) {
         battle._safe(() => u.skill.recoverTimeSp(battle.dt, opening), 'deploymentSp', u);
@@ -54,7 +54,7 @@ function deployOpening(battle, lists) {
         // The first object update after deployment is poll 1. Count the preparation updates
         // even without a skill or a target. A replacement has a different deploySeq.
         if (u.kind === 'op') u._openingBlock = { deployment: opening.deployment, updates: updates - tick };
-        if (u.skill?._openingMode) modes.push(u.skill);
+        if (u.skill?._openingMode || u.skill?._openingAspd) modes.push(u.skill);
         if (u.kind === 'op' && u.skill?.spType === 'time' && !Number.isFinite(u.carry?.sp)) {
           recovering.push({ u, opening });
         }
