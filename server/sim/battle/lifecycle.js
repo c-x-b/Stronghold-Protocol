@@ -55,6 +55,16 @@ function deployOpening(battle, lists) {
 }
 
 export class BattleLifecycle {
+  // A successful hand switch appends the new operator to that player's manual checks.
+  // Replace the list so a skill that caused the switch can finish its current scan.
+  _replaceManualOperator(outgoing, incoming) {
+    if (!this._operationOrder) return;
+    const index = this._operationOrder.findIndex(list => list.includes(outgoing) && list.includes(incoming));
+    if (index < 0) return;
+    const remaining = this._operationOrder[index].filter(u => u !== outgoing && u !== incoming);
+    this._operationOrder[index] = [...remaining, incoming];
+  }
+
   start() {
     if (this.started) return;
     this.started = true;
@@ -76,7 +86,7 @@ export class BattleLifecycle {
     }));
     const regulation = regulationWave(this);
     if (regulation) {
-      // Preserve the original board order across retreats, moves and redeploys. Limit this to board operators.
+      // Ordinary retreats, moves and redeploys keep board order. Hand reserves wait off field until switched in.
       this._operationOrder = lists.map((list) => list.filter((u) => u.kind === 'op'));
       for (const list of this._operationOrder) for (const u of list) u.manualChecks = true;
     }

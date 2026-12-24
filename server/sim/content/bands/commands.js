@@ -60,7 +60,7 @@ const MARKS = {
       unit.removed = true;
       unit.respawnAt = Infinity;
       reserve.deferDeploy = false;
-      battle.redeploy(reserve, { free: true });
+      if (battle.redeploy(reserve, { free: true })) battle._replaceManualOperator(unit, reserve);
     }, { priority: -100 });
   },
 };
