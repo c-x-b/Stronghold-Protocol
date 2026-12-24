@@ -108,6 +108,8 @@ const ALL_TILES = new Set(Array.from({ length: ROWS * COLS }, (_, i) => i));
  * and the `['skill', id, 1]` / `0` events). An instant cast and a deploy-time passive both use it.
  */
 const SKILL_ANIM_WINDOW = 0.5;
+// A cooldown can be ready with a small positive Q32 remainder. A buff keeps that remainder.
+const TIMER_EPSILON = Math.round(0x100000000 / 100000) / 0x100000000;
 
 /** The profile a cast's locked enemies are checked with (SkillSpec `aim`; `aimAs` gives another): its pick already sorted out ground and air. */
 const ANY_ENEMY = Object.freeze({ canHitFly: true });
@@ -387,8 +389,9 @@ export class SkillRuntime {
     if (this.spCost <= 0) this.charges = this.maxCharges;
     if (this.spec.activateOnDeploy) {
       const onLocate = !!this.spec.openingOnLocate;
-      if (opening && (this.spec.openingAttackMode || onLocate) && this.unit._lifeSeq === opening.deployment) {
-        this._openingMode = { life: opening.deployment, attached: false, born: 1, onLocate };
+      const periodic = this.spec.openingPeriodicBuff;
+      if (opening && (this.spec.openingAttackMode || onLocate || periodic) && this.unit._lifeSeq === opening.deployment) {
+        this._openingMode = { life: opening.deployment, attached: false, born: 1, onLocate, periodic };
         if (onLocate) return;
       }
       if (!this.activate('deploy')) this._openingMode = null;
@@ -633,13 +636,39 @@ export class SkillRuntime {
     if (!mode || mode.attached || mode.onLocate !== onLocate || !this.active) return;
     if (!u.alive || !u.deployed || u.skill !== this || u._lifeSeq !== mode.life) return;
     mode.attached = true;
+    if (mode.periodic) {
+      mode.remaining = 0;
+      mode.buff = this.battle.addBuff(u, { key: mode.periodic.key, duration: this.duration, visible: true, tags: ['skill'] });
+      mode.periodic.onAttach(this._ctx());
+      return;
+    }
     if (!onLocate) this._replaceAttack();
     this._applyMods();
+  }
+
+  // Trigger before charging the lifetime. Keep overshoot when advancing the next period.
+  _tickOpeningBuff(mode) {
+    const { buff, periodic } = mode;
+    mode.remaining -= FIXED_STEP;
+    if (mode.remaining < TIMER_EPSILON) {
+      mode.remaining += periodic.interval;
+      buff.mods = periodic.mods(buff.timeLeft / buff.duration);
+      this.unit.markDirty();
+    }
+    buff.timeLeft -= FIXED_STEP;
+    if (buff.timeLeft <= 0) this.battle.removeBuff(this.unit, buff);
   }
 
   _tickOpeningMode(preparing) {
     const mode = this._openingMode, u = this.unit;
     if (u.skill !== this || !u.alive || !u.deployed || (mode && mode.life !== u._lifeSeq)) return;
+    if (mode?.periodic) {
+      if (!mode.attached) return;
+      if (preparing && u.buffs.includes(mode.buff)) this._tickOpeningBuff(mode);
+      this.timeLeft -= FIXED_STEP;
+      if (this.timeLeft < TIMER_EPSILON) this.end('duration');
+      return;
+    }
     const born = mode?.born > 0;
     if (born && (mode.attached || mode.onLocate)) mode.born -= FIXED_STEP;
     // Locate is dispatched in Born's final update, before switching to Idle or control.
@@ -1009,7 +1038,7 @@ export class SkillRuntime {
     // the client plays the skill clip for the whole cast; a moment's cast shows it for the bounded window
     u.skillAnimUntil = this.cast ? this.cast.until : b.time + SKILL_ANIM_WINDOW;
     if (this.cast && this.cast.windup) return true;   // onStart / skillStart when the 黄条 starts (_windupEnd)
-    this._call('onStart', { reason });
+    if (!this._openingMode?.periodic) this._call('onStart', { reason });
     if (this.opening) this._openTick();
     if (this.cast && !this.isTimed && this.active && this.cast.aim === 'cast' && (this.cast.attack || this.spec.aim)) this._aim(this.cast, this.cast.attack ? effectiveProfile(u) : null);
     // (no clip known: its effect at once, as a skill without `cast`)
@@ -1098,7 +1127,11 @@ export class SkillRuntime {
     this.ammoLeft = 0;
     this.ammoMax = 0;
     const n = this.activations;
-    this._call('onEnd', { reason });
+    if (mode?.periodic) {
+      // The last refresh still grants DEF through this update. Its positive
+      // remainder is less than one step, so the normal buff pass expires it next.
+      if (reason !== 'duration' && mode.buff) b.removeBuff(u, mode.buff);
+    } else this._call('onEnd', { reason });
     // onEnd started the next cast (耀骑士临光 S2 retreats on its duration end and 不屈 redeploys her inside that call; the
     // deploy-timed skill starts again, PR #109): that cast owns the mods and its events — a trailing skillEnd would make
     // listeners (骑士戒律) clear the new cast and the client would see the skill off while it runs
@@ -1107,7 +1140,7 @@ export class SkillRuntime {
     if (mode) {
       // A release hook can replace the holder or start another cast synchronously.
       if (u.skill !== this || u._lifeSeq !== mode.life || this.activations !== n) return;
-      if (mode.attached && u.alive && u.deployed) {
+      if (mode.attached && !mode.periodic && u.alive && u.deployed) {
         // Both modes unload the old Attack and stop its pending coroutines. Skadi
         // doesn't restart the state machine: this update already ran in the old
         // mode. The fresh default Attack can check for targets on the next update.

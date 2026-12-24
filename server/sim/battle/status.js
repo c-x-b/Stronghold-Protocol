@@ -121,11 +121,15 @@ export class BattleStatus {
           arr.length = m;
           // Read control before the holder's statuses expire. An opening mode's capacity
           // modifier must come off here, before later enemies get their next attack.
-          if (opening) this._safe(() => u.skill._tickOpeningMode(false), 'openingMode', u);
+          if (opening && !opening.periodic) this._safe(() => u.skill._tickOpeningMode(false), 'openingMode', u);
           for (let k = 0; k < arr.length; k++) {
             const b = arr[k];
             if (!u.alive) break;
             if (u.buffs.indexOf(b) < 0) continue;
+            if (opening?.buff === b && u.skill?._openingMode === opening) {
+              this._safe(() => u.skill._tickOpeningBuff(opening), 'openingBuff', u);
+              continue;
+            }
             if (b.onTick) {
               if (b.interval > 0 && b._firstAt != null) {
                 // `firstTick` (buffs.js): the first onTick at its own time — a buff added in this tick's earlier phases
@@ -166,6 +170,11 @@ export class BattleStatus {
               u._regenAcc = 0;
             }
           }
+        }
+        // The skill's own timer advances after the holder's buffs and regeneration.
+        // A callback may already have removed the holder or replaced the cast.
+        if (opening?.periodic && u.skill?._openingMode === opening) {
+          this._safe(() => u.skill._tickOpeningMode(false), 'openingMode', u);
         }
       }
     } finally {
