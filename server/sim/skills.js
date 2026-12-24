@@ -95,6 +95,9 @@ import { NaturalSpTimer } from './naturalSp.js';
 import { boundedCount } from '../../shared/plugins/limits.js';
 import { fieldCap } from '../../shared/plugins/officialBounds.js';
 
+// On the regular board these branches' plain Attack clips all wait for the attack
+// event. A control interrupt stops the pending release and keeps the cooldown.
+const CONTROLLED_ATTACKS = new Set(['centurion', 'primcaster', 'ritualist', 'underminer']);
 const TICK_RULES = new Set(['SP_FULL', 'SEARCH', 'CUSTOM_RANGE', 'SKILL_RANGE', 'ACTIVE_RANGE', 'GDGLOW_SKILL_2']);
 /** True when a SkillSpec `targeting` changes the unit's range while the skill runs (Battle._refreshRange). */
 const changesRange = (tg) => !!(tg && (tg.rangeGrid || tg.rangeExtend || tg.noRangeExtend));
@@ -361,7 +364,8 @@ export class SkillRuntime {
     this._openingAspd = talent ? { ...talent, remaining: talent.interval } : null;
     this._openingMode = null;
     this._openingControlled = false;
-    this._openingWaitTick = -1;
+    this._interruptedSwing = false;
+    this._attackWaitTick = -1;
     this.active = false;
     this.pending = false;
     this.cast = null;
@@ -665,6 +669,25 @@ export class SkillRuntime {
     if (buff.timeLeft <= 0) this.battle.removeBuff(this.unit, buff);
   }
 
+  // Sample the attack state before the holder's buffs tick. Leaving a control state
+  // takes its own update. A bolt already in flight belongs to neither transition.
+  _tickSwingControl() {
+    const u = this.unit;
+    const held = u.buffs.find(({ status }) => status === 'stun' || status === 'freeze');
+    if (!this._interruptedSwing) {
+      if (!held) return;
+      const d = u.def, swing = u.swing;
+      if (!this.manual || this.noSkill || this.active || this.cast || this.pending || this._modeChange
+        || !u.deployed || u.hidden || u.form || swing.seq !== u.deploySeq || swing.prof !== u.profile
+        || d.standInFor || d.diyFor || d.raw?.attackAnim?.clip !== 'Attack' || !CONTROLLED_ATTACKS.has(d.subProf)) return;
+      // Combined control and nonstandard states have separate transitions.
+      if (u.buffs.some(b => b !== held && (b.flags?.stun || b.flags?.sleep || b.flags?.exile || b.flags?.nightmare))) return;
+      u.swing = null; // unlike cutSwing, keep the remaining attack cooldown
+    }
+    this._interruptedSwing = !!held;
+    this._attackWaitTick = this.battle.tickCount;
+  }
+
   _tickOpening(preparing) {
     const talent = this._openingAspd, u = this.unit;
     if (this._openingMode || this._openingControlled) this._tickOpeningMode(preparing);
@@ -699,7 +722,7 @@ export class SkillRuntime {
     // Locate is dispatched in Born's final update, before switching to Idle or control.
     // Its coroutine can resume after that same object pass.
     if (mode?.onLocate && born && mode.born <= 0) {
-      if (!preparing) this._openingWaitTick = this.battle.tickCount;
+      if (!preparing) this._attackWaitTick = this.battle.tickCount;
       if (!this.activate('deploy')) this._openingMode = null;
       if (this._openingMode !== mode) return;
       if (!preparing) this.battle.on('tick', () => this._attachOpeningMode(true), { once: true });
@@ -707,13 +730,13 @@ export class SkillRuntime {
     // The state update precedes the buff container. Finishing Born or returning from
     // control enters Idle without a second state update (ordinary search) this tick.
     if (!preparing) {
-      if (born || this._openingControlled) this._openingWaitTick = this.battle.tickCount;
+      if (born || this._openingControlled) this._attackWaitTick = this.battle.tickCount;
       if (this._openingControlled || (mode && mode.born <= 0)) {
         // applyStatus records these two states separately. The shared stun flag also
         // covers sleep and levitation, which have different state transitions.
         this._openingControlled = u.buffs.some(({ status }) => status === 'stun' || status === 'freeze');
         if (this._openingControlled) {
-          this._openingWaitTick = this.battle.tickCount;
+          this._attackWaitTick = this.battle.tickCount;
           cutSwing(u);
         }
       }
@@ -1171,7 +1194,7 @@ export class SkillRuntime {
         // mode. The fresh default Attack can check for targets on the next update.
         this._replaceAttack();
         b._attackCommit?.delete(u.id);
-        this._openingWaitTick = b.tickCount;
+        this._attackWaitTick = b.tickCount;
       }
     }
     const anew = this.restarts ?? 0;   // the ordinary attack begins anew (at its interval of now: the skill's mods are gone)

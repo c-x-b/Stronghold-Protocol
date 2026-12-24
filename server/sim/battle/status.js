@@ -113,6 +113,7 @@ export class BattleStatus {
       for (let i = 0, n = units.length; i < n; i++) { // units created by onTick handlers start ticking next tick
         const u = units[i];
         if (!u.alive || u.removed) continue;
+        if (u.manualChecks && (u.skill?._interruptedSwing || (u.swing && u.buffs.length))) u.skill?._tickSwingControl();
         const opening = u.skill?._openingMode || u.skill?._openingControlled || u.skill?._openingAspd;
         if (u.buffs.length || opening) {
           const src = u.buffs;
