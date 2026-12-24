@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { loadData, resetData } from '../../server/data.js';
 import { DataSource } from '../../server/sim/simdata.js';
+import { FIXED_STEP } from '../../server/sim/constants.js';
 import { setGameData } from '../../server/sim/content/support/index.js';
-import { makeBattle } from '../helpers/battleHarness.js';
+import { enemyRec, makeBattle } from '../helpers/battleHarness.js';
 
 const data = loadData(fileURLToPath(new URL('../../data/versions/act3autochess-v3_1_1', import.meta.url)), { log: { warn() {} } });
 after(() => { setGameData(null); resetData(); });
@@ -51,6 +52,43 @@ test('Pith S1 spends the charge first, then switches both ASPD and targeting aft
   invariants();
 });
 
+test('Pith S1 keeps both effects through update 900 and expires on update 901 after attachment', () => {
+  for (const chessId of ['chess_char_3_22_a', 'chess_char_3_22_b']) {
+    const { b, step, u, sk, base, invariants } = board({
+      units: [{ uid: 1, chessId, row: 10, col: 4 }],
+      defs: { enemies: { enemy_test: enemyRec({ hp: 1e7, speed: 0 }) } },
+      enemies: [{ key: 'enemy_test', pos: [10, 5] }],
+    });
+    const ends = [];
+    b.on('skillEnd', ({ reason }) => ends.push([b.tickCount, reason]));
+    sk.gainSp(sk.spCost, 'test');
+    step(21);
+    assert.equal(sk.active, false);
+    step(); // N: manual operation
+    assert.equal(sk.active, true);
+    assert.equal(sk.spTotal, 0);
+    assert.equal(u.s.aspd, base);
+    step(); // N + 1: attach
+    assert.equal(sk.timeLeft, 30);
+    assert.equal(u.s.aspd, base + sk.bb.attack_speed);
+    step(); // N + 2: first decrement
+    assert.equal(sk.timeLeft, 30 - FIXED_STEP);
+    step(899); // N + 901: 900 decrements leave a positive Q32 remainder
+    assert.equal(sk.timeLeft * 0x100000000, 122880);
+    assert.equal(sk.targetingOverride().maxTargets, 2);
+    assert.equal(u.s.aspd, base + sk.bb.attack_speed);
+    assert.deepEqual(ends, []);
+    step();
+    assert.deepEqual(ends, [[21 + 902, 'duration']]);
+    assert.equal(sk.active, false);
+    assert.equal(sk.timeLeft, 0);
+    assert.equal(sk.targetingOverride(), null);
+    assert.equal(u.s.aspd, base);
+    assert.deepEqual(b.errors, []);
+    invariants();
+  }
+});
+
 test('both modes replace unfinished swings, including expiration and a repeated cast', () => {
   const { b, step, u, sk, cast, base } = board();
   for (let i = 0; i < 2; i++) {
@@ -66,7 +104,7 @@ test('both modes replace unfinished swings, including expiration and a repeated 
     assert.equal(sk.targetingOverride().maxTargets, 2);
     u.swing = swing;
     u.atkCd = 1;
-    sk.timeLeft = 1 / 30;
+    sk.timeLeft = FIXED_STEP;
     step();
     assert.equal(u.swing, null);
     assert.equal(u.atkCd, 0);
@@ -74,6 +112,29 @@ test('both modes replace unfinished swings, including expiration and a repeated 
     assert.equal(sk.targetingOverride(), null);
   }
   assert.deepEqual(b.errors, []);
+});
+
+test('a single positive Q32 unit keeps the mode until interrupted or withdrawn', () => {
+  for (const retreat of [false, true]) {
+    const { b, step, u, sk, cast, base } = board();
+    cast();
+    step(2);
+    sk.timeLeft = FIXED_STEP + 1 / 0x100000000;
+    step();
+    assert.equal(sk.timeLeft, 1 / 0x100000000);
+    assert.equal(u.s.aspd, base + sk.bb.attack_speed);
+    if (retreat) {
+      b.retreat(u);
+      b.redeploy(u);
+    } else sk.end('interrupted');
+    assert.equal(sk.active, false);
+    assert.equal(u.s.aspd, base);
+    cast();
+    step(2);
+    assert.equal(sk.timeLeft, 30);
+    assert.equal(u.s.aspd, base + sk.bb.attack_speed);
+    assert.deepEqual(b.errors, []);
+  }
 });
 
 test('interruption just before attachment leaves the old attack in recovery, with no delayed buff', () => {
@@ -108,11 +169,16 @@ test('neither retreat nor death lets the old deployment switch the new attack on
   }
 });
 
-test('outside the regular multiplayer clock Pith keeps the existing immediate effects', () => {
-  const { sk, cast, u, base } = board({ round: 14 });
+test('outside the regular multiplayer clock Pith keeps immediate effects and the original duration', () => {
+  const { sk, cast, u, base, step } = board({ round: 14 });
   u.atkCd = 1;
   cast();
   assert.equal(u.s.aspd, base + sk.bb.attack_speed);
   assert.equal(sk.targetingOverride().maxTargets, 2);
   assert.equal(u.atkCd, 1);
+  step(899);
+  assert.equal(sk.active, true);
+  step();
+  assert.equal(sk.active, false);
+  assert.equal(u.s.aspd, base);
 });

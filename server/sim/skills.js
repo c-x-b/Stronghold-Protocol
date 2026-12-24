@@ -90,7 +90,7 @@
 
 import { absoluteRangeKeys, canTargetEnemy } from './targeting.js';
 import { acquireTargets, clipScale, clipTicks, cutSwing, effectiveProfile, performAttack, reachTicks, restartAttack, restartAttackCycle, stillLocked, waitTicks } from './ai.js';
-import { AUTO_OP_COOLDOWN, COLS, ROWS, TICK } from './constants.js';
+import { AUTO_OP_COOLDOWN, COLS, FIXED_STEP, ROWS, TICK } from './constants.js';
 import { NaturalSpTimer } from './naturalSp.js';
 import { boundedCount } from '../../shared/plugins/limits.js';
 import { fieldCap } from '../../shared/plugins/officialBounds.js';
@@ -674,8 +674,11 @@ export class SkillRuntime {
       if (this.opening) this._openTick();
       if (this.spec.onTick && this.active) this._call('onTick', { dt });
       if (this.kind === 'duration' || (this.kind === 'ammo' && Number.isFinite(this.timeLeft))) {
-        this.timeLeft -= dt;
-        if (this.timeLeft <= 1e-9) { this.end('duration'); }
+        // Pith S1's mode buff first ticks after attachment. Its Q32 lifetime reaches zero
+        // on the 901st update for 30 s. [ASSUMED] Keep the existing order vs. attacks due this tick.
+        const modeBuff = this.spec.switchAttackMode && u.manualChecks;
+        this.timeLeft -= modeBuff ? FIXED_STEP : dt;
+        if (this.timeLeft <= (modeBuff ? 0 : 1e-9)) this.end('duration');
       }
     } else if (this.active && this.kind === 'passive' && this.spec.onTick) {
       this._call('onTick', { dt });
