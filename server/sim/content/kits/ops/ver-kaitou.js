@@ -8,17 +8,26 @@ import { descOf, extraTargets, kitSkills, posDur } from '../shared/version.js';
 
 const S1 = 'skchr_kaitou_1';
 const S2 = 'skchr_kaitou_2';
+const s1Source = (unit) => `kaitou:s1:${unit._lifeSeq}`;
 const s2Source = (unit) => `kaitou:s2:${unit._lifeSeq}`;
 const BURST = ['burnBurst', 'neuralBurst', 'necrosisBurst', 'apoptosisBurst', 'erosionBurst', 'angerBurst'];
 const inApoptosis = (e) => !!e?.findBuff?.('apoptosisBurst');
 const anyBurst = (e) => BURST.some((k) => e.findBuff(k));
 
 function kaitou(_bb, chess, def) {
-  const ownS2 = def?.charId === 'char_499_kaitou' && def.skill?.id === S2 && !def.diyFor && !def.standInFor;
+  const own = def?.charId === 'char_499_kaitou' && !def.diyFor && !def.standInFor;
+  const ownS1 = own && def.skill?.id === S1;
+  const ownS2 = own && def.skill?.id === S2;
   const warn = num(talentBb(chess, 0).atk);
   const scale = num(traitBb(chess).damage_scale);
   const { skills, skill } = kitSkills(chess, def, (id, rec, sbb) => {
-    if (id === S1) return { kind: 'duration', duration: posDur(rec), mods: { atkPct: num(sbb.atk) } };
+    if (id === S1) return {
+      kind: 'duration', duration: posDur(rec), mods: { atkPct: num(sbb.atk) },
+      onStart({ unit, skill }) {
+        // Record the firing mode and deployment without reclassifying S1's normal attacks.
+        if (ownS1 && unit.manualChecks) skill.spec.projectileTag = s1Source(unit);
+      },
+    };
     if (id === S2) {
       const extra = extraTargets(descOf(rec));
       return {
@@ -26,8 +35,6 @@ function kaitou(_bb, chess, def) {
         mods: { aspd: num(sbb.attack_speed) },
         targeting: extra > 0 ? { maxTargets: 1 + extra } : undefined,
         onStart({ unit, skill }) {
-          // Only the second attack mode carries the elemental rider. Keep both the
-          // mode and the firing deployment on the shot, even if the unit returns.
           if (ownS2 && unit.manualChecks && skill.targetingOverride()) skill.spec.attack = { tags: [s2Source(unit)] };
         },
       };
@@ -47,6 +54,8 @@ function kaitou(_bb, chess, def) {
         if (!dmg || !dmg.isAttack || (dmg.type !== 'arts' && dmg.type !== 'phys')) return;
         if (scale > 1 && anyBurst(ctx.target)) dmg.mul *= scale;
         if (!unit.skill?.active) return;
+        // Only the burst rider belongs to the shot. Damage-based buildup is a separate effect.
+        if (ownS1 && unit.manualChecks && !dmg.tags.includes(s1Source(unit))) return;
         if (ownS2 && unit.manualChecks && !dmg.tags.includes(s2Source(unit))) return;
         const extra = num(unit.skill.bb['attack@extra_ep_damage_scale']);
         if (!(extra > 0) || !inApoptosis(ctx.target) || !hasHp(ctx.target)) return;

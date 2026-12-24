@@ -181,6 +181,12 @@ export function stillLocked(b, u, prof, t) {
 
 /** The deployments a swing locks: a target that fell and took the field again meanwhile is another one (the projectiles' `tseq`). */
 const seqsOf = (targets) => targets.map((t) => t.deploySeq);
+// Some modes add an effect to the bolt without replacing the normal attack.
+// Preserve the original profile identity for targeting and control checks.
+function projectileTag(u, prof) {
+  const sk = u.skill;
+  if (prof === u.profile && prof.projectile === 'bolt' && sk?.active && !sk._modeChange) return sk.spec?.projectileTag;
+}
 
 /**
  * The strike of `u`'s swing once its wind-up has run (updateAlly), with the attack the swing started — its profile then
@@ -204,7 +210,7 @@ function strikeIfDue(b, u) {
   let targets = known ? c.late === 1 : prof.rangeAoe || prof.allInRange;
   targets = targets ? acquireTargets(b, u, prof) : sw.targets.filter((t, i) => t.deploySeq === sw.seqs[i] && stillLocked(b, u, prof, t));
   if (!targets.length && c?.late === 2) targets = acquireTargets(b, u, prof);
-  if (targets.length) performAttack(b, u, prof, targets, { windup: sw.wind * TICK, clip: c });
+  if (targets.length) performAttack(b, u, prof, targets, { windup: sw.wind * TICK, clip: c, projectileTag: sw.projectileTag });
   else if (!c?.empty) { leaveAttack(u); u.atkCd = 0; }
   return true;
 }
@@ -267,6 +273,8 @@ export function updateAlly(b, u, _dt) {
   if (!plan.wind) performAttack(b, u, prof, targets, { clip });   // no attack clip known: the strike as the swing starts (the rule before §37.522)
   else {
     u.swing = { at: b.tickCount + plan.wind, wind: plan.wind, clip, targets: targets.slice(), seqs: seqsOf(targets), seq: u.deploySeq, melee: !!prof._fortressMelee, prof };
+    const tag = projectileTag(u, prof);
+    if (tag) u.swing.projectileTag = tag;
     swingStarts(b, u, targets, shotKind(prof, flightOf(prof, clip)), plan.wind);
   }
 }
@@ -478,6 +486,8 @@ const flightTime = (f, u, t) => (!f ? 0 : Math.round((f.life ?? hypot(t.x - u.x,
  * (the clip it is made with: flightOf; default the unit's attack clip), { mark } (a kit's own: what a heal attack carries to its landing).
  */
 export function performAttack(b, u, prof, targets, opts = null) {
+  // An untagged swing stays untagged. Immediate attacks start here, before any callbacks.
+  const tag = opts?.windup > 0 ? opts.projectileTag : projectileTag(u, prof);
   const isSkill = !!prof.isSkill;
   if (b._hooks.beforeAttack) {
     // `startedAt`: when this attack's swing started (its strike less its wind-up, §37.522) — a skill cast "about to attack"
@@ -517,9 +527,10 @@ export function performAttack(b, u, prof, targets, opts = null) {
     if (flight && foe && prof.projectile === 'boomerang') {
       throwBoomerang(b, u, prof, t, info);
     } else if (flight && foe) {
+      const shotProf = tag ? { ...prof, tags: [...(prof.tags || []), tag] } : prof;
       // projectiles land even if the shooter died meanwhile (damage is credited to it)
       b.addProjectile({ from: u, target: t, ...flight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
-        onHit: (c) => resolveHit(b, u, prof, c.target, info, c.x, c.y) });
+        onHit: (c) => resolveHit(b, u, shotProf, c.target, info, c.x, c.y) });
     } else {
       resolveHit(b, u, prof, t, info, t.x, t.y);
     }
