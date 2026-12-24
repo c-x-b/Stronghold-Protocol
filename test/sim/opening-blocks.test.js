@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { chessRec, enemyRec, makeBattle, checkInvariants } from '../helpers/battleHarness.js';
 import { DataSource, getDefaultSource } from '../../server/sim/simdata.js';
 
-function lane({ version = 'act3autochess@V3_1_1', cols = [6], ...opts } = {}) {
+function lane({ version = 'act3autochess@V3_1_1', cols = [6], rows = [], ...opts } = {}) {
   const chess = {}, blocks = [];
   const skills = [null, { spType: 'INCREASE_WHEN_ATTACK' }, { spType: 'INCREASE_WITH_TIME' }];
   const units = cols.map((col, i) => {
     const id = 'guard_' + i;
     chess[id] = chessRec({ id, skill: skills[i % 3], stats: { blockCnt: 1, atk: 0 } });
-    return { chessId: id, row: 9, col, uid: i + 1 };
+    return { chessId: id, row: rows[i] ?? 9, col, uid: i + 1 };
   });
   const data = new DataSource({ config: { version: { id: version } }, chess }, getDefaultSource());
   const h = makeBattle({ modeId: 'mode_multi_abyss', round: 2, content: 'none', data, units, autoFinish: false, ...opts });
@@ -19,6 +19,77 @@ function lane({ version = 'act3autochess@V3_1_1', cols = [6], ...opts } = {}) {
   const foe = (col = 6, spec = {}) => h.spawn('enemy_test', { pos: [9, col], def: enemyRec({ speed: 0, ...spec }) });
   return { ...h, blocks, foe };
 }
+
+// Successful placement order 4, 3, 2, 1. Only 4 and 1 reach the shared contact:
+// 73 and 58 preparation updates put both on the tick 17 poll.
+function overlap(opts = {}) {
+  const h = lane({ round: 4, cols: [6, 6, 6, 5], rows: [9, 11, 12, 9], ...opts });
+  h.step(17);
+  return h;
+}
+
+test('simultaneous opening polls give the contact to the earlier deployment even when farther away', () => {
+  for (const col of [5.6, 5.4]) {
+    const h = overlap(), e = h.foe(col);
+    assert.ok(h.unit(4).deploySeq < h.unit(1).deploySeq);
+    h.step();
+    assert.deepEqual(h.blocks, [[17, 4]]);
+    assert.equal(e.blockedBy, h.unit(4));
+    assert.deepEqual(h.unit(1).blocking, []);
+    checkInvariants(h.b);
+  }
+});
+
+test('an earlier operator must still be eligible on its original deployment and due this tick', () => {
+  for (const reason of ['full', 'stunned', 'redeployed', 'off phase']) {
+    const h = reason === 'off phase' ? lane({ cols: [6, 5] }) : overlap();
+    const first = h.unit(reason === 'off phase' ? 2 : 4);
+    if (reason === 'full') assert.ok(h.b._checkBlock(h.foe(5)));
+    if (reason === 'stunned') assert.ok(h.b.applyStatus(first, 'stun'));
+    if (reason === 'redeployed') { h.b.kill(first); assert.ok(h.b.redeploy(first)); }
+    const e = h.foe(5.4);
+    h.step(reason === 'off phase' ? 2 : 1);
+    assert.equal(e.blockedBy, h.unit(1), reason);
+    checkInvariants(h.b);
+  }
+});
+
+test('an interrupted contact releases on the same tick without leaving a second block on the sleeper', () => {
+  const h = overlap(), e = h.foe(5.6), releases = [];
+  h.b.on('blocked', () => { if (h.b.tickCount === 17) h.b.applyStatus(e, 'sleep'); });
+  h.b.on('unblocked', ({ blocker }) => releases.push([h.b.tickCount, blocker.uid]));
+  h.step();
+  assert.deepEqual(releases, [[17, 4]]);
+  assert.equal(e.blockedBy, null);
+  assert.deepEqual(h.unit(4).blocking, []);
+  assert.deepEqual(h.unit(1).blocking, []);
+  h.b.removeBuff(e, 'sleep');
+  h.step(3);
+  assert.deepEqual(h.blocks, [[17, 4], [20, 4]]);
+  checkInvariants(h.b);
+});
+
+test('explicit refreshes and earlier versions keep choosing the nearest blocker', () => {
+  for (const explicit of [true, false]) {
+    const h = overlap(explicit ? {} : { version: 'act3autochess@V3_1' }), e = h.foe(5.6);
+    if (explicit) assert.ok(h.b._checkBlock(e));
+    h.step();
+    assert.equal(e.blockedBy, h.unit(1));
+    assert.deepEqual(h.blocks, [[17, 1]]);
+    checkInvariants(h.b);
+  }
+});
+
+test('a shared field does not compare the opening deployments of different players', () => {
+  const players = [5, 6].map((col, seat) => ({
+    playerId: 'p' + seat, seat, units: [{ uid: seat + 1, chessId: 'guard_0', row: 9, col }],
+  }));
+  const h = overlap({ players }), e = h.foe(5.6);
+  h.step();
+  assert.deepEqual(h.blocks, [[17, 2]]);
+  assert.equal(e.blockedBy, h.unit(2));
+  checkInvariants(h.b);
+});
 
 test('each successful opening deployment has its own block phase, regardless of skill or recovery type', () => {
   // Column order 3, 5, 7 gives 67, 62, 57 updates before tick zero. A failed placement adds no gap.

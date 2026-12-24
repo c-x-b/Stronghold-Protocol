@@ -25,8 +25,9 @@ export class BattleBlocking {
    * a fenced tile blocks no ground enemy, _blockerFor). Regular opening operators poll for ground enemies on
    * object updates 1, 4, 7, ... before enemy actions. Other blockers check on every enemy update, moving or not.
    * Either can take over when a blocker is gone or capacity frees up — a stunned or frozen enemy too, an operator redeployed
-   * onto it included (晕眩 / 冻结 hold no 不可阻挡: ai.js updateEnemy, GitHub #232). Several blockers in contact → the
-   * nearest [ASSUMED], ties → the first in row-then-column scan order. The air radius grows with the blocker's
+   * onto it included (晕眩 / 冻结 hold no 不可阻挡: ai.js updateEnemy, GitHub #232). Simultaneous opening polls on
+   * one board take deployment order. Otherwise the nearest wins [ASSUMED], ties go to the first in row-then-column
+   * scan order. The air radius grows with the blocker's
    * 阻挡半径倍率 (PRTS 游戏数据基础 "飞行阻挡半径 = 0.8944 × 阻挡半径倍率"; mod `blockRadiusScale` = 倍率 − 1: 凯尔希·思衡托's
    * 遗尘守望 / S1, +0.23); ground blocking ignores it (PRTS 数值范围 "对地面阻挡的单位不生效"). Below 1.5 tiles the 3×3 scan
    * still finds every blocker.
@@ -64,7 +65,10 @@ export class BattleBlocking {
         if (!this._blockerFor(o, e, w, fly, opening)) continue;
         const k = fly ? 1 + (o.s.blockRadiusScale || 0) : 1;
         const r2 = o.kind === 'device' ? BLOCK_RADIUS_SQ.device : fly ? BLOCK_RADIUS_SQ.fly * k * k : BLOCK_RADIUS_SQ.ground;
-        if (d2 < r2 && d2 < bd) { u = o; bd = d2; }
+        // Each initial operator registers a block during its own update. A later operator
+        // sees that enemy already claimed. Keep the existing order among different enemies.
+        const preferred = opening && u && o.ownerId === u.ownerId ? o.deploySeq < u.deploySeq : d2 < bd;
+        if (d2 < r2 && preferred) { u = o; bd = d2; }
       }
     }
     // Continuous Leithania pursuers do not occupy `_occ`; scan their entity list by actual coordinates so multiple
