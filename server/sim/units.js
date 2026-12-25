@@ -149,6 +149,8 @@ export class Unit {
     // char_attribute_mul — ATK / DEF / max HP, a multiplier of its own (never summed with the 直接乘算 percentages)
     this.cultivate = null;
     this.cultMul = null;
+    this._hpRegenTimer = null;
+    this._hpRegenRate = null;
   }
 
   markDirty() { this._dirty = true; }
@@ -173,6 +175,18 @@ export class Unit {
   readSpStats() {
     const { add, mul, flags } = aggregateMods(this.buffs);
     return { spRecovery: spRate(this.base, add, mul), spCostFlat: add.spCostFlat ?? 0, flags };
+  }
+
+  // Compute current effective HP recovery per second without resolving lazy max-HP updates.
+  readHpRegenRate() {
+    const { add, mul } = aggregateMods(this.buffs);
+    const a = (k) => add[k] ?? 0;
+    const m = (k) => mul[k] ?? 1;
+    const b = this.base;
+    const cm = this.cultMul || NO_MUL;
+    const bHp = fin(b.maxHp, 1) > 0 ? fin(b.maxHp, 1) : 1;
+    const maxHp = Math.max(1, fin(((bHp + a('hpFlat')) * Math.max(0, 1 + a('hpPct')) + a('hpFinal')) * m('hpMul') * cm.hp, bHp));
+    return fin((b.hpRecoveryPerSec + a('hpRegen') + a('hpRegenRatio') * maxHp) * m('hpRegenMul'), 0);
   }
 
   // Earlier contact polls need current ground blocking flags and capacity only.

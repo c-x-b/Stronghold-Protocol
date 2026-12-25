@@ -32,6 +32,15 @@ export function fpFromFloat(sec) {
   return Math.trunc(Math.fround(sec) * Q32_ONE);
 }
 
+/** Convert a per-second rate to Q32 period via FP(1) / FP(rate); returns 0 when rate <= EPSILON. */
+export function fpPeriodFromRate(rate) {
+  if (!(rate > 0) || !Number.isFinite(rate)) return 0;
+  const raw = Math.round(rate * Q32_ONE);
+  if (!Number.isFinite(raw) || raw <= Q32_EPSILON) return 0;
+  const period = fpDiv(Q32_ONE, raw);
+  return period > Q32_EPSILON ? period : 0;
+}
+
 export class PrecisePeriodicTimer {
   constructor(period = 0) {
     this.period = 0;
@@ -59,6 +68,22 @@ export class PrecisePeriodicTimer {
   invalidate() {
     this.period = 0;
     this.remaining = 0;
+  }
+
+  /** PeriodicTimer.ResetButKeepPastTime: preserve elapsed Q32 time across period changes. */
+  setPeriodKeepPast(newPeriod) {
+    if (!Number.isFinite(newPeriod) || newPeriod <= Q32_EPSILON) {
+      this.invalidate();
+      return;
+    }
+    if (!this.valid) {
+      this.reset(newPeriod, true);
+      return;
+    }
+    if (newPeriod === this.period) return;
+    const elapsed = this.period - this.remaining;
+    this.period = newPeriod;
+    this.remaining = Math.max(0, newPeriod - elapsed);
   }
 
   /** PeriodicTimer.ResetButKeepProgress: preserve fractional completion across period changes. */

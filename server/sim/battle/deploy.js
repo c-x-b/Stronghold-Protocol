@@ -5,6 +5,7 @@
 
 import { COLS } from '../constants.js';
 import { leaveAttack, resetClock } from '../attackClock.js';
+import { PrecisePeriodicTimer, fpPeriodFromRate } from '../periodicTimer.js';
 import { unitInfo } from '../snapshot.js';
 import { fin } from './util.js';
 
@@ -81,6 +82,14 @@ export class BattleDeploy {
     u.ground = this.grid.isLow(R0, C0) && !this._elevated?.has(k);
     u.markDirty();
     u.hp = u.s.maxHp;
+    if (this._regulationHpRegen) {
+      const rate = u.s.hpRegen;
+      u._hpRegenTimer = new PrecisePeriodicTimer(fpPeriodFromRate(rate));
+      u._hpRegenRate = rate;
+    } else {
+      u._hpRegenTimer = null;
+      u._hpRegenRate = null;
+    }
     // 联防 carry (PRTS 卫戍协议/帮助 §联防阶段 "将对应单位的生命比例、技力修改至与上一阶段结束时相同（召唤物仅修改技力…）"):
     // an operator restores HP/SP, a summon SP only; actual 联防 opening restoration is deferred until Battle.start ends
     const cs = initial || (first && this._startDeploying) ? (carry ?? u.carry) : null;
@@ -147,6 +156,8 @@ export class BattleDeploy {
     unit.removeReason = reason;
     unit.deployed = false;
     unit.deathAt = this.time;
+    unit._hpRegenTimer = null;
+    unit._hpRegenRate = null;
     // while the removal bookkeeping runs, a skill onEnd handler must not redeploy the unit (it would come back
     // alive but without its tile in _occ, its buffs wiped and a respawn timer pending) — redeploy from `death` instead
     unit._removing = true;

@@ -10,6 +10,7 @@ import { resetClock } from '../attackClock.js';
 import { compileRoute } from '../ai.js';
 import { unitInfo } from '../snapshot.js';
 import { normalizeRoute, normalizeEnemy } from '../simdata.js';
+import { PrecisePeriodicTimer, fpPeriodFromRate } from '../periodicTimer.js';
 import { fin } from './util.js';
 import { regulationWave, scheduleWave } from './waveTiming.js';
 
@@ -205,6 +206,14 @@ export class BattleSpawns {
       if (this.sharedBoss) { e.bossPool = this.sharedBoss; this._syncBossHp(e); }
     }
     e.hp = e.bossPool ? e.hp : e.s.maxHp;
+    if (this._regulationHpRegen && !e.bossPool) {
+      const rate = e.s.hpRegen;
+      e._hpRegenTimer = new PrecisePeriodicTimer(fpPeriodFromRate(rate));
+      e._hpRegenRate = rate;
+    } else {
+      e._hpRegenTimer = null;
+      e._hpRegenRate = null;
+    }
     this.units.push(e);
     this.enemies.push(e);
     if (opts._scheduled && this._waveAfterObjects) this._buildEnemyIndex();

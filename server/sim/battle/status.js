@@ -8,14 +8,23 @@ import { makeBuff, STATUS, RESIST_STATUSES } from '../buffs.js';
 import { palsyBuff } from '../attack.js';
 import { evadesGround } from '../targeting.js';
 import { stampFear } from '../fear.js';
+import { PrecisePeriodicTimer, fpPeriodFromRate } from '../periodicTimer.js';
 
 const affectsSpRate = (mods) => mods?.spRecoveryFlat != null || mods?.spRecoveryMul != null;
+const affectsHpRegen = (mods) => mods?.hpRegen != null || mods?.hpRegenRatio != null || mods?.hpRegenMul != null;
+const affectsMaxHp = (mods) => mods?.hpFlat != null || mods?.hpPct != null || mods?.hpFinal != null || mods?.hpMul != null;
+const hasHpRegenRatio = (unit) => unit.buffs.some((bf) => bf.mods?.hpRegenRatio);
 
 // A second modifier can arrive before the next stats read. Notify on the mutation,
 // including replacement of a rate modifier by a buff without one.
-function buffChanged(unit, mods, previous) {
+function buffChanged(battle, unit, mods, previous) {
   unit.markDirty();
   if (unit.manualChecks && (affectsSpRate(mods) || affectsSpRate(previous))) unit.skill?.onSpRecoveryChanged();
+  if (battle._regulationHpRegen && unit.alive && unit.deployed && !unit.bossPool
+    && (affectsHpRegen(mods) || affectsHpRegen(previous)
+      || ((affectsMaxHp(mods) || affectsMaxHp(previous)) && hasHpRegenRatio(unit)))) {
+    battle._onHpRegenChanged(unit);
+  }
 }
 
 export class BattleStatus {
@@ -38,7 +47,7 @@ export class BattleStatus {
           old.duration = buff.duration;
           if (buff.mods) old.mods = buff.mods;
           if (buff.flags) old.flags = buff.flags;
-          buffChanged(unit, old.mods, previous);
+          buffChanged(this, unit, old.mods, previous);
           return old;
         case 'extend':
           old.timeLeft = Math.max(old.timeLeft, buff.duration);
@@ -47,11 +56,11 @@ export class BattleStatus {
           if (buff.flags) old.flags = buff.flags;
           if (buff.shield > old.shield) old.shield = buff.shield;
           if (buff.shieldHits > old.shieldHits) old.shieldHits = buff.shieldHits;
-          buffChanged(unit, old.mods, previous);
+          buffChanged(this, unit, old.mods, previous);
           return old;
         default:
           list[idx] = buff;
-          buffChanged(unit, buff.mods, previous);
+          buffChanged(this, unit, buff.mods, previous);
           return buff;
       }
     }
@@ -63,7 +72,7 @@ export class BattleStatus {
       }
     }
     list.push(buff);
-    buffChanged(unit, buff.mods);
+    buffChanged(this, unit, buff.mods);
     if (buff.visible || buff.status) {
       const key = buff.status ?? buff.key;
       if (list.filter((x) => (x.status ?? x.key) === key).length === 1) this._ev(['status', unit.id, key, 1]);
@@ -92,13 +101,36 @@ export class BattleStatus {
     const before = reason !== 'replace' && !b.persist && b.mods?.blockCnt > 0 && unit._openingBlock && unit.blocking.length
       ? unit.readGroundBlockStats().blockCnt : 0;
     unit.buffs.splice(i, 1);
-    buffChanged(unit, b.mods);
+    buffChanged(this, unit, b.mods);
     if ((b.visible || b.status)) {
       const key = b.status ?? b.key;
       if (!unit.buffs.some((x) => (x.status ?? x.key) === key)) this._ev(['status', unit.id, key, 0]);
     }
     if (before) this._releaseOpeningExcess(unit, before);
     if (reason !== 'expire' && b.onRemove) this._safe(() => b.onRemove({ battle: this, unit, buff: b }), 'buff.onRemove', unit);
+  }
+
+  // Entity.OnAttributeDirty: settle any already-due recovery with 0 dt before updating the period.
+  _onHpRegenChanged(unit) {
+    const before = unit.readHpRegenRate();
+    if (unit._hpRegenTimer && unit._hpRegenRate === before) return;
+    const seq = unit.deploySeq;
+    if (unit._hpRegenTimer?.valid) {
+      const due = unit._hpRegenTimer.settle();
+      if (due > 0) {
+        const maxHp = unit.s.maxHp;
+        if (unit.hp < maxHp) {
+          this.heal(unit, unit, due, { self: true, silent: true, regen: true });
+          if (!unit.alive || !unit.deployed || unit.deploySeq !== seq) return;
+        }
+      }
+    }
+    const rate = unit.readHpRegenRate();
+    if (unit._hpRegenTimer && unit._hpRegenRate === rate) return;
+    const period = fpPeriodFromRate(rate);
+    if (!unit._hpRegenTimer) unit._hpRegenTimer = new PrecisePeriodicTimer(period);
+    else unit._hpRegenTimer.setPeriodKeepPast(period);
+    unit._hpRegenRate = rate;
   }
 
   _tickBuffs(dt) {
@@ -163,12 +195,27 @@ export class BattleStatus {
         }
         // natural HP regeneration
         if (u.alive && u.deployed && !u.bossPool) {
-          const regen = u.s.hpRegen;
-          if (regen > 0 && u.hp < u.s.maxHp) {
-            u._regenAcc = (u._regenAcc ?? 0) + regen * dt;
-            if (u._regenAcc >= 1 || u.hp + u._regenAcc >= u.s.maxHp) {
-              this.heal(u, u, u._regenAcc, { self: true, silent: true, regen: true });
-              u._regenAcc = 0;
+          if (this._regulationHpRegen) {
+            const seq = u.deploySeq;
+            if (!u._hpRegenTimer || u._hpRegenRate !== u.s.hpRegen) {
+              this._onHpRegenChanged(u);
+              if (!u.alive || !u.deployed || u.deploySeq !== seq) continue;
+            }
+            if (u._hpRegenTimer?.valid) {
+              const gain = u._hpRegenTimer.advance();
+              if (gain > 0) {
+                const maxHp = u.s.maxHp;
+                if (u.hp < maxHp) this.heal(u, u, gain, { self: true, silent: true, regen: true });
+              }
+            }
+          } else {
+            const regen = u.s.hpRegen;
+            if (regen > 0 && u.hp < u.s.maxHp) {
+              u._regenAcc = (u._regenAcc ?? 0) + regen * dt;
+              if (u._regenAcc >= 1 || u.hp + u._regenAcc >= u.s.maxHp) {
+                this.heal(u, u, u._regenAcc, { self: true, silent: true, regen: true });
+                u._regenAcc = 0;
+              }
             }
           }
         }
