@@ -12,7 +12,19 @@ import { normalizeToken } from '../simdata.js';
 import { isPotential, isCultivate } from '../../../shared/potential.js';
 import { setupUnitKit } from '../content/index.js';
 import { installTraitAttackSpeed } from '../content/traitMods.js';
+import { regulationWave } from './waveTiming.js';
 import { clone } from './util.js';
+
+// V3.1.1 card preprocessing writes char_attribute_mul back to integer base stats via
+// single-precision Q32 multiplication and round-half-to-even before battle stats initialize.
+function cultivatedBaseInt(value, mul, min = 0) {
+  if (mul === 1) return value;
+  const scaled = Math.fround(Math.fround(value) * Math.fround(mul));
+  const whole = Math.floor(scaled);
+  const frac = scaled - whole;
+  const rounded = frac > 0.5 ? whole + 1 : frac < 0.5 ? whole : whole % 2 === 0 ? whole : whole + 1;
+  return Math.max(min, rounded);
+}
 
 export class BattlePlayers {
   _addPlayer(p) {
@@ -184,7 +196,18 @@ export class BattlePlayers {
     // prototype 自选 pick's (another character than the one the player owns)
     if (isCultivate(inp.cultivate) && !def.standInFor && !def.raw?.diyProto) {
       const mul = typeof this.data.cultivateMul === 'function' ? this.data.cultivateMul(inp.cultivate) : null;
-      if (mul) { u.cultivate = inp.cultivate; u.cultMul = Object.freeze({ ...mul }); u.markDirty(); }
+      if (mul) {
+        u.cultivate = inp.cultivate;
+        if (regulationWave(this)) {
+          u.base.maxHp = cultivatedBaseInt(u.base.maxHp, mul.hp, 1);
+          u.base.atk = cultivatedBaseInt(u.base.atk, mul.atk, 0);
+          u.base.def = cultivatedBaseInt(u.base.def, mul.def, 0);
+          u.hp = u.base.maxHp;
+        } else {
+          u.cultMul = Object.freeze({ ...mul });
+        }
+        u.markDirty();
+      }
     }
     return u;
   }
