@@ -180,7 +180,9 @@ test('fpPeriodFromRate rejects tiny/invalid/overflow rates and redeploy resets H
 
   b.retreat(u, { reason: 'manual' });
   u.respawnAt = 0;
-  b.step(); // redeploys with fresh full period
+  b.step(); // t20: card becomes READY on Deck phase, before first t21 scan
+  assert.equal(u.alive, false);
+  b.step(); // t21: redeploys on first ordinary scan with fresh full HP regen period
   assert.equal(u.alive, true);
   assert.ok(u._hpRegenTimer.remaining > Q32_ONE / 2);
   checkInvariants(b);

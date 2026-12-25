@@ -216,11 +216,13 @@ export class BattleTiles {
    * WAIT_TILE is a safeguard only.
    */
   _downState(u) {
-    if (this.time + 1e-9 < u.respawnAt) return DOWN_STATE.COUNTING;
+    if (!this._isRespawnCardReady(u, true)) return DOWN_STATE.COUNTING;
     const [r, c] = this.restTile(u);
     const occ = this._occ[r * COLS + c];
     if ((occ && occ.alive && occ !== u) || this.downOn(r, c, u)) return DOWN_STATE.WAIT_TILE;
     const ps = this.getPlayer(u.ownerId);
-    return !ps || ps.dp + 1e-9 < u.base.cost ? DOWN_STATE.WAIT_DP : DOWN_STATE.COUNTING;
+    const cost = this._redeployCost(u);
+    const dp = this._regulationRedeploy ? Math.floor(ps?.dp ?? -1) : (ps?.dp ?? -1) + 1e-9;
+    return !ps || dp < cost ? DOWN_STATE.WAIT_DP : DOWN_STATE.COUNTING;
   }
 }

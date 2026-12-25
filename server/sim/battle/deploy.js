@@ -5,9 +5,44 @@
 
 import { COLS } from '../constants.js';
 import { leaveAttack, resetClock } from '../attackClock.js';
-import { PrecisePeriodicTimer, fpPeriodFromRate } from '../periodicTimer.js';
+import { PrecisePeriodicTimer, Q32_EPSILON, Q32_ONE, Q32_STEP, fpFromFloat, fpMul, fpPeriodFromRate } from '../periodicTimer.js';
 import { unitInfo } from '../snapshot.js';
 import { fin } from './util.js';
+
+// BattleFormula.CalculateRuntimeCardCost: MathUtil.FloorToInt(FP(rawCost) * FP(scale)), clamped >= 0.
+function fpCardCost(unit) {
+  if (unit.mem?.indomFreeDeploy) return 0;
+  const rawCost = Math.floor(fin(unit.base.cost, 0));
+  if (!(rawCost > 0)) return 0;
+  const scale = unit.s.costMul;
+  const scaleFp = fpFromFloat(scale);
+  if (!Number.isFinite(scaleFp) || scaleFp <= 0) return 0;
+  const scaled = fpMul(rawCost * Q32_ONE, scaleFp);
+  return Math.max(0, Math.floor(scaled / Q32_ONE));
+}
+
+// Re-synchronize the Q32 card countdown when content (garrisons, kits, bonds, commands) mutates `u.respawnAt`.
+function syncRespawnCard(battle, u) {
+  if (!battle._regulationRedeploy || u.alive || u.removed || u.kind !== 'op' || !(u.deploySeq > 0)) return;
+  if (u.respawnAt === u._respawnSyncedAt) return;
+  const prevSynced = u._respawnSyncedAt;
+  u._respawnSyncedAt = u.respawnAt;
+  if (!Number.isFinite(u.respawnAt)) {
+    u._respawnRemaining = Infinity;
+    u._respawnReady = false;
+    return;
+  }
+  const rem = Math.max(0, u.respawnAt - battle.time);
+  const remFp = fpFromFloat(rem);
+  // Once a card is already READY, shortening/clamping `respawnAt` (even with a sub-epsilon remainder) keeps it READY;
+  // only extending the timer strictly past Q32_EPSILON into the future re-enters RESPAWNING.
+  if (u._respawnReady && (u.respawnAt <= prevSynced || remFp < Q32_EPSILON)) {
+    u._respawnRemaining = 0;
+    return;
+  }
+  u._respawnRemaining = remFp;
+  u._respawnReady = false;
+}
 
 export class BattleDeploy {
   /**
@@ -68,6 +103,14 @@ export class BattleDeploy {
     u.tileR = R0; u.tileC = C0;
     u.blocking = [];
     u.deploySeq = ++this._deploySeq;
+    // Dynamically created operators (e.g. bench switches during battle) join the tail of their player's chess order
+    // so ordinary auto-redeploy scans continue to cover them if they later leave the field.
+    if (first && this._operationOrder && u.kind === 'op') {
+      const pidx = this.players.findIndex((p) => p.playerId === u.ownerId);
+      if (pidx >= 0 && this._operationOrder[pidx] && !this._operationOrder[pidx].includes(u)) {
+        this._operationOrder[pidx] = [...this._operationOrder[pidx], u];
+      }
+    }
     // Only a fresh life changes this stamp. A moveRedeploy also advances
     // deploySeq for aggro and deployment effects, without an exit.
     if (u.kind === 'op' && u.manualChecks) u._lifeSeq = u.deploySeq;
@@ -90,6 +133,9 @@ export class BattleDeploy {
       u._hpRegenTimer = null;
       u._hpRegenRate = null;
     }
+    u._respawnRemaining = Infinity;
+    u._respawnReady = false;
+    u._respawnSyncedAt = u.respawnAt;
     // 联防 carry (PRTS 卫戍协议/帮助 §联防阶段 "将对应单位的生命比例、技力修改至与上一阶段结束时相同（召唤物仅修改技力…）"):
     // an operator restores HP/SP, a summon SP only; actual 联防 opening restoration is deferred until Battle.start ends
     const cs = initial || (first && this._startDeploying) ? (carry ?? u.carry) : null;
@@ -181,7 +227,13 @@ export class BattleDeploy {
       if (unit.kind === 'op' && !permanent) {
         if (reason === 'killed') { const pp = this._pp(unit.ownerId); if (pp) pp.deaths++; }
         const mul = unit.persist.redeployMul * unit.s.redeployMul;
-        unit.respawnAt = this.time + Math.max(0, unit.base.respawnTime * mul);
+        const respawnSec = Math.max(0, unit.base.respawnTime * mul);
+        unit.respawnAt = this.time + respawnSec;
+        if (this._regulationRedeploy) {
+          unit._respawnRemaining = fpFromFloat(respawnSec);
+          unit._respawnReady = false;
+          unit._respawnSyncedAt = unit.respawnAt;
+        }
         if (this.isDown(unit)) this._layBody(unit); // before `die` / `death`: the body's tile is final for them
       } else {
         unit.removed = true;
@@ -210,6 +262,9 @@ export class BattleDeploy {
     // the reason ('killed' | 'retreat' | 'expired' | …) lets the client keep the knock-down sound for real knock-outs
     if (reason !== 'leak') this._ev(['die', unit.id, reason]);
     if (this._hooks.death) this.emit('death', { unit, reason, killer, dying: !!dying });
+    if (this._regulationRedeploy && !unit.alive && !unit.removed && unit.kind === 'op') {
+      syncRespawnCard(this, unit);
+    }
     if (unit.removed) this._toRelease.push(unit);
   }
 
@@ -276,12 +331,82 @@ export class BattleDeploy {
     return false;
   }
 
+  /** Snap any mid-step external `respawnAt` mutations at the current tick's clock before advancing time. */
+  _syncRespawnCards() {
+    for (const u of this.allyUnits) syncRespawnCard(this, u);
+  }
+
+  /** Advance Q32 respawn countdowns during the Deck phase (right after DP, before object updates). */
+  _tickRespawnCards() {
+    for (const u of this.allyUnits) {
+      if (u.alive || u.removed || u.kind !== 'op' || !(u.deploySeq > 0)) continue;
+      syncRespawnCard(this, u);
+      if (u._respawnReady || !Number.isFinite(u._respawnRemaining)) continue;
+      u._respawnRemaining -= Q32_STEP;
+      if (u._respawnRemaining < Q32_EPSILON) {
+        u._respawnReady = true;
+        u._respawnRemaining = 0;
+      }
+    }
+  }
+
+  /** Whether a downed operator's card has finished its respawn countdown. Pass readonly=true for pure view queries. */
+  _isRespawnCardReady(u, readonly = false) {
+    if (!this._regulationRedeploy) return this.time + 1e-9 >= u.respawnAt;
+    if (!readonly) {
+      syncRespawnCard(this, u);
+      return !!u._respawnReady;
+    }
+    if (u.alive || u.removed || u.kind !== 'op' || !(u.deploySeq > 0)) return false;
+    if (u.respawnAt === u._respawnSyncedAt) return !!u._respawnReady;
+    if (!Number.isFinite(u.respawnAt)) return false;
+    const remFp = fpFromFloat(Math.max(0, u.respawnAt - this.time));
+    return !!(u._respawnReady && (u.respawnAt <= u._respawnSyncedAt || remFp < Q32_EPSILON));
+  }
+
+  /** Effective deployment cost of a downed operator for automatic redeploy checks. */
+  _redeployCost(u) {
+    if (u.mem?.indomFreeDeploy) return 0;
+    return this._regulationRedeploy ? fpCardCost(u) : u.base.cost * u.s.costMul;
+  }
+
+  /**
+   * One player's ordinary auto-redeploy pass in original chess order: check card readiness, integer DP, and tile
+   * availability, spawn before deducting DP (so deploy hooks observe pre-payment DP), and stop on the first success.
+   */
+  _autoDeployPlayer(list) {
+    for (const u of list) {
+      if (this._endReq) return false;
+      if (u.alive || u.removed || u.kind !== 'op' || !(u.deploySeq > 0)) continue;
+      if (!this._isRespawnCardReady(u)) continue;
+      const ps = this.getPlayer(u.ownerId);
+      const cost = this._redeployCost(u);
+      if (!ps || Math.floor(ps.dp) < cost) continue;
+      const [r, c] = this.restTile(u);
+      const occ = this._occ[r * COLS + c];
+      if (occ && occ.alive && occ !== u) continue;
+      if (this.downOn(r, c, u)) continue;
+      if (!this._deploy(u, { initial: false, tile: r === u.homeR && c === u.homeC ? null : [r, c] })) continue;
+      if (cost > 0) ps.dp = Math.max(0, ps.dp - cost);
+      return true;
+    }
+    return false;
+  }
+
   /**
    * Automatic redeploys (DESIGN §5.5): an operator that left the field and whose timer is done comes back on its rest
    * tile — where it lies ("满足再部署条件时，移除场上的该倒地干员并自动部署至该位置", PRTS 卫戍协议/帮助) — when that tile
    * is free and its player has the DP.
    */
   _checkRedeploys() {
+    if (this._regulationRedeploy) {
+      if (!this._isAutoTriggerTick() || !this._operationOrder) return;
+      for (const list of this._operationOrder) {
+        if (this._endReq) return;
+        this._autoDeployPlayer(list);
+      }
+      return;
+    }
     for (const u of this.allyUnits) {
       if (u.alive || u.removed || u.kind !== 'op') continue;
       if (this.time + 1e-9 < u.respawnAt) continue;

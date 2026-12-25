@@ -214,7 +214,14 @@ test('multi-player DP timers advance independently and gate redeploy at exact in
     assert.equal(p2.dp, 99);
     assert.equal(p2.dpTimer.remaining, Q32_ONE);
   }
-  b.step(); // update 30 grants 11th DP and allows redeploy
+  b.step(); // update 30 (t29) grants 11th DP; ordinary redeploy waits for the next t21+6n scan at t33
+  assert.equal(p1.dp, 11);
+  assert.equal(u.alive, false);
+  for (let step = 31; step <= 33; step++) {
+    b.step();
+    assert.equal(u.alive, false);
+  }
+  b.step(); // t33 scan deploys using the 11 DP
   assert.equal(u.alive, true);
   assert.equal(p1.dp, 0);
   checkInvariants(b);

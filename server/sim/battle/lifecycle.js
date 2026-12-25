@@ -73,6 +73,10 @@ function deployOpening(battle, lists) {
 }
 
 export class BattleLifecycle {
+  _isAutoTriggerTick() {
+    return this.tickCount >= FIRST_MANUAL_SCAN && (this.tickCount - FIRST_MANUAL_SCAN) % MANUAL_SCAN_PERIOD === 0;
+  }
+
   // A successful hand switch appends the new operator to that player's manual checks.
   // Replace the list so a skill that caused the switch can finish its current scan.
   _replaceManualOperator(outgoing, incoming) {
@@ -106,6 +110,7 @@ export class BattleLifecycle {
     this._regulationDp = regulation;
     this._regulationHpRegen = regulation;
     this._regulationBuffTime = regulation;
+    this._regulationRedeploy = regulation;
     if (regulation) {
       const rate = this.flags.dpPerSec;
       const period = rate > 0 ? fpFromFloat(1 / Math.fround(rate)) : 0;
@@ -193,6 +198,7 @@ export class BattleLifecycle {
           for (const ps of this.players) ps.dp = Math.min(this.flags.dpMax, ps.dp + this.flags.dpPerSec * dt);
         }
       });
+      if (this._regulationRedeploy) this._phase('deck', () => this._tickRespawnCards());
       this._phase('buffs', () => this._tickBuffs(dt));
       // Allies whose attack comes off cooldown this tick keep the target they have now, before enemies move.
       this._phase('attackCommit', () => noteAttackCommit(this, dt));
@@ -217,8 +223,7 @@ export class BattleLifecycle {
       this._compactEnemies();
       this._phase('enemyIndex', () => this._buildEnemyIndex());
       this._phase('allies', () => {
-        if (this._operationOrder && this.tickCount >= FIRST_MANUAL_SCAN
-          && (this.tickCount - FIRST_MANUAL_SCAN) % MANUAL_SCAN_PERIOD === 0) checkManualSkills(this);
+        if (this._operationOrder && this._isAutoTriggerTick()) checkManualSkills(this);
         const list = this.allyUnits;
         for (let i = 0; i < list.length && !this._endReq; i++) {
           const u = list[i];
@@ -240,6 +245,7 @@ export class BattleLifecycle {
       this._phase('redeploy', () => this._checkRedeploys());
       this._phase('boss', () => this._bossSync());
       if (this._hooks.tick) this._phase('tickHook', () => this.emit('tick', { dt }));
+      if (this._regulationRedeploy) this._syncRespawnCards();
       this._compactEnemies();
       if (this._toRelease.length) this._releaseRemoved();
       if (!this._endReq && !this.finished) {
