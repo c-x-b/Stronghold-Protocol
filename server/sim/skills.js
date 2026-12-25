@@ -359,6 +359,7 @@ export class SkillRuntime {
    */
   reset(carry = null, opening = null) {
     if (this._modeChange) this._cancelModeChange();
+    this._normalLock = null;
     // A root talent runs through skill changes but belongs to this deployment alone.
     const talent = opening && this.unit._lifeSeq === opening.deployment && this.unit.trait.openingAspd;
     this._openingAspd = talent ? { ...talent, remaining: talent.interval } : null;
@@ -601,11 +602,14 @@ export class SkillRuntime {
       this._initOpeningHold();
       return;
     }
-    const b = this.battle, u = this.unit, seq = u.deploySeq, due = b.tickCount + 1;
+    const b = this.battle, u = this.unit, seq = u.deploySeq, life = u._lifeSeq, due = b.tickCount + 1;
+    const restart = this.spec.switchAttackMode.restart;
     this._modeChange = b.on('tick', () => {
       if (b.tickCount < due) return;
       this._cancelModeChange();
-      if (!this.active || !u.alive || !u.deployed || u.deploySeq !== seq) return;
+      if (!this.active || !u.alive || !u.deployed || (restart ? u._lifeSeq !== life : u.deploySeq !== seq)) return;
+      // Keep only an unambiguous normal lock still held at the switch.
+      if (restart && (u.swing?.targets.length !== 1 || u.swing.targets[0] !== this._normalLock?.target)) this._normalLock = null;
       this._replaceAttack();
       this._applyMods();
       this._initOpeningHold();
@@ -677,8 +681,8 @@ export class SkillRuntime {
     if (!this._interruptedSwing) {
       if (!held) return;
       const d = u.def, swing = u.swing;
-      if (!this.manual || this.noSkill || this.active || this.cast || this.pending || this._modeChange
-        || !u.deployed || u.hidden || u.form || swing.seq !== u.deploySeq || swing.prof !== u.profile
+      if (!this.manual || this.noSkill || this.cast || this.pending || ((this.active || this._modeChange) && !this.inRestartingMode)
+        || !u.deployed || u.hidden || u.form || (swing && (swing.seq !== u.deploySeq || swing.prof !== u.profile))
         || d.standInFor || d.diyFor || d.raw?.attackAnim?.clip !== 'Attack' || !CONTROLLED_ATTACKS.has(d.subProf)) return;
       // Combined control and nonstandard states have separate transitions.
       if (u.buffs.some(b => b !== held && (b.flags?.stun || b.flags?.sleep || b.flags?.exile || b.flags?.nightmare))) return;
@@ -864,6 +868,10 @@ export class SkillRuntime {
     return !!this.unit.manualChecks && this.manual && (this.rule === 'DEFAULT' || TICK_RULES.has(this.rule));
   }
 
+  get inRestartingMode() {
+    return !!(this.active && this.spec.switchAttackMode?.restart && this.usesManualChecks);
+  }
+
   /** Visit this deployment once. Count even a visit without SP or while disabled, never a skipped list suffix. */
   checkManualSkill() {
     if (this._skipChecks > 0) {
@@ -990,7 +998,14 @@ export class SkillRuntime {
     if (keys) {
       if (this.healSkill) return b.injuredAlliesInKeys(keys, u, !!u.profile?.heal?.elementHealRatio).length > 0
         || (this.triggerEnemies && b.enemiesInKeys(keys, u, TRIGGER_PROFILE).length > 0);
-      if (b.enemiesInKeys(keys, u, u.profile).length > 0 || this._allyTargetIn(keys)) return true;
+      const enemies = b.enemiesInKeys(keys, u, u.profile);
+      if (this.spec.switchAttackMode?.restart && this.usesManualChecks) {
+        // A successful manual search stores a single target. Never treat the
+        // whole set of possible targets as the old mode's cached selection.
+        this._normalLock = enemies.length === 1 && !u.blocking.length && !this.triggerRanges.length && !b._allyTargets?.size
+          ? { target: enemies[0], seq: enemies[0].deploySeq } : null;
+      }
+      if (enemies.length > 0 || this._allyTargetIn(keys)) return true;
     }
     if (!this.healSkill && u.profile?.fortress) {
       // The branch's own-tile melee range also satisfies the basic cast condition for unblockable fragments.
@@ -1167,7 +1182,15 @@ export class SkillRuntime {
     // a skill that held SP (a running timed skill, a clip cut short) gives no natural SP in the tick it ends (§37.521)
     if (this.isTimed || this._castLocksSp()) this._spHeldAt = b.tickCount;
     if (this._modeChange) this._cancelModeChange();
-    else if (this.spec.switchAttackMode && u.manualChecks) this._replaceAttack();
+    else if (this.spec.switchAttackMode && u.manualChecks) {
+      this._replaceAttack();
+      const lock = this._normalLock;
+      // Re-entering Attack needs the default selector's previous object. A unit
+      // leaving range does not invalidate that reference.
+      if (reason === 'duration' && lock && (lock.target.deploySeq !== lock.seq
+        || (lock.target.removed && !b._toRelease.includes(lock.target)))) this._attackWaitTick = b.tickCount;
+    }
+    this._normalLock = null;
     this.active = false;
     this.pending = false;
     this.cast = this.opening = null;   // a cast clip ended early (death, retreat, stop) loses a hit it had not made yet

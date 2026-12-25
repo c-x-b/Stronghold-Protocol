@@ -28,8 +28,8 @@ function field({ grade = 'a', skillIndex = 1, version = 'act3autochess@V3_1_1', 
     hits.push({ tick: b.tickCount, target, dmg });
     if (dmg.tags.includes('kaitou:burst')) bursts.push([b.tickCount, target.id, dmg.amount]);
   });
-  const target = (burst = true) => {
-    const e = h.spawn('enemy_1046_agent', { pos: [10, 5], mods: { speedMul: 0, hpMul: 100 } });
+  const target = (burst = true, col = 5) => {
+    const e = h.spawn('enemy_1046_agent', { pos: [10, col], mods: { speedMul: 0, hpMul: 100 } });
     if (burst) {
       b.dealElementDamage({ source: null, target: e, amount: 2000, element: 'apoptosis' });
       assert.ok(e.findBuff('apoptosisBurst'));
@@ -214,7 +214,8 @@ test('a projectile from an earlier deployment cannot borrow the new deploymentâ€
       commandMarks: [{ id: 10, uid: 1, tag: 'eff_band12' }],
     }] });
     h.step(20);
-    const e = h.target();
+    // Keep the S1 bolt in flight across the next successful scan.
+    const e = h.target(true, skillIndex === 0 ? 6 : 5);
     assert.ok(h.runUntil(() => h.attacks.length > 0, 1));
     assert.deepEqual(h.starts, [21]);
     assert.equal(h.attacks[0][1], skillIndex === 1);
@@ -260,7 +261,8 @@ test('the skill must still be active at impact on either side of its natural end
     assert.equal(h.sk.active, true);
     h.b.kill(first);
     // Condition on the remaining time. The duration clock is independent of the shot source.
-    assert.ok(h.runUntil(() => h.sk.timeLeft <= (stepsLeft + 0.1) / 30, 36));
+    const threshold = skillIndex === 0 ? stepsLeft / 30 : (stepsLeft + 0.1) / 30;
+    assert.ok(h.runUntil(() => h.sk.timeLeft <= threshold, 36));
     const e = h.target();
     assert.ok(h.b.forceAttack(h.u, [e]));
     h.step(6);

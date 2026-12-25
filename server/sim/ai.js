@@ -101,7 +101,7 @@ function swingClip(u) {
   const sk = u.skill;
   const own = (sk && d.skillAnims?.[String(d.skill?.index ?? 0)]) || null;
   if (u.form && d.formAnims?.[u.form]) return d.formAnims[u.form];
-  if (own && sk.active && sk._openingMode?.attached !== false && sk.kind !== 'passive' && !(own.cast && sk.isTimed)) return own;
+  if (own && sk.active && sk._openingMode?.attached !== false && !(sk._modeChange && sk.spec.switchAttackMode?.restart) && sk.kind !== 'passive' && !(own.cast && sk.isTimed)) return own;
   return own?.carried ? (own.carried === true ? own : own.carried) : d.attackAnim;
 }
 
@@ -184,8 +184,10 @@ const seqsOf = (targets) => targets.map((t) => t.deploySeq);
 // Some modes add an effect to the bolt without replacing the normal attack.
 // Preserve the original profile identity for targeting and control checks.
 function projectileTag(u, prof) {
-  const sk = u.skill;
-  if (prof === u.profile && prof.projectile === 'bolt' && sk?.active && !sk._modeChange) return sk.spec?.projectileTag;
+  const sk = u.skill, mode = sk?.spec?.switchAttackMode;
+  if (mode?.baseTag && u.manualChecks && prof === u.profile && prof.projectile === 'bolt') {
+    return `${sk.active && !sk._modeChange ? mode.activeTag : mode.baseTag}:${u._lifeSeq}`;
+  }
 }
 
 /**

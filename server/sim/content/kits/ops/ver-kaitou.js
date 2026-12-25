@@ -8,7 +8,13 @@ import { descOf, extraTargets, kitSkills, posDur } from '../shared/version.js';
 
 const S1 = 'skchr_kaitou_1';
 const S2 = 'skchr_kaitou_2';
-const s1Source = (unit) => `kaitou:s1:${unit._lifeSeq}`;
+const S1_MODE = { restart: true, baseTag: 'kaitou:normal', activeTag: 'kaitou:s1' };
+const s1Source = (unit) => `${S1_MODE.activeTag}:${unit._lifeSeq}`;
+function oldShot(unit, tags) {
+  return tags.some(t => typeof t === 'string'
+    && (t.startsWith(S1_MODE.baseTag + ':') || t.startsWith(S1_MODE.activeTag + ':'))
+    && !t.endsWith(':' + unit._lifeSeq));
+}
 const s2Source = (unit) => `kaitou:s2:${unit._lifeSeq}`;
 const BURST = ['burnBurst', 'neuralBurst', 'necrosisBurst', 'apoptosisBurst', 'erosionBurst', 'angerBurst'];
 const inApoptosis = (e) => !!e?.findBuff?.('apoptosisBurst');
@@ -23,10 +29,7 @@ function kaitou(_bb, chess, def) {
   const { skills, skill } = kitSkills(chess, def, (id, rec, sbb) => {
     if (id === S1) return {
       kind: 'duration', duration: posDur(rec), mods: { atkPct: num(sbb.atk) },
-      onStart({ unit, skill }) {
-        // Record the firing mode and deployment without reclassifying S1's normal attacks.
-        if (ownS1 && unit.manualChecks) skill.spec.projectileTag = s1Source(unit);
-      },
+      switchAttackMode: ownS1 && S1_MODE,
     };
     if (id === S2) {
       const extra = extraTargets(descOf(rec));
@@ -68,6 +71,9 @@ function kaitou(_bb, chess, def) {
         if (ctx.source !== unit || !unit.skill?.active || !ctx.target) return;
         const dmg = ctx.dmg;
         if (!dmg?.isAttack || (dmg.type !== 'arts' && dmg.type !== 'phys')) return;
+        // ActiveEP listens on the attached mode. Even ordinary bolts can trigger it,
+        // but only while their original owner still has the listener.
+        if (ownS1 && unit.manualChecks && (unit.skill._modeChange || oldShot(unit, dmg.tags))) return;
         const ratio = num(unit.skill.bb['attack@ep_damage_ratio']);
         if (!(ratio > 0) || !(ctx.amount > 0) || !hasHp(ctx.target)) return;
         battle.dealDamage(unit, ctx.target, {
