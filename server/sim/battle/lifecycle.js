@@ -5,6 +5,7 @@
 
 import { FORCED_EXIT, MAX_BATTLE_TIME } from '../constants.js';
 import { noteAttackCommit, updateAlly, updateEnemy } from '../ai.js';
+import { PrecisePeriodicTimer, fpFromFloat } from '../periodicTimer.js';
 import { deploymentClock, regulationWave } from './waveTiming.js';
 
 // Tick zero is the first DP update. After the opening half-second and the main coroutine's
@@ -102,7 +103,14 @@ export class BattleLifecycle {
       return (rowBottomUp ? a.homeR - b.homeR || col : col || b.homeR - a.homeR) || a.id - b.id;
     }));
     const regulation = regulationWave(this);
+    this._regulationDp = regulation;
     if (regulation) {
+      const rate = this.flags.dpPerSec;
+      const period = rate > 0 ? fpFromFloat(1 / Math.fround(rate)) : 0;
+      for (const ps of this.players) {
+        ps.dpTimer = new PrecisePeriodicTimer(period);
+        ps._dpRate = rate;
+      }
       // Ordinary retreats, moves and redeploys keep board order. Hand reserves wait off field until switched in.
       this._operationOrder = lists.map((list) => list.filter((u) => u.kind === 'op'));
       for (const list of this._operationOrder) for (const u of list) u.manualChecks = true;
@@ -163,7 +171,25 @@ export class BattleLifecycle {
       this._phase('scheduled', () => this._runScheduled());
       if (!this._waveAfterObjects) this._phase('spawns', () => this._processSpawns());
       this._phase('dp', () => {
-        for (const ps of this.players) ps.dp = Math.min(this.flags.dpMax, ps.dp + this.flags.dpPerSec * dt);
+        if (this._regulationDp) {
+          const rate = this.flags.dpPerSec;
+          for (const ps of this.players) {
+            if (!ps.dpTimer || ps._dpRate !== rate) {
+              const period = rate > 0 ? fpFromFloat(1 / Math.fround(rate)) : 0;
+              if (!ps.dpTimer) ps.dpTimer = new PrecisePeriodicTimer(period);
+              else ps.dpTimer.setPeriodKeepProgress(period);
+              ps._dpRate = rate;
+            }
+            if (ps.dp >= this.flags.dpMax || !ps.dpTimer.valid) continue;
+            const gain = ps.dpTimer.advance();
+            if (gain > 0) {
+              ps.dp = Math.min(this.flags.dpMax, ps.dp + gain);
+              if (ps.dp >= this.flags.dpMax) ps.dpTimer.reset(ps.dpTimer.period, true);
+            }
+          }
+        } else {
+          for (const ps of this.players) ps.dp = Math.min(this.flags.dpMax, ps.dp + this.flags.dpPerSec * dt);
+        }
       });
       this._phase('buffs', () => this._tickBuffs(dt));
       // Allies whose attack comes off cooldown this tick keep the target they have now, before enemies move.

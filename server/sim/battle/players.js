@@ -48,6 +48,8 @@ export class BattlePlayers {
       playerEffects: clone(p.playerEffects ?? []),
       lpForBoss: p.lpForBoss ?? null,
       dp: this.flags.dpInit,
+      dpTimer: null,
+      _dpRate: null,
       units: [],
       input: p,
     };
