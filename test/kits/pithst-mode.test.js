@@ -182,3 +182,167 @@ test('outside the regular multiplayer clock Pith keeps immediate effects and the
   assert.equal(sk.active, false);
   assert.equal(u.s.aspd, base);
 });
+
+// Stop immediately before the real swing releases. Inline enemy defs leave the version data intact.
+function aimed({ skill = false, col = 4, ...opts } = {}) {
+  const h = board(opts), { b, u, step } = h;
+  if (skill) { h.cast(); step(2); }
+  const targets = Array.from({ length: skill ? 2 : 1 }, () =>
+    h.spawn('enemy_test', { pos: [u.y, col], def: enemyRec({ hp: 1e7, speed: 0 }) }));
+  step();
+  assert.ok(u.swing?.wind > 0);
+  const at = u.swing.at;
+  step(at - b.tickCount);
+  assert.equal(u.stats.attacks, 0);
+  const moves = [];
+  b.on('projectileStep', ({ projectile: p }) => { if (p.source === u) moves.push([b.tickCount, p.age]); });
+  return { ...h, targets, at, moves };
+}
+
+test('point-blank bolts launch and account for attack SP now, but first move and hit next tick', () => {
+  for (const [round, chessId] of [[1, 'chess_char_3_22_a'], [13, 'chess_char_3_22_b']]) {
+    for (const skill of [false, true]) {
+      const { b, u, sk, step, targets, at, moves, invariants } = aimed({
+        round, skill, units: [{ uid: 1, chessId, row: 10, col: 4 }],
+      });
+      const sp = skill ? 0 : sk.spTotal + 1;
+      const attacks = [];
+      b.on('attack', (c) => { if (c.attacker === u) attacks.push([b.tickCount, c.targets.length]); });
+      step();
+      assert.deepEqual(attacks, [[at, targets.length]]);
+      assert.equal(sk.spTotal, sp);
+      assert.deepEqual(b.projectiles.list.map(p => [p.visual, p.age, p.x, p.y]), targets.map(() => ['bolt', 0, u.x, u.y]));
+      assert.deepEqual(moves, []);
+      assert.ok(targets.every(t => t.hp === t.s.maxHp));
+      step();
+      assert.deepEqual(moves, targets.map(() => [at + 1, b.dt]));
+      assert.ok(targets.every(t => t.hp < t.s.maxHp));
+      assert.equal(b.projectiles.list.length, 0);
+      assert.equal(sk.spTotal, sp);
+      assert.deepEqual(b.errors, []);
+      invariants();
+    }
+  }
+});
+
+test('bolts in flight keep their targets and speed through either mode switch', () => {
+  for (const skill of [false, true]) {
+    const { b, u, sk, step, targets, at, moves, cast } = aimed({ skill, col: 6 });
+    if (skill) sk.timeLeft = 2 * FIXED_STEP; // expiry just after release
+    step();
+    const shots = b.projectiles.list.slice();
+    assert.equal(shots.length, targets.length);
+    if (!skill) cast();
+    step(2);
+    assert.equal(!!sk.targetingOverride(), !skill);
+    assert.deepEqual(moves.slice(0, shots.length), shots.map(() => [at + 1, b.dt]));
+    assert.ok(shots.every(p => p.speed === 11 && Math.abs(p.x - u.x - 2 * p.speed * b.dt) < 1e-9));
+    step(3); // five movement ticks still cover less than two tiles
+    assert.ok(targets.every(t => t.hp === t.s.maxHp));
+    step();
+    assert.ok(targets.every(t => t.hp < t.s.maxHp));
+    assert.equal(b.projectiles.list.length, 0);
+    assert.deepEqual(b.errors, []);
+  }
+});
+
+test('a released bolt survives its shooter dying or retreating before the first movement', () => {
+  for (const die of [false, true]) {
+    const { b, step, u, targets: [target], at, moves } = aimed();
+    step();
+    if (die) b.kill(u);
+    else b.retreat(u);
+    assert.ok(!u.deployed);
+    step();
+    assert.deepEqual(moves, [[at + 1, b.dt]]);
+    assert.ok(target.hp < target.s.maxHp);
+    assert.deepEqual(b.errors, []);
+  }
+});
+
+test('a target lost on the release tick fizzles before the first flight hook', () => {
+  for (const die of [false, true]) {
+    const { b, step, u, sk, targets: [target], moves } = aimed();
+    const sp = sk.spTotal;
+    b.on('attack', ({ attacker }) => {
+      if (attacker !== u) return;
+      if (die) b.kill(target);
+      else target.deploySeq++; // same object, new deployment
+    });
+    step();
+    assert.equal(b.projectiles.list.length, 1);
+    assert.equal(sk.spTotal, sp + 1);
+    step();
+    assert.deepEqual(moves, []);
+    assert.equal(b.projectiles.list.length, 0);
+    if (!die) assert.equal(target.hp, target.s.maxHp);
+    assert.deepEqual(b.errors, []);
+  }
+});
+
+test('a forced attack and independent bolts still move alongside a newly released swing', () => {
+  const { b, u, step, targets: [target], at, moves } = aimed({ col: 6 });
+  const custom = b.addProjectile({ from: u, source: u, target, visual: 'bolt', speed: 1, deferFirstStep: true });
+  assert.equal(b.forceAttack(u, [target]), true);
+  step();
+  assert.deepEqual(moves, [[at, b.dt], [at, b.dt]]);
+  assert.equal(custom.age, b.dt);
+  assert.deepEqual(b.projectiles.list.map(p => p.age), [b.dt, b.dt, 0]);
+  step();
+  assert.deepEqual(b.projectiles.list.map(p => p.age), [2 * b.dt, 2 * b.dt, b.dt]);
+  assert.deepEqual(b.errors, []);
+});
+
+test('an older homing bolt advances on the release tick of the next swing', () => {
+  const { b, u, step, cast } = aimed({ col: 6 });
+  step();
+  const [old] = b.projectiles.list;
+  old.speed = 1; // keep it in flight until the next release
+  cast();
+  step(3);
+  step(u.swing.at - b.tickCount);
+  const age = old.age;
+  step();
+  assert.deepEqual(b.projectiles.list.map(p => p.age), [age + b.dt, 0]);
+  assert.deepEqual(b.errors, []);
+});
+
+test('an instantaneous attack still hits directly with no flight hook', () => {
+  const { b, u, step, targets: [target], moves } = aimed();
+  u.swing.prof = { ...u.swing.prof, projectile: 'beam' };
+  step();
+  assert.ok(target.hp < target.s.maxHp);
+  assert.equal(b.projectiles.list.length, 0);
+  assert.deepEqual(moves, []);
+  assert.deepEqual(b.errors, []);
+});
+
+test('other boards retain same-tick bolt travel', () => {
+  const previous = new DataSource({ ...data, config: { ...data.config, version: { id: 'act3autochess@V3_1' } } });
+  for (const opts of [{ round: 14 }, { modeId: 'mode_single_15' }, { kind: 'boss' }, { data: previous }]) {
+    const { b, step, targets: [target], at, moves } = aimed(opts);
+    step();
+    assert.deepEqual(moves, [[at, b.dt]]);
+    assert.ok(target.hp < target.s.maxHp);
+    assert.deepEqual(b.errors, []);
+  }
+});
+
+test('another regular-board operator bolt also launches in coroutine resume and hits on the next tick', () => {
+  const { b, u, unit, spawn, step } = board({ units: [
+    { uid: 1, chessId: 'chess_char_3_22_a', row: 10, col: 4 },
+    { uid: 2, chessId: 'chess_char_3_09_a', row: 10, col: 5 },
+  ] });
+  u.atkCd = 10;
+  const other = unit(2);
+  const target = spawn('enemy_test', { pos: [10, 5], def: enemyRec({ speed: 0 }) });
+  step();
+  assert.equal(other.swing.prof.projectile, 'bolt');
+  step(other.swing.at - b.tickCount + 1);
+  assert.equal(target.hp, target.s.maxHp);
+  assert.equal(b.projectiles.list.length, 1);
+  assert.equal(b.projectiles.list[0].age, 0);
+  step();
+  assert.ok(target.hp < target.s.maxHp);
+  assert.deepEqual(b.errors, []);
+});

@@ -13,15 +13,12 @@ import { deploymentClock, regulationWave } from './waveTiming.js';
 const FIRST_MANUAL_SCAN = 21;
 const MANUAL_SCAN_PERIOD = 6;
 
-// One scan per player. Stop on the first success, even if later operators still have checks
-// to skip. [ASSUMED] Check after enemy movement and include this tick's natural recovery.
-function checkManualSkills(battle) {
-  for (const list of battle._operationOrder) {
-    for (const u of list) {
-      if (battle._endReq) return;
-      if (!u.alive || !u.deployed || !u.skill?.usesManualChecks) continue;
-      if (battle._safe(() => u.skill.checkManualSkill(), 'checkManualSkill', u)) break;
-    }
+// One scan for one player. Stop on the first success, even if later operators still have checks to skip.
+function checkManualPlayer(battle, list) {
+  for (const u of list) {
+    if (battle._endReq) return;
+    if (!u.alive || !u.deployed || !u.skill?.usesManualChecks) continue;
+    if (battle._safe(() => u.skill.checkManualSkill(), 'checkManualSkill', u)) break;
   }
 }
 
@@ -118,6 +115,7 @@ export class BattleLifecycle {
         ps.dpTimer = new PrecisePeriodicTimer(period);
         ps._dpRate = rate;
       }
+      this._coroTasks = { seq: 0, wave: null, triggers: null, ready: [], collecting: false };
       // Ordinary retreats, moves and redeploys keep board order. Hand reserves wait off field until switched in.
       this._operationOrder = lists.map((list) => list.filter((u) => u.kind === 'op'));
       for (const list of this._operationOrder) for (const u of list) u.manualChecks = true;
@@ -223,26 +221,71 @@ export class BattleLifecycle {
       this._compactEnemies();
       this._phase('enemyIndex', () => this._buildEnemyIndex());
       this._phase('allies', () => {
-        if (this._operationOrder && this._isAutoTriggerTick()) checkManualSkills(this);
-        const list = this.allyUnits;
-        for (let i = 0; i < list.length && !this._endReq; i++) {
-          const u = list[i];
-          if (!u.alive || !u.deployed) continue;
-          try {
-            if (u.skill) u.skill.tick(dt);
-            if (u.alive && u.kind !== 'device') updateAlly(this, u, dt);
-          } catch (err) { this._internalError('updateAlly', err); }
+        if (this._coroTasks) this._coroTasks.collecting = true;
+        try {
+          const list = this.allyUnits;
+          for (let i = 0; i < list.length && !this._endReq; i++) {
+            const u = list[i];
+            if (!u.alive || !u.deployed) continue;
+            try {
+              if (u.skill) u.skill.tick(dt);
+              if (u.alive && u.kind !== 'device') updateAlly(this, u, dt);
+            } catch (err) { this._internalError('updateAlly', err); }
+          }
+        } finally {
+          if (this._coroTasks) this._coroTasks.collecting = false;
         }
       });
       // Emitted AFTER the skill tick and the allies' attacks: a skill that starts (or ends) this tick has already changed
       // `s.interval`, so the value the client gets is the one the current swing runs on. (The snapshot carries the same
       // number, and the view adopts that too - see render/units.js sync - so the event is a fast path, not the only one.)
-      this._phase('rate', () => this._emitRateChanges());
+      if (!this._coroTasks) this._phase('rate', () => this._emitRateChanges());
       this._phase('projectiles', () => this.projectiles.update(dt));
+      if (this._coroTasks) {
+        this._phase('coroutines', () => {
+          const tasks = this._coroTasks;
+          const triggerStart = FIRST_MANUAL_SCAN - MANUAL_SCAN_PERIOD;
+          if (this._waveAfterObjects && this.tickCount === triggerStart - 1 && tasks.wave == null) {
+            tasks.wave = ++tasks.seq;
+          }
+          if (this.tickCount === triggerStart && tasks.triggers == null) {
+            tasks.triggers = this._operationOrder.map(() => ++tasks.seq);
+          }
+          if (this._waveAfterObjects && this._pending.length && this._pending[0].time <= this.time + 1e-9) {
+            tasks.ready.push({ order: tasks.wave ?? Number.MAX_SAFE_INTEGER, wave: true });
+          }
+          if (tasks.triggers && this._isAutoTriggerTick()) {
+            for (let p = 0; p < tasks.triggers.length; p++) {
+              tasks.ready.push({ order: tasks.triggers[p], playerIdx: p });
+            }
+          }
+          const ready = tasks.ready;
+          tasks.ready = [];
+          ready.sort((a, b) => a.order - b.order);
+          for (const item of ready) {
+            if (this._endReq) break;
+            if (item.wave) {
+              this._phase('spawns', () => this._processSpawns());
+              continue;
+            }
+            if (item.playerIdx != null) {
+              if (this._regulationRedeploy) {
+                this._phase('redeploy', () => this._autoDeployPlayer(this._operationOrder[item.playerIdx]));
+              }
+              if (!this._endReq) checkManualPlayer(this, this._operationOrder[item.playerIdx]);
+              continue;
+            }
+            const { unit, swing } = item;
+            if (!unit.alive || !unit.deployed || unit.swing !== swing || unit.deploySeq !== swing.seq) continue;
+            this._safe(() => updateAlly(this, unit, 0, true), 'resumeAttack', unit);
+          }
+        });
+        this._phase('rate', () => this._emitRateChanges());
+      }
       // Regular wave actions run as coroutines after the object pass. Newly created enemies
       // are observable now but first take part in object updates on the next step.
-      if (this._waveAfterObjects) this._phase('spawns', () => this._processSpawns());
-      this._phase('redeploy', () => this._checkRedeploys());
+      if (!this._coroTasks && this._waveAfterObjects) this._phase('spawns', () => this._processSpawns());
+      if (!this._coroTasks) this._phase('redeploy', () => this._checkRedeploys());
       this._phase('boss', () => this._bossSync());
       if (this._hooks.tick) this._phase('tickHook', () => this.emit('tick', { dt }));
       if (this._regulationRedeploy) this._syncRespawnCards();

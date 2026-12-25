@@ -379,7 +379,7 @@ test('auto-redeploy runs SpawnPrefab (_deploy) before deducting DP, preserves fr
     checkInvariants(h.b);
   }
   {
-    // Scan-tick order independence: B retreats and mutates respawnAt = time + 16 BEFORE _checkRedeploys on t21,
+    // Scan-tick order independence: B retreats and mutates respawnAt = time + 16 BEFORE auto-redeploy on t21,
     // yielding identical t507 deployment regardless of whether earlier candidate A deploys or fails on t21
     for (const aCanDeploy of [false, true]) {
       const h = makeField([
@@ -413,16 +413,19 @@ test('auto-redeploy runs SpawnPrefab (_deploy) before deducting DP, preserves fr
       if (h.b.tickCount === 21) h.b.kill(u);
     });
     h.step(321); // ticks 0..320
-    const origCheck = h.b._checkRedeploys.bind(h.b);
-    h.b._checkRedeploys = () => {
-      if (h.b.tickCount === 321) {
+    let cutApplied = false;
+    const origAutoDeploy = h.b._autoDeployPlayer.bind(h.b);
+    h.b._autoDeployPlayer = (list) => {
+      if (h.b.tickCount === 321 && !cutApplied) {
         assert.equal(h.b._isRespawnCardReady(u, true), true);
         const rem = Math.max(0, u.respawnAt - h.b.time);
         u.respawnAt = h.b.time + rem * 0.7;
+        cutApplied = true;
       }
-      return origCheck();
+      return origAutoDeploy(list);
     };
     h.step(); // tick 321: must still deploy on t321 despite sub-epsilon ratio cut
+    assert.equal(cutApplied, true);
     assert.deepEqual(deploys, [321]);
     checkInvariants(h.b);
   }

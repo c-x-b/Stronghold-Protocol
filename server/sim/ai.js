@@ -217,12 +217,12 @@ function strikeIfDue(b, u) {
   return true;
 }
 
-export function updateAlly(b, u, _dt) {
-  if (u.blocking.length) enforceBlockCapacity(b, u);
-  changeBlow(u);
+export function updateAlly(b, u, _dt, resuming = false) {
+  if (!resuming && u.blocking.length) enforceBlockCapacity(b, u);
+  if (!resuming) changeBlow(u);
   // the state machine looks before the timers run; they run whatever holds the unit (attackClock.js)
-  let due = attackDue(u, b.tickCount), chained = due && b.tickCount === u.atkEnd;   // (chained: straight after the attack before)
-  runClock(u, b.tickCount);
+  let due = !resuming && attackDue(u, b.tickCount), chained = due && b.tickCount === u.atkEnd;   // (chained: straight after the attack before)
+  if (!resuming) runClock(u, b.tickCount);
   if (due) { u.atkCd = 0; u.dueAt = b.tickCount; }
   if (!u.canAct || !u.profile) { cutSwing(u); return; }
   // a rangeExtend change (buff added / expired) rebuilds the range — also for units that never attack (auras)
@@ -234,6 +234,10 @@ export function updateAlly(b, u, _dt) {
   // header) or the one a skill that lasts is opened with (`holding`): no attack until it ends
   if (prof.noAttack || (prof.noAttackUnlessSkill && !(sk && sk.active)) || u.s.flags.disarm || (sk && (sk.cast || sk.holding))) { if (u.swing) cutSwing(u); return; }
   if (u.swing) {
+    if (b._coroTasks?.collecting && u.swing.coroOrder && u.swing.at <= b.tickCount && u.deploySeq === u.swing.seq) {
+      b._coroTasks.ready.push({ unit: u, swing: u.swing, order: u.swing.coroOrder });
+      return;
+    }
     if (!strikeIfDue(b, u) || !u.alive || !u.canAct) return;
     // nobody was left to hit: the next swing may start in this tick
     due = chained = u.atkCd <= 0;
@@ -275,6 +279,7 @@ export function updateAlly(b, u, _dt) {
   if (!plan.wind) performAttack(b, u, prof, targets, { clip });   // no attack clip known: the strike as the swing starts (the rule before §37.522)
   else {
     u.swing = { at: b.tickCount + plan.wind, wind: plan.wind, clip, targets: targets.slice(), seqs: seqsOf(targets), seq: u.deploySeq, melee: !!prof._fortressMelee, prof };
+    if (b._coroTasks && u.manualChecks) u.swing.coroOrder = ++b._coroTasks.seq;
     const tag = projectileTag(u, prof);
     if (tag) u.swing.projectileTag = tag;
     swingStarts(b, u, targets, shotKind(prof, flightOf(prof, clip)), plan.wind);

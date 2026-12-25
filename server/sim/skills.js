@@ -187,7 +187,7 @@ export class SkillRuntime {
     this.opening = null;          // the strike frames of the clip it opens with, not yet made (`_openTick`)
     this._skipChecks = 0;
     this._operationTick = -1;
-    this._scanSpTick = -1;
+    this._interruptedRecoveryTick = -1;
     this.nextCastAt = -Infinity;  // instant / charges with no attack of its own: no cast from the tick before (GitHub #298)
     if (this.kind === 'passive') this.baseSpCost = 0;
     this._spCostMul = 1;          // content may set spCostMul (e.g. 绝技 ×0.7) — see the accessor below
@@ -382,7 +382,7 @@ export class SkillRuntime {
     this.opening = null;
     this._skipChecks = 0;
     this._operationTick = -1;
-    this._scanSpTick = -1;
+    this._interruptedRecoveryTick = -1;
     this.nextCastAt = -Infinity;
     this._spHeldAt = -1;
     this._naturalSp = this.unit.manualChecks && this.spType === 'time' ? new NaturalSpTimer() : null;
@@ -636,8 +636,7 @@ export class SkillRuntime {
   // Each mode attaches a fresh, ready attack even if the previous attack was already in recovery. Missiles
   // released before the switch are independent and finish their flight.
   _replaceAttack() {
-    this.unit.swing = null;
-    this.unit.atkCd = 0;
+    restartAttack(this.battle, this.unit);
   }
 
   // Fang S2 restarts Born on attachment. Locate skills attach with Born already
@@ -686,7 +685,7 @@ export class SkillRuntime {
         || d.standInFor || d.diyFor || d.raw?.attackAnim?.clip !== 'Attack' || !CONTROLLED_ATTACKS.has(d.subProf)) return;
       // Combined control and nonstandard states have separate transitions.
       if (u.buffs.some(b => b !== held && (b.flags?.stun || b.flags?.sleep || b.flags?.exile || b.flags?.nightmare))) return;
-      u.swing = null; // unlike cutSwing, keep the remaining attack cooldown
+      cutSwing(u); // preserve the running interval
     }
     this._interruptedSwing = !!held;
     this._attackWaitTick = this.battle.tickCount;
@@ -703,9 +702,9 @@ export class SkillRuntime {
     talent.remaining += talent.interval;
     // The state machine checks for attacks before the talent samples HP. Regeneration
     // and attacks later in this step can only affect a subsequent sample.
-    const before = u.s.interval;
+    const before = u.s.intervalExact;
     talent.refresh();
-    if (!preparing && u.s.interval !== before) {
+    if (!preparing && u.s.intervalExact !== before) {
       talent.changedAt = this.battle.tickCount;
       talent.previousInterval = before;
     }
@@ -821,7 +820,7 @@ export class SkillRuntime {
 
   /** Per-tick update: durations, SP regen, tick-based triggers. */
   tick(dt) {
-    // A scheduled cast just began before this ally phase. Its first duration / recovery step is next tick.
+    // A scheduled cast already ran on this tick; its first duration / recovery step is next tick.
     if (this.noSkill || this._operationTick === this.battle.tickCount || this._modeChange || this._openingMode) return;
     const u = this.unit;
     if (this.kind !== 'passive' && this.sp > this.spCost) this._normalize();
@@ -843,7 +842,12 @@ export class SkillRuntime {
     } else if (this.active && this.kind === 'passive' && this.spec.onTick) {
       this._call('onTick', { dt });
     }
-    if (this._scanSpTick !== this.battle.tickCount) this.recoverTimeSp(dt);
+    const recoveryLife = u._lifeSeq;
+    this.recoverTimeSp(dt);
+    if (u.manualChecks && u._lifeSeq !== recoveryLife) {
+      this._interruptedRecoveryTick = this.battle.tickCount;
+      return;
+    }
     if (!u.canAct) return;
     // PRTS 卫戍协议/帮助, removed 2026-03-14: 斩业星熊 S3 closes after half its duration
     // when an enemy is in its running range. Use the manual close so the kit enters 临死模式.
@@ -879,15 +883,7 @@ export class SkillRuntime {
       return false;
     }
     const u = this.unit, seq = u.deploySeq;
-    // [ASSUMED] A scan can use natural SP earned on this very step. Do the normal gain once, only for
-    // an idle operator still waiting for its first charge. Leave ongoing casts and their end ticks alone.
-    if (!this.ready && this.spType === 'time' && !this.active && !this.cast && !this.pending) {
-      this._scanSpTick = this.battle.tickCount;
-      this.recoverTimeSp(this.battle.dt, { deployment: seq });
-      // An spGain hook can remove or replace the operator. Never cast for the new deployment here.
-      if (!u.alive || !u.deployed || u.deploySeq !== seq || u.skill !== this) return false;
-    }
-    if (!u.canAct || !this._tryTickCast(true)) return false;
+    if (this._interruptedRecoveryTick === this.battle.tickCount || !u.canAct || !this._tryTickCast(true)) return false;
     // A skillStart hook can retreat and immediately redeploy the operator. Only the old instance cast.
     if (this.unit.deploySeq === seq) {
       this._skipChecks = 10;
