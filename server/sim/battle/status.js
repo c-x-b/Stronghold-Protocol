@@ -3,7 +3,7 @@
 // "同名效果取最高".
 // Installed on Battle.prototype by server/sim/Battle.js (a method container: never instantiated; `this` is the battle).
 
-import { COLD_FREEZE_DURATION, LEVITATE_HALF_WEIGHT, RESIST_DEFAULT } from '../constants.js';
+import { COLD_FREEZE_DURATION, FIXED_STEP, LEVITATE_HALF_WEIGHT, RESIST_DEFAULT } from '../constants.js';
 import { makeBuff, STATUS, RESIST_STATUSES } from '../buffs.js';
 import { palsyBuff } from '../attack.js';
 import { evadesGround } from '../targeting.js';
@@ -182,8 +182,9 @@ export class BattleStatus {
               } else this._safe(() => b.onTick({ battle: this, unit: u, buff: b, dt }), 'buff.onTick', u);
             }
             if (b.timeLeft !== Infinity) {
-              b.timeLeft -= dt;
-              if (b.timeLeft <= 1e-9) {
+              const reg = this._regulationBuffTime;
+              b.timeLeft -= reg ? FIXED_STEP : dt;
+              if (b.timeLeft <= (reg ? 0 : 1e-9)) {
                 const i = u.buffs.indexOf(b);
                 if (i >= 0) {
                   this._removeBuffAt(u, i, 'expire');
@@ -227,6 +228,7 @@ export class BattleStatus {
       }
     } finally {
       this._buffDepth = depth;
+      if (depth === 0) this._buffTick = this.tickCount + 1;
       arr.length = 0; // a removed buff must not stay reachable through the scratch buffer
     }
   }
@@ -401,21 +403,29 @@ export class BattleStatus {
       const kept = incoming.until > tail.until ? incoming : tail;
       return { ...kept, tail: after(tail.tail, kept.until) };
     };
+    const reg = this._regulationBuffTime;
+    const now = reg ? (this._buffTick ?? 0) * FIXED_STEP : this.time;
     const make = (v, dur, tail, s = null) => ({
       ...(tpl.buff || null),   // extra buff fields of the status (抵抗: the 麻痹 decay tick)
       key, duration: dur, refresh: 'replace', mods: tpl.mods(v), flags: tpl.flags || null, status: tpl.plain ? null : key,
       visible: !tpl.plain, source,
       data: entry(v, s, { tail }),
       onExpire: ({ battle, unit, buff }) => {
-        const t = after(buff.data.tail, battle.time + 1e-6);
-        if (t && unit.alive) battle.addBuff(unit, make(t.value, t.until - battle.time, t.tail || null, t.stackAs));
+        if (battle._regulationBuffTime) {
+          const endNow = (battle.tickCount + 1) * FIXED_STEP;
+          const t = after(buff.data.tail, endNow);
+          if (t && unit.alive) battle.addBuff(unit, make(t.value, t.until - endNow, t.tail || null, t.stackAs));
+        } else {
+          const t = after(buff.data.tail, battle.time + 1e-6);
+          if (t && unit.alive) battle.addBuff(unit, make(t.value, t.until - battle.time, t.tail || null, t.stackAs));
+        }
       },
     });
     const old = target.buffs.find((b) => b.key === key && (tpl.plain || b.status === key));
     if (!old) { this.addBuff(target, make(value, duration, null, as)); return; }
     const oldV = old.data && Number.isFinite(old.data.value) ? old.data.value : tpl.valued;
     const oldAs = old.data && Number.isFinite(old.data.stackAs) ? old.data.stackAs : null;
-    const oldEnd = this.time + old.timeLeft, newEnd = this.time + duration;
+    const oldEnd = now + old.timeLeft, newEnd = now + duration;
     const oldTail = old.data && old.data.tail;
     if (strength(value, as) > strength(oldV, oldAs) + 1e-12) {
       // Stronger: take over now, retaining every old effect that can still become active afterwards.

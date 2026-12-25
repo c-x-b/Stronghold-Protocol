@@ -1,6 +1,7 @@
 // server/sim/content/kits/ops/chess_char_1_13-podego.js — 波登可 (char_258_podego) kit, tier 1.
 // Conventions of the tier-1 kits: ../shared/tier1.js; kit contract and rules: ../README.md.
 
+import { FIXED_STEP } from '../../../constants.js';
 import {
   num, talentBb, moduleBb, up, enemiesInGrid, enemyInRange, installAura, spTimeBonus, skillBbOf,
 } from '../shared/tier1.js';
@@ -38,6 +39,7 @@ function sporeCloud(battle, unit, x, y, duration, amount) {
   battle.every(battle.dt, (b, timer) => {
     for (const e of b.foesInColliderRadius(x + SPORE_OFFSET.x, y + SPORE_OFFSET.y, SPORE_RADIUS)) {
       if (!e.alive) continue;
+      const step = b._regulationBuffTime ? FIXED_STEP : b.dt;
       const old = contacts.get(e);
       if (old && b.time < old.next - 1e-9) {
         // still inside since the last tick: carry this cloud's own buffs over one more tick — never shortening a longer
@@ -45,13 +47,13 @@ function sporeCloud(battle, unit, x, y, duration, amount) {
         // the next hit attaches them again.
         if (old.tick === b.tickCount - 1) {
           old.tick = b.tickCount;
-          for (const buff of old.buffs) if (e.buffs.includes(buff)) buff.timeLeft = Math.max(buff.timeLeft, 2 * b.dt);
+          for (const buff of old.buffs) if (e.buffs.includes(buff)) buff.timeLeft = Math.max(buff.timeLeft, 2 * step);
         }
         continue;
       }
       const buffs = [];
       for (const key of ['sluggish', 'silence']) {
-        if (b.applyStatus(e, key, { duration: 2 * b.dt, source: unit, resistApplied: true })) buffs.push(e.findBuff(key));
+        if (b.applyStatus(e, key, { duration: 2 * step, source: unit, resistApplied: true })) buffs.push(e.findBuff(key));
       }
       contacts.set(e, { next: b.time + 1, tick: b.tickCount, buffs });
       b.dealDamage(unit, e, { amount: amount(), type: 'arts', isSkill: true, canDodge: false, tags: ['dot', 'zone'] });

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getVersionData } from '../../server/data.js';
+import { FIXED_STEP } from '../../server/sim/constants.js';
 import { DataSource } from '../../server/sim/simdata.js';
 import { isPlainMelee } from '../../server/sim/battle/spawns.js';
 import { chessRec, makeBattle } from '../helpers/battleHarness.js';
@@ -57,7 +58,7 @@ for (const at of [61, 62, 63, 77]) {
 }
 
 test('the natural expiry releases before onExpire and before a second enemy wind-up', () => {
-  const f = held({ buff: { duration: 63 / 30 }, content: 'full' });
+  const f = held({ buff: { duration: 63 * FIXED_STEP }, content: 'full' });
   const { h, b, last, log, u } = f;
   h.step(62 - b.tickCount);
   assert.deepEqual(log, []);
@@ -185,24 +186,24 @@ test('a forced replacement in a release callback never inherits the old contact'
 });
 
 test('a release during expiry preserves the buff snapshot and same-key replacements', () => {
-  const f = held({ buff: { duration: 4 / 30 } }), { b, h, u, log, last } = f;
-  b.addBuff(u, { key: 'next', duration: 1 / 30, onRemove: () => log.push('removed'), onExpire: () => log.push('stale') });
-  b.addBuff(u, { key: 'other', duration: 1 / 30, onExpire: () => log.push('other') });
+  const f = held({ buff: { duration: 4 * FIXED_STEP } }), { b, h, u, log, last } = f;
+  b.addBuff(u, { key: 'next', duration: FIXED_STEP, onRemove: () => log.push('removed'), onExpire: () => log.push('stale') });
+  b.addBuff(u, { key: 'other', duration: FIXED_STEP, onExpire: () => log.push('other') });
   b.on('unblocked', () => {
     b.removeBuff(u, 'next');
-    b.addBuff(u, { key: 'next', duration: 1 / 30 });
-    b.addBuff(u, { key: 'extra', duration: 1 / 30, mods: { blockCnt: 1 } });
+    b.addBuff(u, { key: 'next', duration: FIXED_STEP });
+    b.addBuff(u, { key: 'extra', duration: FIXED_STEP, mods: { blockCnt: 1 } });
   });
   h.step();
   assert.deepEqual(log, [['release', last.id, 1, null], 'removed', ['expire', 1], 'other']);
-  assert.equal(u.findBuff('next').timeLeft, 1 / 30);
-  assert.equal(u.findBuff('extra').timeLeft, 1 / 30);
+  assert.equal(u.findBuff('next').timeLeft, FIXED_STEP);
+  assert.equal(u.findBuff('extra').timeLeft, FIXED_STEP);
   finish(f);
 });
 
 test('an expiry callback sees the current unit after a release hook redeploys it', () => {
   const observed = [];
-  const f = held({ buff: { duration: 4 / 30, onExpire: ({ unit, buff }) => {
+  const f = held({ buff: { duration: 4 * FIXED_STEP, onExpire: ({ unit, buff }) => {
     observed.push([unit.deploySeq, unit.findBuff('extra') !== buff]);
   } } });
   const { b, h, u, last } = f, seq = u.deploySeq;

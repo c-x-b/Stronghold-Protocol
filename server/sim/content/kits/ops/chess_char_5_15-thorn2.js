@@ -1,7 +1,7 @@
 // server/sim/content/kits/ops/chess_char_5_15-thorn2.js — 引星棘刺 (char_1039_thorn2) kit, tier 5.
 // Conventions of the tier-5 kits: ../shared/tier5.js; kit contract and rules: ../README.md.
 
-import { COLS } from '../../../constants.js';
+import { COLS, FIXED_STEP } from '../../../constants.js';
 import { bodyTileReach } from '../../../body.js';
 import { sortEnemyTargets } from '../../../targeting.js';
 import { toLocal } from '../../../dir.js';
@@ -149,7 +149,8 @@ export default {
         if (z.acc >= 1 - 1e-9) {
           z.acc -= 1;
           const regen = (z.atk ?? unit.s.atk) * num(bb.hp_recovery_per_sec_ratio);   // 生命回复速度 (see the header)
-          if (regen > 0) for (const a of allies) battle.addBuff(a, { key: z.key, duration: 1 + 2 * battle.dt, source: unit, mods: { hpRegen: regen } });
+          const dur = battle._regulationBuffTime ? 32 * FIXED_STEP : 1 + 2 * battle.dt;
+          if (regen > 0) for (const a of allies) battle.addBuff(a, { key: z.key, duration: dur, source: unit, mods: { hpRegen: regen } });
         }
         return;
       }
@@ -310,8 +311,9 @@ export default {
               for (const a of battle.allyTargetsInRadius(z.x, z.y, r, unit)) pulseDamage(battle, unit, a, z, num(bb.atk_scale), 'alchemy');
               const regen = (z.atk ?? unit.s.atk) * num(bb.hp_recovery_per_sec_ratio_chr);   // 生命回复速度 (see the header)
               if (regen > 0) {
+                const dur = battle._regulationBuffTime ? 32 * FIXED_STEP : 1 + 2 * battle.dt;
                 for (const a of battle.alliesInRadius(z.x, z.y, r, null)) {
-                  if (battle.allySelectable(a, unit)) battle.addBuff(a, { key: `${z.key}:regen`, duration: 1 + 2 * battle.dt, source: unit, mods: { hpRegen: regen } });
+                  if (battle.allySelectable(a, unit)) battle.addBuff(a, { key: `${z.key}:regen`, duration: dur, source: unit, mods: { hpRegen: regen } });
                 }
               }
               battle.fx('zone', { x: z.x, y: z.y, id: unit.id, r, duration: Math.max(0, z.dur - z.t), key: z.key });

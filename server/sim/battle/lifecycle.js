@@ -105,6 +105,7 @@ export class BattleLifecycle {
     const regulation = regulationWave(this);
     this._regulationDp = regulation;
     this._regulationHpRegen = regulation;
+    this._regulationBuffTime = regulation;
     if (regulation) {
       const rate = this.flags.dpPerSec;
       const period = rate > 0 ? fpFromFloat(1 / Math.fround(rate)) : 0;

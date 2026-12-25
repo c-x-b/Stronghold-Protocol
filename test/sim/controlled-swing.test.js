@@ -1,6 +1,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getVersionData, resetData } from '../../server/data.js';
+import { FIXED_STEP } from '../../server/sim/constants.js';
 import { DataSource } from '../../server/sim/simdata.js';
 import { setGameData } from '../../server/sim/content/support/index.js';
 import { makeBattle } from '../helpers/battleHarness.js';
@@ -41,7 +42,7 @@ test('control sampled before removal cancels the old ordinary attack without res
     const { b, u, swing } = h;
     h.until(swing.at + offset);
     const remaining = u.atkCd;
-    assert.ok(b.applyStatus(u, status, { duration: b.dt }));
+    assert.ok(b.applyStatus(u, status, { duration: FIXED_STEP }));
     h.step();
     assert.equal(u.findBuff(status), null);
     assert.equal(u.swing, null);
@@ -61,7 +62,7 @@ test('a ready operator exits control before starting a full swing, including aft
     h.until(swing.at);
     u.atkCd = 0;
     if (resist) b.applyStatus(u, 'resist', { duration: 1, value: 0.5 });
-    assert.ok(b.applyStatus(u, status, { duration: b.dt * 2 }));
+    assert.ok(b.applyStatus(u, status, { duration: FIXED_STEP * 2 }));
     h.step(resist ? 1 : 2);
     assert.equal(u.findBuff(status), null);
     assert.equal(u.swing, null);
@@ -81,7 +82,7 @@ test('stun releases a melee block once and freeze leaves it in place', () => {
     const h = field({ id: '1_02_a', tile: 3 });
     h.until(h.swing.at);
     assert.equal(h.target.blockedBy, h.u);
-    assert.ok(h.b.applyStatus(h.u, status, { duration: h.b.dt }));
+    assert.ok(h.b.applyStatus(h.u, status, { duration: FIXED_STEP }));
     assert.equal(h.target.blockedBy, status === 'stun' ? null : h.u);
     h.step();
     assert.deepEqual(h.releases, status === 'stun' ? [h.swing.at] : []);
@@ -111,8 +112,8 @@ test('a control ending inside the object update cannot gate a new deployment', (
   const { b, u } = h;
   h.until(h.swing.at);
   const life = u._lifeSeq;
-  b.applyStatus(u, 'stun', { duration: b.dt });
-  b.addBuff(u, { key: 'replace', duration: b.dt, onExpire: () => {
+  b.applyStatus(u, 'stun', { duration: FIXED_STEP });
+  b.addBuff(u, { key: 'replace', duration: FIXED_STEP, onExpire: () => {
     b.retreat(u);
     assert.ok(b.redeploy(u));
   } });
@@ -128,8 +129,8 @@ test('other fields, automatic skills and statuses with a shared flag keep their 
     { id: '1_10_a' }, { id: '3_22_a', flag: true }]) {
     const h = field(opts);
     h.until(h.swing.at);
-    if (opts.flag) h.b.addBuff(h.u, { key: 'synthetic', flags: { stun: true }, duration: h.b.dt });
-    else h.b.applyStatus(h.u, 'stun', { duration: h.b.dt });
+    if (opts.flag) h.b.addBuff(h.u, { key: 'synthetic', flags: { stun: true }, duration: FIXED_STEP });
+    else h.b.applyStatus(h.u, 'stun', { duration: FIXED_STEP });
     h.step();
     assert.deepEqual(h.attacks, [h.swing.at]);
     h.check();
@@ -142,7 +143,7 @@ test('the ordinary cooldown continues during control, even if it finishes before
     h.until(h.swing.at);
     const { u, b } = h;
     const remaining = u.atkCd;
-    assert.ok(b.applyStatus(u, status, { duration: duration * b.dt }));
+    assert.ok(b.applyStatus(u, status, { duration: duration * FIXED_STEP }));
     h.step(duration);
     assert.ok(Math.abs(u.atkCd - Math.max(0, remaining - duration * b.dt)) < 1e-8);
     assert.equal(u.swing, null);
@@ -163,7 +164,7 @@ test('only the regular manual loadouts with plain event-driven attacks take this
     for (const skill of raw.chess['chess_char_' + piece].skills) {
       const h = field({ id: piece, skillIndex: skill.index });
       h.until(h.swing.at);
-      assert.ok(h.b.applyStatus(h.u, 'freeze', { duration: h.b.dt }));
+      assert.ok(h.b.applyStatus(h.u, 'freeze', { duration: FIXED_STEP }));
       h.step();
       assert.deepEqual(h.attacks, skill.skillType === 'MANUAL' ? [] : [h.swing.at]);
       h.check();
@@ -178,14 +179,14 @@ test('the current skill mode and other attack clips do not inherit the ordinary 
   assert.ok(h.runUntil(() => h.u.swing?.prof?.isSkill, 2));
   const due = h.u.swing.at;
   h.until(due);
-  assert.ok(h.b.applyStatus(h.u, 'freeze', { duration: h.b.dt }));
+  assert.ok(h.b.applyStatus(h.u, 'freeze', { duration: FIXED_STEP }));
   h.step();
   assert.deepEqual(h.attacks, [due]);
   h.check();
 
   const alternate = field({ id: '6_07_a' });
   alternate.until(alternate.swing.at);
-  assert.ok(alternate.b.applyStatus(alternate.u, 'freeze', { duration: alternate.b.dt }));
+  assert.ok(alternate.b.applyStatus(alternate.u, 'freeze', { duration: FIXED_STEP }));
   alternate.step();
   assert.deepEqual(alternate.attacks, [alternate.swing.at]);
   alternate.check();
@@ -194,7 +195,7 @@ test('the current skill mode and other attack clips do not inherit the ordinary 
 test('a status removed by another buff after the state update still cancels the old swing', () => {
   const h = field();
   h.until(h.swing.at);
-  h.b.addBuff(h.u, { key: 'cleanse', duration: h.b.dt, onExpire: () => h.b.removeBuff(h.u, 'freeze') });
+  h.b.addBuff(h.u, { key: 'cleanse', duration: FIXED_STEP, onExpire: () => h.b.removeBuff(h.u, 'freeze') });
   assert.ok(h.b.applyStatus(h.u, 'freeze', { duration: 1 }));
   h.step();
   assert.equal(h.u.canAct, true);
@@ -227,7 +228,7 @@ test('renewed control defers the return to idle, while combined states retain th
     h.until(h.swing.at);
     h.u.atkCd = 0;
     for (let i = 0; i < 2; i++) {
-      assert.ok(h.b.applyStatus(h.u, status, { duration: h.b.dt }));
+      assert.ok(h.b.applyStatus(h.u, status, { duration: FIXED_STEP }));
       h.step();
       assert.equal(h.u.swing, null);
     }
@@ -239,7 +240,7 @@ test('renewed control defers the return to idle, while combined states retain th
   }
   const combined = field();
   combined.until(combined.swing.at);
-  for (const key of statuses) assert.ok(combined.b.applyStatus(combined.u, key, { duration: combined.b.dt }));
+  for (const key of statuses) assert.ok(combined.b.applyStatus(combined.u, key, { duration: FIXED_STEP }));
   combined.step();
   assert.deepEqual(combined.attacks, [combined.swing.at]);
   combined.check();

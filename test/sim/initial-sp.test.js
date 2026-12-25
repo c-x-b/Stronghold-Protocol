@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chessRec, makeBattle, checkInvariants } from '../helpers/battleHarness.js';
+import { FIXED_STEP } from '../../server/sim/constants.js';
 import { DataSource, getDefaultSource } from '../../server/sim/simdata.js';
 import { unitTuple } from '../../server/sim/snapshot.js';
 
@@ -458,7 +459,7 @@ test('expiry settles before its callback and an immediate redeployment starts fr
   sk.reset();
   h.step(20);
   let atExpiry;
-  h.b.addBuff(u, { key: 'boost', duration: h.b.dt, mods: { spRecoveryFlat: 1 }, onExpire() {
+  h.b.addBuff(u, { key: 'boost', duration: FIXED_STEP, mods: { spRecoveryFlat: 1 }, onExpire() {
     atExpiry = sk.spTotal;
     h.b.retreat(u);
     h.b.redeploy(u);

@@ -141,7 +141,7 @@ test('stun and freeze do not cancel the attached mode, and exiting control takes
     const { b, u, sk, step, finish } = field({ spawn: 332, count: 1 });
     step(341);
     assert.equal(u.blocking.length, 1);
-    assert.ok(b.applyStatus(u, control, { duration: (released - 340) / 30, force: true }));
+    assert.ok(b.applyStatus(u, control, { duration: (released - 340) * stepSeconds, force: true }));
     assert.equal(u.blocking.length, control === 'stun' ? 0 : 1);
     step();
     assert.equal(sk.timeLeft * 2 ** 32, 57344);
@@ -163,7 +163,7 @@ test('an earlier control which has cleared by the end of Born does not delay the
   for (const gold of [false, true]) for (const length of [0, 2, 3, 4]) {
     const { b, u, sk, step, finish } = field({ gold, round: 1, before: 7, spawn: 0, count: 1 });
     assert.equal(u._openingBlock.updates, 29);
-    if (length) assert.ok(b.applyStatus(u, 'freeze', { duration: length / 30 }));
+    if (length) assert.ok(b.applyStatus(u, 'freeze', { duration: length * stepSeconds }));
     const first = length < 3 ? 3 : length + 1;
     step(first);
     assert.equal(u.swing, null);
@@ -182,7 +182,7 @@ test('control seen before the container tick interrupts even a strike due on the
     step(341);
     assert.equal(u.swing?.at, 341);
     // Arrange for removal by this very container pass, independently of the status clock.
-    assert.ok(b.applyStatus(u, key, { duration: 1 / 30 }));
+    assert.ok(b.applyStatus(u, key, { duration: stepSeconds }));
     step();
     assert.equal(u.canAct, true);
     assert.deepEqual(hits, []);
@@ -199,8 +199,8 @@ test('other action locks cannot gain a control recovery update from a cached sta
   for (const read of [false, true]) for (const key of ['sleep', 'levitate', 'custom']) {
     const { b, u, step, finish } = field({ spawn: 342, count: 1 });
     step(342);
-    if (key === 'custom') b.addBuff(u, { key, flags: { stun: true }, duration: 1 / 30 });
-    else assert.ok(b.applyStatus(u, key, { duration: 1 / 30 }));
+    if (key === 'custom') b.addBuff(u, { key, flags: { stun: true }, duration: stepSeconds });
+    else assert.ok(b.applyStatus(u, key, { duration: stepSeconds }));
     if (read) assert.equal(u.canAct, false);
     step(2);
     assert.ok(u.swing);

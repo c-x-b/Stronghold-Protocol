@@ -114,7 +114,7 @@ test('Locate spans the DP boundary without restarting Born or searching on its l
 test('stun and freeze do not prevent Locate, and recovering takes a state update', () => {
   for (const key of ['stun', 'freeze']) for (const length of [1, 2, 3]) {
     const { b, u, sk, step, finish } = field({ round: 1, before: 7, spawn: 0 });
-    assert.ok(b.applyStatus(u, key, { duration: length / 30, force: true }));
+    assert.ok(b.applyStatus(u, key, { duration: length * dt, force: true }));
     step(2);
     assert.equal(sk.active, true);
     assert.equal(sk.timeLeft, 20);
@@ -174,7 +174,7 @@ test('control before expiry cancels the old swing, independently of a nonlethal 
     step(start);
     assert.equal(u.swing?.at, start);
     assert.equal(u.blocking.length, 1);
-    assert.ok(b.applyStatus(u, key, { duration: 1 / 30, force: true }));
+    assert.ok(b.applyStatus(u, key, { duration: dt, force: true }));
     step(2);
     assert.equal(u.swing, null);
     assert.equal(u.skill.active, false);

@@ -6,6 +6,7 @@ import { DataSource } from '../../server/sim/simdata.js';
 import { setGameData } from '../../server/sim/content/support/index.js';
 import { Battle } from '../../server/sim/Battle.js';
 import { installContent } from '../../server/sim/content/index.js';
+import { FIXED_STEP } from '../../server/sim/constants.js';
 import { Q32_EPSILON, Q32_ONE, fpPeriodFromRate } from '../../server/sim/periodicTimer.js';
 import { checkInvariants } from '../helpers/battleHarness.js';
 
@@ -220,11 +221,11 @@ test('expiring regen buff settles due HP before onExpire and stops regenerating 
   const startHp = u.s.maxHp - 100;
   u.hp = startHp;
 
-  // Advance 15 updates at 1/s, then add a 1-tick +1/s buff so remaining becomes 2048 (< EPSILON).
+  // Advance 15 updates at 1/s, then add a 1-step (FIXED_STEP) +1/s buff so remaining becomes 2048 (< EPSILON).
   for (let i = 1; i <= 15; i++) b.step();
   b.addBuff(u, {
     key: 'shortBoost',
-    duration: b.dt,
+    duration: FIXED_STEP,
     mods: { hpRegen: 1 },
     onExpire: ({ unit }) => { hpAtExpire = unit.hp; },
   });

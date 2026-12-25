@@ -202,7 +202,7 @@ test('only the ordinary attack changes type, not independent physical additions'
 test('Locate can attach during control and expiry still cancels a controlled attack', () => {
   for (const key of ['stun', 'freeze']) {
     const lateCast = field({ ...late, spawn: 0 });
-    assert.ok(lateCast.b.applyStatus(lateCast.u, key, { duration: 2 / 30, force: true }));
+    assert.ok(lateCast.b.applyStatus(lateCast.u, key, { duration: 2 * dt, force: true }));
     lateCast.step(2);
     assert.equal(lateCast.u.hp, 1291.5);
     assert.equal(lateCast.sk.timeLeft, 14);
@@ -218,7 +218,7 @@ test('Locate can attach during control and expiry still cancels a controlled att
       b.on('unblocked', ({ blocker }) => { if (blocker === u) released.push(b.tickCount); });
       step(due - b.tickCount);
       assert.equal(u.blocking.length, 1);
-      assert.ok(b.applyStatus(u, key, { duration: 1 / 30, force: true }));
+      assert.ok(b.applyStatus(u, key, { duration: dt, force: true }));
       step(2);
       assert.equal(u.stats.attacks, 0);
       assert.equal(sk.active, false);

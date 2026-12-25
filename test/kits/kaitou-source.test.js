@@ -2,6 +2,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getVersionData, resetData } from '../../server/data.js';
 import { performAttack } from '../../server/sim/ai.js';
+import { FIXED_STEP } from '../../server/sim/constants.js';
 import { DataSource } from '../../server/sim/simdata.js';
 import { setGameData } from '../../server/sim/content/support/index.js';
 import { makeBattle } from '../helpers/battleHarness.js';
@@ -177,7 +178,7 @@ test('ending S1 does not let a pending attack bypass ordinary control on its rel
     if (stop) h.sk.stop();
     h.step(due - h.b.tickCount);
     assert.equal(h.sk.active, false);
-    assert.ok(h.b.applyStatus(h.u, status, { duration: h.b.dt }));
+    assert.ok(h.b.applyStatus(h.u, status, { duration: FIXED_STEP }));
     h.step();
     assert.deepEqual(h.attacks, []);
     assert.equal(h.b.projectiles.list.length, 0);

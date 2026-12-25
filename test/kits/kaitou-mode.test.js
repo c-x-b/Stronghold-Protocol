@@ -263,7 +263,7 @@ test('ordinary control interrupts a pending attack without detaching S1 or freez
     assert.ok(h.runUntil(() => h.u.swing && h.sk.active, 2));
     h.until(h.u.swing.at);
     const remaining = h.sk.timeLeft;
-    assert.ok(h.b.applyStatus(h.u, status, { duration: h.b.dt }));
+    assert.ok(h.b.applyStatus(h.u, status, { duration: FIXED_STEP }));
     h.step();
     assert.deepEqual(h.releases, []);
     assert.equal(h.u.swing, null);
@@ -368,7 +368,7 @@ test('control observed during the switch never grants an extra attack when the s
     h.charge();
     h.until(22);
     if (withSwing) assert.equal(h.u.swing.at, 22);
-    assert.ok(h.b.applyStatus(h.u, status, { duration: h.b.dt }));
+    assert.ok(h.b.applyStatus(h.u, status, { duration: FIXED_STEP }));
     h.step();
     assert.deepEqual(h.releases, []);
     assert.equal(h.u.findBuff(status), null);
