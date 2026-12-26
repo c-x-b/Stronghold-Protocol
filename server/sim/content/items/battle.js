@@ -46,6 +46,7 @@ import {
   num, itemRecord, itemKeyOf, itemEffectKey, itemIdsWithEffect, isVersionData, gameData, buffsOf, isOp, onField, unitBonds,
   isMember, bondActive, activeBondIds, isGroundOp, frontTile, alliesAround, passiveBuff, fxOn, battleStore, contentInfo, itemsOf, directMods, bodyInRadius,
 } from '../support/index.js';
+import { regulationWave } from '../../battle/waveTiming.js';
 import { bodyInRange } from '../../body.js';
 import { mitigate, hasHp, periodicDamage, isHpLoss, damageAttackType } from '../../attack.js';
 import { hypot } from '../../detmath.js';
@@ -919,14 +920,20 @@ const BY_BUFF = {
  * (DEFAULT_ITEM_KEYS); the buff and fx labels inside keep that key (golden digests hash them).
  */
 const BY_EFFECT = {
-  // 精准狙击镜 (chess_item_3_02_e): damage ×damage_scale against targets ≥ radius tiles away
+  // 精准狙击镜 (chess_item_3_02_e): check the distance to each victim at impact.
   eff_acarm063(battle, u, rec, S) {
     const p = bp(rec, 'act1autochess_equip_acarm063_global_buff');
     if (!p) return;
     const r = num(p.radius, 3), sc = num(p.damage_scale, 1);
+    const strict = regulationWave(battle);
+    const f = Math.fround, radiusSq = f(f(r) * f(r));
     S.on('hit', (c) => {
       if (c.source !== u || !c.target || c.target.side !== 'enemy' || c.dmg.type === 'element') return;
-      if (hypot(c.target.x - u.x, c.target.y - u.y) >= r - 1e-6) c.dmg.mul *= sc;
+      if (strict) {
+        // The scope negates CheckDistance, which includes equality after single-precision rounding.
+        const dx = f(f(c.target.x) - f(u.x)), dy = f(f(c.target.y) - f(u.y));
+        if (f(f(dx * dx) + f(dy * dy)) > radiusSq) c.dmg.mul *= sc;
+      } else if (hypot(c.target.x - u.x, c.target.y - u.y) >= r - 1e-6) c.dmg.mul *= sc;
     });
   },
   // 炎国短刀 (chess_item_3_04_e): each skill activation +atk (≤ atk_buff_cnt stacks) — one 直接乘算 bonus of atk × stacks
