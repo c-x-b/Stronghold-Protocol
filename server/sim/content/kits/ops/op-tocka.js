@@ -29,7 +29,8 @@
 //   it hits gets 虚弱 −attack@t2_atk (the catalogue status: 同名效果取最高) for attack@t2_buff_duration s and
 //   t2_magic_atk_scale × her current ATK as arts damage every second meanwhile (BUFF damage, not dodgeable; first tick at
 //   1 s, ticking on after she leaves, one per 冻河 [ASSUMED]); an arrow that fizzles spends it [ASSUMED]. The attack is
-//   chosen at launch: every target of each of her attacks queues a shot record (`mem.tockaShots`, one FIFO per enemy as
+//   chosen at launch: ordinary shots of the regulation S3 loadout keep this on each projectile.
+//   Other attacks queue a shot record (`mem.tockaShots`, one FIFO per enemy as
 //   黑键's stored energies, op-ebnhlz.js), shifted when that arrow lands (profile onEachHit).
 // - S1 一无所有之人 (AUTO, bb shield_atk_scale / shield_time / stun / max_target): "对范围内2名干员施加触发型效果（只选择未持有该
 //   效果的目标）" — PRTS "优先选择生命比例最低＞创建时间最晚的单位": the max_target ally operators of her range not holding
@@ -435,10 +436,11 @@ export default {
       },
       talents: [
         { install(battle, unit) { // 雪的印痕: the armed attack's shots are queued at launch, burst when they land (trait)
-          battle.on('attack', ({ attacker, targets }) => {
+          battle.on('attack', ({ attacker, targets, isSkill }) => {
             if (attacker !== unit || !targets.length) return;
             const snow = !!unit.findBuff(SNOW_READY);
             if (snow) battle.removeBuff(unit, SNOW_READY);
+            if (!isSkill && unit.profile.regularShot?.bindShot) return;
             const q = unit.mem.tockaShots ?? (unit.mem.tockaShots = new Map());
             for (const t of targets) {
               if (!q.has(t.id)) q.set(t.id, []);
@@ -463,6 +465,19 @@ export default {
       install(battle, unit) {
         installShared(battle);
         const sid = unit.skill?.id;
+        if (timedGift(battle, unit) && !unit.form) {
+          unit.profile.regularShot = {
+            charId: 'char_4244_tocka', normal: 10,
+            // The snow mark belongs to this arrow, even if another one gets there first.
+            bindShot(source, target, prof) {
+              const snow = !!source.findBuff(SNOW_READY);
+              const life = source._lifeSeq, seq = target.deploySeq;
+              return { ...prof, onEachHit(b, u, victim, hc) {
+                if (snow && hc.kind === 'main' && victim.deploySeq === seq && u._lifeSeq === life) snowBurst(b, u, victim, hc);
+              } };
+            },
+          };
+        }
         if (sid !== S1 && sid !== S2) return;
         // the AUTO skills: at full SP, with at least one legal target, no enemy needed (see the header)
         battle.on('tick', () => {
