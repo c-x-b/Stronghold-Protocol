@@ -483,3 +483,40 @@ test('Acrbot S1 can spend the final attack SP on her list visit, preserving elit
     assert.equal(h.sk.activations, 0);
   }
 });
+
+const yu = ['4_07', 1];
+test('Yu S2 keeps the thirteen-tile list search and checks remote damage after its own cooldown', () => {
+  for (const grade of ['a', 'b']) {
+    const h = field([yu], { grade });
+    assert.equal(h.sk.triggerGrid.length, 13);
+    assert.equal(h.sk.opReadyAt, 3);
+    const e = h.enemy([10, 9]);
+    h.step(89);
+    hit(h.b, e, h.u);
+    assert.equal(h.sk.activations, 0);
+    h.step();
+    hit(h.b, e, h.u);
+    assert.deepEqual(h.starts, [[90, 1, 'TAKE_DAMAGE']]);
+    assert.equal(h.sk._skipChecks, 0);
+    close(h.sk.opReadyAt, 6);
+    const near = field([yu], { grade });
+    near.enemy([10, 6]);
+    near.step(22);
+    assert.deepEqual(near.starts, [[21, 1, 'SKILL_RANGE']]);
+  }
+});
+
+test('Yu S2 damage consumes no list visit for the next operator, and stays off on older boards', () => {
+  const h = field([yu, bison], { flags: { startOpCooldown: 0 } });
+  const e = h.enemy([10, 6]);
+  h.step(21);
+  hit(h.b, e, h.u);
+  h.step();
+  assert.deepEqual(h.starts, [[21, 1, 'TAKE_DAMAGE'], [21, 2, 'SKILL_RANGE']]);
+  for (const opts of [{ round: 14 }, { modeId: 'mode_multi_normal' }, { version: 'act3autochess@V3_1' }]) {
+    const old = field([yu], opts);
+    old.step(90);
+    hit(old.b, old.enemy([10, 9]), old.u);
+    assert.equal(old.sk.activations, 0);
+  }
+});

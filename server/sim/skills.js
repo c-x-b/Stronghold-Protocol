@@ -903,6 +903,12 @@ export class SkillRuntime {
       && this.spec.trigger === 'DEFAULT' && this.def.trigger?.rule === 'TAKE_DAMAGE' && this._presetTank;
   }
 
+  // Some selected triggers retain their list rule but omit the direct damage channel.
+  get alsoChecksDamage() {
+    return this.rule === 'SKILL_RANGE' && this.def.trigger?.rule === this.rule && !this.spec.trigger && this._presetTank
+      && this.def.id === 'skchr_yu_2' && this.unit.def.charId === 'char_2026_yu';
+  }
+
   // Additional list eligibility only. A direct hit still follows its own operation cooldown.
   get usesDamageRangeCheck() {
     return this.rule === 'TAKE_DAMAGE' && this._presetTank && (!this.spec.trigger || this._usesAcrbotPair)
@@ -936,7 +942,7 @@ export class SkillRuntime {
     if ((this.active && this.isTimed) || this.cast) return false;
     // a cast "next attack" still waits for its attack: another charge now would be spent on the same attack
     const rangeCheck = checkDefault && this.usesDamageRangeCheck;
-    if (this.pending || this._opCooling(rangeCheck ? this._rangeReadyAt : this.opReadyAt)) return false;
+    if (this.pending || this._opCooling(rangeCheck || this.alsoChecksDamage ? this._rangeReadyAt : this.opReadyAt)) return false;
     // an instant / charge skill with no attack of its own is cast at most once per attack interval of its unit
     // (activate sets nextCastAt; GitHub #298): the casts checked here wait for it — the unit's attacks are not touched
     if (!this.isTimed && !this.spec.attack && this.battle.time < this.nextCastAt - 1e-9) return false;
@@ -1082,7 +1088,7 @@ export class SkillRuntime {
   onDamaged() {
     if (this.noSkill) return;
     if (this.spType === 'hurt' && !(this.active && this.isTimed)) this.gainSp(1, 'hurt');
-    if (this.rule === 'TAKE_DAMAGE' && this.ready && !this.pending && !(this.active && this.isTimed) && this.unit.canAct && !this.unit.s.flags.silence && !this._opCooling()) {
+    if ((this.rule === 'TAKE_DAMAGE' || this.alsoChecksDamage) && this.ready && !this.pending && !(this.active && this.isTimed) && this.unit.canAct && !this.unit.s.flags.silence && !this._opCooling()) {
       this.activate('TAKE_DAMAGE');
     }
   }
@@ -1109,7 +1115,8 @@ export class SkillRuntime {
     this.activations++;
     this.lastStart = this.battle.time;
     const b = this.battle;
-    const listCast = this.usesManualChecks || (reason === 'SKILL_RANGE' && this.usesDamageRangeCheck);
+    const listCast = (this.usesManualChecks && !(reason === 'TAKE_DAMAGE' && this.alsoChecksDamage))
+      || (reason === 'SKILL_RANGE' && this.usesDamageRangeCheck);
     const checkedSeq = listCast ? u.deploySeq : null;
     if (this.manual && !listCast) {
       this.opReadyAt = b.time + AUTO_OP_COOLDOWN;

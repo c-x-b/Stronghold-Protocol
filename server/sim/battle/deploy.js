@@ -151,8 +151,11 @@ export class BattleDeploy {
     u.skill.reset(restoreLater ? null : cs, first && u.kind === 'op' && u.commandReserveFor == null ? opening : null);
     const sk = u.skill;
     // "自动操作具有3s冷却，在完成一次操作或作战开始时部署的单位将进入冷却" (PRTS 卫戍协议/帮助; skills.js)
-    if (initial) sk.opReadyAt = this.time + (sk.usesManualChecks ? this._manualStartDelay : this.flags.startOpCooldown);
-    if (initial && sk.usesDamageRangeCheck) sk._rangeReadyAt = this.time + this._manualStartDelay;
+    if (initial) {
+      const dual = sk.usesDamageRangeCheck || sk.alsoChecksDamage;
+      sk.opReadyAt = this.time + (!dual && sk.usesManualChecks ? this._manualStartDelay : this.flags.startOpCooldown);
+      if (dual) sk._rangeReadyAt = this.time + this._manualStartDelay;
+    }
     // keepSp (突袭 "保留技力"): the SP / charges before the jump — not for a skill that costs no SP (spCost 0, the
     // deploy-timed skills), which reset() just re-armed as at every deployment: the retreat ended it, so its snapshot
     // holds 0 charges, and writing that back took the charge 伊内丝 S3's deploy hook casts with (community report:
