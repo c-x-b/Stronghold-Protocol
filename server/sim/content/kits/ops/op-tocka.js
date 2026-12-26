@@ -419,7 +419,7 @@ export default {
         for (let i = 0; i < targets.length; i++) {
           const e = targets[i];
           if (e === main) continue;
-          if (impact && (!e.alive || e.hidden || e.deploySeq !== impact.lives[i] || e.s.flags.untargetable
+          if (impact && (!e.alive || !e.deployed || e.hidden || e.deploySeq !== impact.lives[i] || e.s.flags.untargetable
             || enemyStealthed(e) || !beforeSnowHit(battle, unit, e, cachedAtk))) continue;
           battle.dealDamage(unit, e, { amount: unit.s.atk * scale, type, isAttack: true, isSplash: true, isSkill: !!hc.isSkill,
             attackId: hc.attackId, tags: ['talent', 'tocka:snow'] });
@@ -541,11 +541,16 @@ export default {
                   if (target.alive || target.deploySeq !== seq || u._lifeSeq !== life || !up(u)) return;
                   snowBurst(b, u, target, info, snowAtk, snapshot(b, projectile.tx, projectile.ty));
                 },
-                beforeProjectileHit(b, u, victim) {
+                beforeProjectileHit(b, u, victim, info) {
                   if (victim !== target || victim.deploySeq !== seq) return false;
                   if (u._lifeSeq !== life) return true;
                   // Find colliders once, before a lethal main hit can spawn more enemies.
                   impact = snapshot(b, victim.x, victim.y);
+                  // The trace supplies the centre, not a guaranteed hit on an unselectable victim.
+                  if (!victim.deployed || !impact.targets.includes(victim)) {
+                    snowBurst(b, u, victim, info, snowAtk, impact);
+                    return false;
+                  }
                   return beforeSnowHit(b, u, victim, snowAtk);
                 },
                 onEachHit(b, u, victim, hc) {

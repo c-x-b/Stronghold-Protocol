@@ -66,6 +66,22 @@ test('snow arrows overlap circular and rectangular colliders on arrival, includi
   }
 });
 
+test('snow arrows still reach nearby enemies when the trace target becomes unselectable', () => {
+  for (const flag of ['untargetable', 'stealth']) {
+    const { b, u, spawn, shoot, hits, fly, check } = field();
+    const main = spawn(2), near = spawn(2.1);
+    b.addBuff(u, { key: 'tocka:snow' });
+    shoot(main);
+    fly(2);
+    b.addBuff(main, { key: flag, flags: { [flag]: true } });
+    fly(5);
+    assert.deepEqual(hits.map(h => h.target.id), [near.id]);
+    assert.ok(!main.hasBuff('weaken') && !main.hasBuff('tocka:snow:' + u.id));
+    assert.ok(near.hasBuff('weaken') && near.hasBuff('tocka:snow:' + u.id));
+    check();
+  }
+});
+
 test('a lethal snow impact snapshots nearby lives before damage and rechecks eligibility', () => {
   const { u, b, spawn, hits, shoot, fly, check } = field();
   const main = spawn(2), entered = spawn(4), replaced = spawn(2.2), hidden = spawn(2.3);
