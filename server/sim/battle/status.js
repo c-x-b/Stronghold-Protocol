@@ -155,6 +155,9 @@ export class BattleStatus {
   }
 
   _tickBuffs(dt) {
+    // A command received on mode entry runs in its holder's next late-enable pass.
+    const rebuild = this._lateRebuild;
+    if (rebuild) delete this._lateRebuild;
     const late = this._lateDevour;
     let units = this.units;
     if (late) {
@@ -238,6 +241,11 @@ export class BattleStatus {
         if (solo && solo === u._lateSolo) {
           const life = u._lifeSeq;
           this._safe(solo, 'lateSolo', u);
+          if (!u.alive || !u.deployed || u._lifeSeq !== life) continue;
+        }
+        if (rebuild?.has(u)) {
+          const life = u._lifeSeq;
+          this._safe(rebuild.get(u), 'lateRebuild', u);
           if (!u.alive || !u.deployed || u._lifeSeq !== life) continue;
         }
         if (late && late.targets.has(u)) {

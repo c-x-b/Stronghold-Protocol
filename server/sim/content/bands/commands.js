@@ -16,7 +16,18 @@ const MARKS = {
     battle.on('death', c => {
       if (c.unit === unit && left > 0 && reviveNow(battle, c, 'command')) left--;
     }, { priority: 12 });
-    if (p.start_dead) battle.on('battleStart', () => { if (onField(unit)) battle.kill(unit); });
+    if (!p.start_dead) return;
+    if (regulationWave(battle) && !unit.def.standInFor && !unit.def.diyFor
+      && battle.data.raw.chess?.[unit.defId]?.charId === unit.def.charId && unit.def.charId) {
+      battle.on('normalModeStart', () => {
+        if (!onField(unit)) return;
+        const life = unit._lifeSeq;
+        const pending = battle._lateRebuild ??= new Map();
+        pending.set(unit, () => {
+          if (onField(unit) && life === unit._lifeSeq) battle.kill(unit);
+        });
+      }, { once: true });
+    } else battle.on('battleStart', () => { if (onField(unit)) battle.kill(unit); });
   },
   act1autochess_band17_buff(battle, ps, mark, p) {
     const unit = ps.units.find(u => u.uid === mark.uid && isOp(u));
