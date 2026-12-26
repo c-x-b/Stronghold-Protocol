@@ -152,3 +152,51 @@ test('an all-air group takes no burst on the current board only', () => {
     check();
   }
 });
+
+test('the independent doll reads its ATK, motion and proximity on its seventh buff update', () => {
+  const { b, spawn, cast, step, check } = field();
+  const target = col => spawn('enemy_1046_agent', { pos: [10, col], mods: { speedMul: 0, hpMul: 100 } });
+  const out = target(5), into = target(8), flying = target(5), landing = target(5);
+  b.addBuff(landing, { key: 'hover', flags: { float: true } });
+  const hits = [];
+  b.on('damaged', ({ source, target: e, dmg }) => { if (source?.defId === token && dmg.type === 'arts') hits.push([e.id, dmg.amount]); });
+  const doll = cast();
+  b.applyStatus(doll, 'stun', { duration: 1 });
+  step(6);
+  assert.deepEqual(hits, []);
+  assert.equal(doll.findBuff('kazema_standin[damage]').timeLeft * 2 ** 32, 832);
+  out.x = 8;
+  into.x = 5;
+  b.addBuff(flying, { key: 'hover', flags: { float: true } });
+  b.removeBuff(landing, 'hover');
+  b.addBuff(doll, { key: 'changed', mods: { atkPct: 0.2 } });
+  step();
+  assert.ok(!doll.canAct);
+  assert.deepEqual(hits.map(h => h[0]), [into.id, landing.id]);
+  for (const [, amount] of hits) close(amount, 633 * 1.9 * 2.75);
+  step(9);
+  assert.equal(hits.length, 2);
+  check();
+});
+
+test('removing a doll or its marker cannot trigger its old expiry after the next cast', () => {
+  for (const reason of ['dead', 'removed', 'ended']) {
+    const { u, b, spawn, cast, step, hits, check } = field();
+    spawn('enemy_1046_agent', { pos: [10, 5], mods: { speedMul: 0, hpMul: 100 } });
+    const doll = cast();
+    step(6);
+    if (reason === 'dead') b.kill(doll);
+    else if (reason === 'removed') b.removeBuff(doll, 'kazema_standin[damage]');
+    else u.skill.end('test');
+    step();
+    assert.deepEqual(hits, []);
+    if (u.skill.active) u.skill.end('test');
+    const second = cast();
+    assert.notEqual(second, doll);
+    step(6);
+    assert.deepEqual(hits, []);
+    step();
+    assert.deepEqual(hits.map(h => h[0]), ['arts']);
+    check();
+  }
+});

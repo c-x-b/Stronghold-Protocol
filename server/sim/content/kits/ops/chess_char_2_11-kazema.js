@@ -44,7 +44,8 @@ export default {
           if (!doll) return;
           // The skill applies its own ATK modifier to the spawned token before
           // its talent reads ATK. The owner's substitute form is a separate path.
-          if (regular(battle, unit) && skill.id === 'skchr_kazema_2' && doll.defId === 'token_10022_kazema_shadow') {
+          const independent = regular(battle, unit) && skill.id === 'skchr_kazema_2' && doll.defId === 'token_10022_kazema_shadow';
+          if (independent) {
             if (!up(doll)) return;
             if (!up(unit) || !skill.active) {
               battle.retreat(doll, { reason: 'expired', permanent: true });
@@ -54,7 +55,16 @@ export default {
           }
           unit.mem.doll = doll;
           battle.fx('summon', { x: doll.x, y: doll.y, id: doll.id, token: tokId });
-          origami(battle, doll, doll.s.atk, regular(battle, unit));
+          if (independent) {
+            // Only the independent token carries the timed buff. Its action
+            // reads live stats and targets at expiry, after seven fixed updates.
+            battle.addBuff(doll, {
+              key: 'kazema_standin[damage]', duration: Math.fround(0.2),
+              onExpire() {
+                if (up(doll) && unit.mem.doll === doll) origami(battle, doll, doll.s.atk, true);
+              },
+            });
+          } else origami(battle, doll, doll.s.atk, regular(battle, unit));
         },
         onEnd({ battle, unit }) {
           const d = unit.mem.doll;
