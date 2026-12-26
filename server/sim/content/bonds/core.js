@@ -33,7 +33,7 @@
 // Tiers: a bond's upper tier is reached when count ≥ the blackboard threshold (power_bond_char_cnt / ex_bond_char_cnt)
 // or the bond's tier index says so. Members = support.isMember (own bonds, 变形同构体, 调和 enjoying core bonds).
 // Live layers: effects that read L at a moment (stack duration, ammo, deploy buffs, proc damage, cold multiplier) read
-// the live value; standing buffs (炎 ATK, 维多利亚, 阿戈尔 HP, 卡西米尔 cap) are refreshed one tick after a `bondLayersChanged` notification.
+// the live value. Standing buffs refresh on layer changes except the V3.1.1 Aegir and Kazimierz personal timers.
 // Two players in one field: everything is per player (own members, own deployments); the 谢拉格 wind and 炎佑 act on
 // every enemy of the field (debuffs on shared enemies help both, research 06 §8.6).
 // Hook priorities: 拉特兰 skillStart −10 (after kits' own ammo changes), 阿戈尔 death 11 (5-tier revive, before 不屈's
@@ -693,21 +693,40 @@ function installSiracusa(battle, pid, bb, members) {
 // 卡西米尔
 
 function installKazimierz(battle, pid, bb, members) {
-  const st = { deploys: 0 };
-  const apply = () => {
+  let deploys = 0;
+  const attackBonus = () => {
     const cap = num(bb.base_max_atk_when_born, 0) + num(bb.max_atk_when_born_per_stack, 0) * S.bondLayers(battle, pid, 'kazimierzShip');
-    const bonus = Math.max(0, Math.min(cap, st.deploys * num(bb.atk_when_born, 0)));
-    if (!(bonus > 0)) return;
-    for (const u of members) S.passiveBuff(battle, u, 'bond:kazimierz', S.directMods({ atk: bonus }));
+    return Math.max(0, Math.min(cap, deploys * num(bb.atk_when_born, 0)));
   };
-  // an operator fielded during the battle (规程 bench / garrison switch) is a member by its own deployment
   S.onLateMember(battle, pid, 'kazimierzShip', members);
-  battle.on('deploy', ({ unit }) => {
-    if (!S.isOp(unit) || unit.ownerId !== pid) return;
-    st.deploys++;
-    apply();
-  });
-  onLayers(battle, pid, 'kazimierzShip', apply);
+  if (regulationWave(battle) && S.playerBondRecord(battle, pid, 'kazimierzShip')?.effectId === 'bondeffect_kazimierz_2') {
+    // ON_BUFF_START counts the eligible operator before checking membership.
+    // A tile move retains the existing holder. Each beneficiary reads both live
+    // inputs on its first buff update, then every second on its own clock.
+    battle.on('deploy', ({ unit, move }) => {
+      if (move || !S.isOp(unit) || unit.ownerId !== pid || !S.onField(unit) || unit.s.flags.untargetable) return;
+      deploys++;
+      if (!members.includes(unit)) return;
+      watchBond(battle, unit, 1, (u) => {
+        const mods = S.directMods({ atk: attackBonus() });
+        const old = u.findBuff('bond:kazimierz')?.mods;
+        if (old && old.atkPct === mods.atkPct && old.atkMul === mods.atkMul) return;
+        battle.addBuff(u, { key: 'bond:kazimierz', mods });
+      });
+    });
+  } else {
+    const apply = () => {
+      const bonus = attackBonus();
+      if (!(bonus > 0)) return;
+      for (const u of members) S.passiveBuff(battle, u, 'bond:kazimierz', S.directMods({ atk: bonus }));
+    };
+    battle.on('deploy', ({ unit }) => {
+      if (!S.isOp(unit) || unit.ownerId !== pid) return;
+      deploys++;
+      apply();
+    });
+    onLayers(battle, pid, 'kazimierzShip', apply);
+  }
   if (!reached(battle, pid, 'kazimierzShip', bb.power_bond_char_cnt)) return;
   const iv = num(bb.damage_interval, 0), radius = num(bb.range_radius, 0), scale = num(bb.damage_atk_scale, 0), stun = num(bb.stun, 0);
   if (iv > 0 && scale > 0) {
