@@ -7,6 +7,7 @@
 
 import { regulationWave } from '../../battle/waveTiming.js';
 import { hypot, sin, cos } from '../../detmath.js';
+import { PrecisePeriodicTimer, fpFromFloat, Q32_STEP } from '../../periodicTimer.js';
 import { swingPlan } from "../../attackClock.js";
 import { ALLY_COLLIDER_RADIUS, PROJECTILE_SPEEDS, MOVE_SCALE, TICK } from '../../constants.js';
 import { canTargetAlly, areaSelectable } from '../../targeting.js';
@@ -212,12 +213,36 @@ function kitSnsbr(ab) {
   }];
 }
 
+// These stationary SimpleProjectiles select at the end of their lifetime. Keep
+// the original attack value and death position, not a list of targets.
+function iceBlast(b, e, lifetime, resolve) {
+  const { x, y } = e, atk = e.s.atk;
+  const shot = b.projectiles.add({ from: e, source: e, speed: 0, visual: 'none', onHit: () => resolve(x, y, atk) });
+  shot.stationarySteps = Math.ceil(fpFromFloat(lifetime) / Q32_STEP);
+}
+
 /** 冰爆源石虫·α: the 冰爆源石虫 death blast. boom.freeze is the cold duration. Radius is rawRangeRadius. */
-function kitSnslime(ab, e) {
+function kitSnslime(ab, e, b) {
   const scale = tv(ab, 'boom.atk_scale', 0);
   const cold = tv(ab, 'boom.freeze', 0);
   const raw = e.def && e.def.raw && e.def.raw.stats && e.def.raw.stats.rawRangeRadius;
   const r = typeof raw === 'number' && raw > 0 ? raw : undefined;
+  if (regulationWave(b) && e.defId === 'enemy_1067_snslime_2' && e.def.raw === b.data.raw.enemies?.[e.defId]) {
+    return [{
+      sil: true,
+      death(c) {
+        if (c.reason !== 'killed') return;
+        iceBlast(b, e, 1, (x, y, atk) => {
+          b.fx('explode', { x, y, r, kind: 'deathBoom', id: e.id });
+          for (const u of areaAllies(b, e, x, y, r)) {
+            if (u.isFlying) continue;
+            hurt(b, e, u, atk * scale, 'phys');
+            if (cold > 0 && u.alive) b.applyStatus(u, 'cold', { duration: cold, source: e });
+          }
+        });
+      },
+    }];
+  }
   return [deathBoom({ scale, r, status: cold > 0 ? { key: 'cold', dur: cold } : null })];
 }
 
@@ -233,12 +258,17 @@ function kitKrgrg(ab) {
       sil: true,
       death(c, b, e) {
         if (c.reason !== 'killed') return;
-        for (const u of areaAllies(b, e, e.x, e.y, BOOM_RADIUS)) {
-          if (scale > 0) hurt(b, e, u, e.s.atk * scale, 'arts');
-          if (!u.alive) continue;
-          if (cold > 0) b.applyStatus(u, 'cold', { duration: cold, source: e });
-          if (freeze > 0 && u.alive) b.applyStatus(u, 'freeze', { duration: freeze, source: e });
-        }
+        const explode = (x, y, atk) => {
+          for (const u of areaAllies(b, e, x, y, BOOM_RADIUS)) {
+            if (scale > 0) hurt(b, e, u, atk * scale, 'arts');
+            if (!u.alive) continue;
+            if (cold > 0) b.applyStatus(u, 'cold', { duration: cold, source: e });
+            if (freeze > 0 && u.alive) b.applyStatus(u, 'freeze', { duration: freeze, source: e });
+          }
+        };
+        if (regulationWave(b) && e.defId === 'enemy_1191_krgrg_2' && e.def.raw === b.data.raw.enemies?.[e.defId]) {
+          iceBlast(b, e, 1.2, explode);
+        } else explode(e.x, e.y, e.s.atk);
       },
     },
     {
