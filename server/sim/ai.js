@@ -1552,7 +1552,7 @@ function enemyAttack(b, e, due) {
   e.lastAttackAt = b.time;
   e.stats.attacks++;
   const attackId = ++b._attackSeq;
-  skillTurn?.onSpell?.(attackId);
+  skillTurn?.onSpell?.();
   const type = dmgType === 'heal' ? 'arts' : dmgType;
   // (a shot is 远程途径 whether the client gives it a projectile or not: flightOf's rule, `sw.clip`)
   const rangedShot = radius > 0 && !(e.blockedBy && targets[0] === e.blockedBy && radius < 1);
@@ -1572,7 +1572,8 @@ function enemyAttack(b, e, due) {
     // 固定为01"): what only 近战途径 damage triggers skips it (薇薇安娜's 散华 护盾, kits/ops/op-vvana.js)
     const hit = (tt, isProjectile = false) => {
       if (!tt || !tt.alive || !e.alive && !rangedShot) return;
-      b.dealDamage(e, tt, { amount: e.s.atk * (e.profile?.atkScale ?? 1), type, isAttack: true, attackId, isProjectile });
+      const atk = skillTurn?.atkPct ? e.readAttackWithBonus(skillTurn.atkPct) : e.s.atk;
+      b.dealDamage(e, tt, { amount: atk * (e.profile?.atkScale ?? 1), type, isAttack: true, attackId, isProjectile });
     };
     if (flight) b.addProjectile({ from: e, target: t, ...flight, visual: 'enemy', source: e, onHit: (p) => hit(p.target, true) });
     else hit(t);

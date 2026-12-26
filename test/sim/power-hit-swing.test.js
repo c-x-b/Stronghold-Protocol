@@ -163,3 +163,48 @@ test('other versions and non-regular fields retain the ordinary attack event', (
     check();
   }
 });
+
+test('PowerHit adds 80 percentage points to ATK before final additions', () => {
+  for (const shelter of [false, true]) {
+    const { b, e, a, hits, step, check } = field();
+    const base = e.base.atk;
+    const factor = shelter ? 2.5 : 1;
+    if (shelter) b.addBuff(a, { key: 'trap_sheltr_mode_0[effect]', persist: true });
+    step(58);
+    b.addBuff(e, { key: 'late', mods: { atkFlat: 50, atkPct: 0.5, atkFinal: 100, atkMul: 1.25 } });
+    const plain = ((base + 50) * 1.5 + 100) * 1.25;
+    const power = ((base + 50) * 2.3 + 100) * 1.25;
+    step();
+    assert.equal(hits[0][0], 58);
+    assert.ok(Math.abs(hits[0][1] - power * factor) < 1e-8);
+    assert.equal(e.s.atk, plain);
+    step(150);
+    assert.deepEqual(hits[1], [208, plain * factor]);
+    check();
+  }
+});
+
+test('an interrupted PowerHit cannot leak its bonus into a silenced normal attack', () => {
+  const { b, e, hits, step, check } = field();
+  b.addBuff(e, { key: 'attack', mods: { atkPct: 0.5 } });
+  step(58);
+  b.applyStatus(e, 'stun', { duration: 0.2 });
+  b.applyStatus(e, 'silence', { duration: 2 });
+  step(35);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0][1], 1350 * 1.5);
+  step(190);
+  assert.equal(hits.length, 2);
+  assert.ok(Math.abs(hits[1][1] - 3105) < 1e-8);
+  check();
+});
+
+test('other rulesets retain the pre-DEF scale on the full attack', () => {
+  for (const opts of [{ round: 14 }, { modeId: 'mode_multi_normal' }, { version: 'act3autochess@V3_1' }]) {
+    const { b, e, hits, step, check } = field(opts);
+    b.addBuff(e, { key: 'attack', mods: { atkPct: 0.5 } });
+    step(21);
+    assert.deepEqual(hits, [[20, 1350 * 1.5 * 1.8]]);
+    check();
+  }
+});

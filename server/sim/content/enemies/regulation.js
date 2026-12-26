@@ -89,7 +89,7 @@ function skillSwing(b, e, sk, targets, event, clip) {
 /** 战线推进者: PRTS 强击 grants one mark on entry and on release. enemy_chghmr_t separately checks the
  * target's shelter buff for AtkScaleUp. The mark and passive are not silenceable, PowerHit is.
  * PowerHit takes its input target at start and removes the mark on ON_SPELL_ON.
- * [ASSUMED] An interruption before that event leaves the mark available. Keep the pre-DEF approximation. */
+ * [ASSUMED] An interruption before that event leaves the mark available. */
 function kitChghmr(ab) {
   const sheltr = tv(ab, 'DmgUp.sheltr_atk_scale', 2.5);
   const atk = bb(ab.sk.PowerHit, 'atk', 0.8);
@@ -103,19 +103,17 @@ function kitChghmr(ab) {
         return {
           ...skillSwing(b, e, ab.sk.PowerHit, [target], 57, 83),
           life: target._lifeSeq ?? target.deploySeq,
-          onSpell(id) { a.armed = false; a.powerId = id; },
+          // enemy_chghmr_buff grants ATK MULTIPLIER for this cast, before final ATK additions.
+          atkPct: atk,
+          onSpell() { a.armed = false; },
         };
       };
     },
     unblocked(c, b, e, a) { a.armed = true; },
     hitOut(c, b, e, a) {
       if (!c.dmg.isAttack) return;
-      const selected = e.profile.beginSkillTurn
-        ? a.powerId != null && a.powerId === c.dmg.attackId
-        : a.armed && !e.s.flags.silence;
-      if (selected) {
-        if (e.profile.beginSkillTurn) a.powerId = null;
-        else a.armed = false;
+      if (!e.profile.beginSkillTurn && a.armed && !e.s.flags.silence) {
+        a.armed = false;
         c.dmg.amount *= 1 + atk;
       }
       if (c.target.findBuff('trap_sheltr_mode_0[effect]')) c.dmg.amount *= sheltr;
