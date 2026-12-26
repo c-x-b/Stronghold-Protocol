@@ -157,3 +157,31 @@ test('Greyy Alter outside regular rounds still has two staggered aftershocks', (
   assert.equal(hits.length, 3);
   check();
 });
+
+test('Greyy Alter S2 checks motion on every pulse before damage or a slow roll', () => {
+  for (const round of [11, 14]) {
+    const { b, u, spawn, castHits, hits, step, check } = field('2_14', { round, skillIndex: 1 });
+    u.atkCd = 9999;
+    const ground = spawn(2), air = spawn(2.25);
+    air.motion = 'FLY';
+    b._buildEnemyIndex();
+    let rolls = 0;
+    b.rng.chance = () => { rolls++; return false; };
+    assert.ok(u.skill.activate('test', { free: true }));
+    castHits(u);
+    const ids = () => hits.filter(h => h.dmg.tags.includes('greyy2:ball')).map(h => h.target.id);
+    assert.deepEqual(ids(), round === 11 ? [ground.id] : [ground.id, air.id]);
+    assert.equal(rolls, ids().length);
+    if (round === 11) {
+      b.kill(ground);
+      step(45);
+      assert.deepEqual(ids(), [ground.id]);
+      assert.equal(rolls, 1);
+      air.motion = 'WALK';
+      step(45);
+      assert.deepEqual(ids(), [ground.id, air.id]);
+      assert.equal(rolls, 2);
+    }
+    check();
+  }
+});
