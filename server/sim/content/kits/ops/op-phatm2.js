@@ -251,15 +251,29 @@ function cageBlock(battle, cage, regular, refresh = false) {
     // A forced search clears every old contact before testing the cage itself.
     battle.removeBuff(cage, 'cage:block');
     battle.releaseBlocked(cage);
+  }
+  if (regular) {
     if (!up(cage) || cage.deploySeq !== seq || cage.s.flags.noBlock || cage.s.flags.sleep) return 0;
     cage.hp = cage.s.maxHp;
   }
   const held = cage.blocking;
-  let added = 0;
-  for (const e of battle.enemies) {
-    if (!e.alive || e.hidden || e.blockedBy || !inCageReach(cage, e, regular)) continue;
+  const eligible = e => {
+    if (!e.alive || e.hidden || e.blockedBy || !inCageReach(cage, e, regular)) return false;
     const f = e.s.flags;
-    if (f.unblockable || f.levitate || f.fear || f.sleep) continue;
+    return !f.unblockable && !f.levitate && !f.fear && !f.sleep;
+  };
+  // _SearchBlockee collects candidates first. A contact callback can invalidate
+  // a later candidate, but cannot append a new one to this search.
+  const lives = regular ? new Map() : null;
+  if (lives) for (const e of battle.enemies) if (eligible(e)) lives.set(e, e.deploySeq);
+  let added = 0, weight = 0;
+  for (const e of lives ? lives.keys() : battle.enemies) {
+    if ((lives && lives.get(e) !== e.deploySeq) || !eligible(e)) continue;
+    if (regular) {
+      // AddBlockee already reads the capacity including this enemy.
+      weight += e.blockWeight ?? 1;
+      battle.addBuff(cage, { key: 'cage:block', mods: { blockCnt: weight } });
+    }
     e.blockedBy = cage;
     cage.blocking.push(e);
     e.moving = false;
@@ -267,11 +281,11 @@ function cageBlock(battle, cage, regular, refresh = false) {
     if (battle.hasHook('blocked')) battle.emit('blocked', { blocker: cage, enemy: e });
     if (regular && (!up(cage) || cage.deploySeq !== seq || cage.blocking !== held)) return 0;
   }
-  if (added) {
+  if (added && !regular) {
     let w = 0;
     for (const e of cage.blocking) w += e.blockWeight ?? 1;
     battle.addBuff(cage, { key: 'cage:block', mods: { blockCnt: w }, persist: true, allowDead: true });
-    if (!rebuild) cage.hp = cage.s.maxHp;
+    cage.hp = cage.s.maxHp;
   }
   return added;
 }

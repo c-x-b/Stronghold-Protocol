@@ -151,7 +151,7 @@ test('S3 cage uses the same single-precision inclusive radius on first capture a
   }
 });
 
-test('an interrupted cage search stops before attaching any new contacts to a replacement', () => {
+test('a destroyed cage no longer attaches contacts during the same search', () => {
   for (const refresh of [false, true]) {
     const { b, cage, first, spawn, burst, check } = field();
     const anchor = refresh ? first : spawn();
@@ -162,8 +162,7 @@ test('an interrupted cage search stops before attaching any new contacts to a re
     b.on('blocked', ({ blocker, enemy }) => {
       if (enemy !== anchor) return;
       changed = true;
-      b.releaseBlocked(blocker);
-      blocker.deploySeq++;
+      b.retreat(blocker, { permanent: true });
     });
     burst(anchor);
     assert.ok(changed);
@@ -190,5 +189,44 @@ test('cages outside regulation keep tile-based contact on spawn and refresh', ()
     assert.equal(near.blockedBy, null);
     assert.equal(corner.blockedBy, h.cage);
     h.check();
+  }
+});
+
+test('S3 cage publishes each added weight before registration and clears it before release', () => {
+  for (const gold of [false, true]) {
+    const seen = [];
+    const { first, burst, cage, check } = field({ gold, beforeFirst({ b, spawn }) {
+      spawn().blockWeight = 2;
+      b.on('blocked', ({ blocker }) => seen.push(blocker.s.blockCnt));
+      b.on('unblocked', ({ blocker }) => seen.push(blocker.s.blockCnt));
+    } });
+    assert.deepEqual(seen, [1, 3]);
+    burst(first);
+    assert.deepEqual(seen, [1, 3, 0, 0, 1, 3]);
+    assert.equal(cage.s.blockCnt, 3);
+    check();
+  }
+});
+
+test('a registration callback cannot add a new enemy or carry the search into another cage life', () => {
+  for (const replace of [false, true]) {
+    const { first, b, cage, spawn, burst, check } = field();
+    const next = spawn(), replacement = spawn();
+    let late;
+    b.on('blocked', ({ blocker, enemy }) => {
+      if (enemy !== first) return;
+      late = spawn();
+      replacement.deploySeq++;
+      if (replace) {
+        blocker.deploySeq++;
+        b.releaseBlocked(blocker);
+      }
+    });
+    burst(first);
+    assert.equal(late.blockedBy, null);
+    assert.equal(replacement.blockedBy, null);
+    assert.equal(next.blockedBy, replace ? null : cage);
+    assert.equal(cage.s.blockCnt, replace ? 1 : 2);
+    check();
   }
 });
