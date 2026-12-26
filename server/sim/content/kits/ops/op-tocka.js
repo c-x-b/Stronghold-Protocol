@@ -13,9 +13,8 @@
 // - Trigger effects (触发型效果), shared by the three skills: a one-time effect she places on an ally operator, held there as
 //   a buff `tocka:<s1|s2|s3>:<her id>` until its condition is met; then it fires once and is gone (`fire`). One per kind
 //   and 冻河 on a holder, so two 冻河 each place their own [ASSUMED for S1 / S3; S2 per PRTS "不同冻河间…互相独立"].
-//   [ASSUMED] An effect leaves the field with its holder (a holder's buffs go with it; nothing transfers), and stays on
-//   its holder when 冻河 leaves (an applied buff outlives its source; no PRTS note says otherwise) — while she is away its
-//   firing gives no talent part and S3's effect finds no one to move to.
+//   Held effects leave with the holder. The regular S3 trigger is also a child of the source's passive,
+//   unlike its already granted ATK bonuses. Other modes retain their effects across source exits [ASSUMED].
 // - T1 夜的哑然 "自身的触发型效果触发时回复2点技力，并为攻击范围内一名友方干员治疗攻击力100%的生命" (t0 sp / heal_scale): each
 //   firing gives her `sp` SP (none while S3 runs: no SP during a timed skill) and heals heal_scale × her ATK on the injured
 //   ally operator of her range with the lowest HP ratio, then the latest created [ASSUMED: S1's order; none injured ⇒ no
@@ -166,10 +165,16 @@ function spRatio(u) {
   return cap > 0 ? sk.spTotal / cap : 0;
 }
 
+function lostSource(buff) {
+  const { tocka, sourceLife } = buff.data;
+  return sourceLife != null && (!up(tocka) || tocka._lifeSeq !== sourceLife);
+}
+
 /** Fire a held trigger effect once: off its holder first (一次性), then what it does (`data.fire`). */
 function fire(battle, holder, buff, ctx) {
   if (!buff || !holder.buffs.includes(buff)) return false;
   battle.removeBuff(holder, buff);
+  if (lostSource(buff)) return false;
   buff.data.fire(battle, holder, ctx);
   return true;
 }
@@ -180,7 +185,8 @@ function heldEffect(battle, tocka, kind) {
   for (const a of battle.allyUnits) {
     if (!a.alive || !a.deployed) continue;
     const buff = a.findBuff(key);
-    if (buff) return { holder: a, buff };
+    if (buff && lostSource(buff)) battle.removeBuff(a, buff);
+    else if (buff) return { holder: a, buff };
   }
   return null;
 }
@@ -209,7 +215,16 @@ function installShared(battle) {
     battle.on('skillStart', ({ unit }) => {
       for (const b of unit.buffs.slice()) if (b.data && b.data.tockaOn === 'skillStart') fire(battle, unit, b, { reason: 'skillStart' });
     });
-    battle.on('death', ({ unit }) => syncAutoOpen(unit));
+    battle.on('death', ({ unit }) => {
+      syncAutoOpen(unit);
+      // A higher-priority exit callback can already have placed a new trigger on the same UID.
+      if (!isOp(unit) || !timedGift(battle, unit)) return;
+      const key = effectKey('s3', unit);
+      for (const ally of battle.allyUnits) {
+        const held = ally.findBuff(key);
+        if (held && lostSource(held)) battle.removeBuff(ally, held);
+      }
+    });
   });
 }
 
@@ -346,6 +361,7 @@ export default {
         // discards its phase. A failed skill or SP check still spends the tick.
         const timer = new PrecisePeriodicTimer(Q32_ONE);
         const life = tocka._lifeSeq;
+        if (!tocka.form && life != null) buff.data.sourceLife = life;
         buff.onTick = () => {
           if (timer.advance() && up(tocka) && tocka._lifeSeq === life && tocka.skill.active && tocka.skill.id === S3) {
             holder.skill?.gainSp(num(b3.bonus_sp), 'skill', false, { deployment: holder.deploySeq });

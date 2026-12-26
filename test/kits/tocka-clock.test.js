@@ -215,3 +215,61 @@ test('the old timer still drops the eleventh increment on update 330 outside reg
     assert.equal(b.errorCount, 0);
   }
 });
+
+test('S3 triggers belong to the source life, including an immediate same-UID return', () => {
+  for (const reason of ['killed', 'retreat', 'reentry']) {
+    const { u, a, next, b, step, gains } = field();
+    const key = 'tocka:s3:' + u.id;
+    assert.ok(a.findBuff(key));
+    if (reason === 'reentry') b.on('death', ({ unit }) => {
+      if (unit !== u) return;
+      b.redeploy(u);
+      b.emit('skillStart', { unit: a });
+    }, { priority: 90 });
+    next.hp = 1;
+    if (reason === 'retreat') b.retreat(u);
+    else b.kill(u);
+    if (reason === 'reentry') assert.ok(u.alive);
+    assert.ok(!a.findBuff(key) && !next.findBuff(key));
+    assert.ok(!a.findBuff('tocka:s3:atk:' + u.id));
+    assert.ok(!u.findBuff('tocka:snow'));
+    assert.equal(next.hp, 1);
+    step(30);
+    assert.deepEqual(gains, []);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('only the exiting S3 passive loses its trigger, earned bonuses continue', () => {
+  const { b, a, next, u, unit, step } = field({ pair: true });
+  const other = unit(4);
+  const key = 'tocka:s3:' + u.id;
+  const atk = 'tocka:s3:atk:' + u.id;
+  next.skill.setSpTotal(next.skill.spCost);
+  u.skill.end('duration');
+  b.applyStatus(u, 'stun', { duration: 1 });
+  assert.ok(a.findBuff(key));
+  b.emit('skillStart', { unit: a });
+  assert.ok(a.findBuff(atk) && next.findBuff(key));
+  b.retreat(u);
+  assert.ok(!next.findBuff(key) && next.findBuff('tocka:s3:' + other.id));
+  step(31);
+  assert.ok(a.findBuff(atk)?.mods.atkPct > 0);
+  assert.equal(b.errorCount, 0);
+});
+
+test('a departed holder cannot transfer, and legacy S3 keeps its source-exit behavior', () => {
+  for (const round of [9, 14]) {
+    const { b, u, a, next } = field({ round });
+    const key = 'tocka:s3:' + u.id;
+    if (round === 14) {
+      b.retreat(u);
+      assert.ok(a.findBuff(key));
+    } else {
+      b.retreat(a);
+      assert.ok(!a.findBuff(key) && !next.findBuff(key));
+      b.retreat(u);
+    }
+    assert.equal(b.errorCount, 0);
+  }
+});
