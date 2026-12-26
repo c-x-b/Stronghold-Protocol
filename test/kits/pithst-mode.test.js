@@ -236,8 +236,8 @@ test('bolts in flight keep their targets and speed through either mode switch', 
     step(2);
     assert.equal(!!sk.targetingOverride(), !skill);
     assert.deepEqual(moves.slice(0, shots.length), shots.map(() => [at + 1, b.dt]));
-    assert.ok(shots.every(p => p.speed === 10 && Math.abs(p.x - u.x - 2 * p.speed * b.dt) < 1e-9));
-    step(4); // six steps of 10/30 leave a positive remainder at this origin
+    assert.ok(shots.every(p => p.speed === 10 && p.x - u.x === 0.6666660308837891));
+    step(3); // still outside the arrival radius after five updates
     assert.ok(targets.every(t => t.hp === t.s.maxHp));
     step();
     assert.ok(targets.every(t => t.hp < t.s.maxHp));
@@ -347,4 +347,38 @@ test('another regular-board operator bolt also launches in coroutine resume and 
   step();
   assert.ok(target.hp < target.s.maxHp);
   assert.deepEqual(b.errors, []);
+});
+
+test('Pith checks the remaining 0.1 tiles after a fixed movement step in both modes', () => {
+  // Adjacent float32 target positions on either side of the reach boundary from x = 4.
+  for (const skill of [false, true]) for (const [col, first] of [[4.433332920074463, true], [4.433333396911621, false]]) {
+    const { b, step, targets } = aimed({ skill, col });
+    step();
+    const shots = b.projectiles.list.slice();
+    assert.deepEqual(shots.map(p => [p.speed, p.x, p.age]), targets.map(() => [10, 4, 0]));
+    step();
+    assert.ok(shots.every(p => p.x === 4.3333330154418945));
+    assert.ok(targets.every(t => (t.hp < t.s.maxHp) === first));
+    assert.equal(b.projectiles.list.length, first ? 0 : targets.length);
+    step();
+    assert.ok(targets.every(t => t.hp < t.s.maxHp));
+    assert.equal(b.projectiles.list.length, 0);
+    assert.deepEqual(b.errors, []);
+  }
+});
+
+test('Pith follows a moving target through the final reach check', () => {
+  const { b, step, targets: [t] } = aimed({ col: 5 });
+  step();
+  const [p] = b.projectiles.list;
+  assert.equal(p.age, 0);
+  step();
+  t.x = 5.4;
+  step(2);
+  assert.equal(t.hp, t.s.maxHp);
+  assert.equal(p.tx, t.x);
+  step();
+  assert.ok(t.hp < t.s.maxHp);
+  assert.equal(b.projectiles.list.length, 0);
+  assert.equal(b.errorCount, 0);
 });

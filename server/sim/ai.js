@@ -594,6 +594,8 @@ export function performAttack(b, u, prof, targets, opts = null) {
       const shotProf = tag ? { ...prof, tags: [...(prof.tags || []), tag] } : prof;
       // projectiles land even if the shooter died meanwhile (damage is credited to it)
       b.addProjectile({ from: u, target: t, ...flight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
+        regularTrace: opts?.windup > 0 && u.skill?.usesManualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
+          && t.side === 'enemy' && flight.speed === 10 && !!u.skill.spec.regularTrace,
         onHit: (c) => resolveHit(b, u, shotProf, c.target, info, c.x, c.y) });
     } else {
       resolveHit(b, u, prof, t, info, t.x, t.y);
