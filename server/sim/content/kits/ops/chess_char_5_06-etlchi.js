@@ -1,7 +1,7 @@
 // server/sim/content/kits/ops/chess_char_5_06-etlchi.js — 隐德来希 (char_4010_etlchi) kit, tier 5.
 // Conventions of the tier-5 kits: ../shared/tier5.js; kit contract and rules: ../README.md.
 
-import { damageAttackType, mitigate } from '../../../attack.js';
+import { damageAttackType, isHpLoss, mitigate } from '../../../attack.js';
 import {
   RING1, num, on, talent, talentRec, skillGrid, mods, dist, lazySkills, instantKind,
 } from '../shared/tier5.js';
@@ -109,15 +109,12 @@ export default {
         { install(battle, unit) { // 萃血
           const steal = num(t0['attack@steal_hp']), cap = num(t0['attack@steal_hp_max']);
           const dot = num(t0.magic_value), dotDur = num(t0.dot_duration, 5), iv = num(t0.interval, 1);
-          battle.on('deploy', (c) => { if (c.unit === unit) unit.mem.stolen = 0; }, { owner: unit });
-          battle.on('damaged', (c) => {
-            if (c.source !== unit || !c.dmg?.isAttack || c.type === 'element') return;
-            const e = c.target;
-            if (e.side !== 'enemy' || !e.alive || e.mem?.candleOwner || !on(unit)) return;
-            if (dot > 0) {
-              battle.addBuff(e, { key: `etlchi:dot:${unit.id}`, duration: dotDur, interval: iv, refresh: 'extend',
-                onTick: ({ unit: x }) => battle.dealDamage(unit, x, { amount: dot, type: 'arts', tags: ['talent', 'dot'] }) });
-            }
+          const regular = () => unit.manualChecks && unit.def.charId === 'char_4010_etlchi'
+            && !unit.def.standInFor && !unit.def.diyFor && !unit.form;
+          battle.on('deploy', (c) => {
+            if (c.unit === unit && (!c.move || !regular())) unit.mem.stolen = 0;
+          }, { owner: unit });
+          const stealHp = (e) => {
             const stolen = num(unit.mem.stolen);
             // (a boss sharing the match HP pool keeps its max HP: the pool is owned by the match)
             const n = Math.min(steal, cap - stolen, Math.floor(e.s.maxHp - 1)); // never below 1 max HP
@@ -132,6 +129,22 @@ export default {
               if (e.alive) e.hp = Math.min(hp0, e.s.maxHp);
               battle.addBuff(unit, { key: 'etlchi:gain', mods: { hpFlat: unit.mem.stolen } });
             }
+          };
+          // 萃血 [steal] checks the source before target injury. The independent [magic_dot] stays on damaged.
+          battle.on('damageBeforeApply', ({ source, target: e, dmg }) => {
+            if (source !== unit || !regular() || !on(unit) || dmg.cancel || isHpLoss(dmg)
+                || dmg.type === 'element' || dmg.type === 'elemental' || damageAttackType(dmg) === 'BUFF') return;
+            if (e.side === 'enemy' && e.kind === 'enemy' && e.alive && e.deployed && !e.mem?.candleOwner) stealHp(e);
+          }, { owner: unit });
+          battle.on('damaged', (c) => {
+            if (c.source !== unit || !c.dmg?.isAttack || c.type === 'element') return;
+            const e = c.target;
+            if (e.side !== 'enemy' || !e.alive || e.mem?.candleOwner || !on(unit)) return;
+            if (dot > 0) {
+              battle.addBuff(e, { key: `etlchi:dot:${unit.id}`, duration: dotDur, interval: iv, refresh: 'extend',
+                onTick: ({ unit: x }) => battle.dealDamage(unit, x, { amount: dot, type: 'arts', tags: ['talent', 'dot'] }) });
+            }
+            if (!regular()) stealHp(e);
           }, { owner: unit });
         } },
         { install(battle, unit) { // 重盈
