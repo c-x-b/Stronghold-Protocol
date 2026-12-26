@@ -45,18 +45,18 @@ test('neither Kaitou skill can add elemental damage to ordinary shots already in
   for (const grade of ['a', 'b']) for (const skillIndex of [0, 1]) for (const start of [2, 3, 4, 5, 6]) {
     const h = field({ grade, skillIndex });
     // Hold the selector until the desired release boundary, independent of empty polls.
-    h.u.atkCd = (start + 1) * h.b.dt;
+    h.u.atkCd = start * h.b.dt;
     h.step(start);
     h.target();
     h.step();
     assert.equal(h.u.swing.at, start + 19);
     h.step(24 - start);
     h.sk.gainSp(h.sk.spCost, 'test');
-    h.step(7);
+    h.step(9);
     // Vary arrival around the cast at 27 and the following mode switch.
     assert.deepEqual(h.starts, [27]);
     assert.deepEqual(h.attacks, [[start + 19, false]]);
-    assert.deepEqual(h.hits.filter(c => c.dmg.isAttack).map(c => [c.tick, c.dmg.isSkill]), [[start + 25, false]]);
+    assert.deepEqual(h.hits.filter(c => c.dmg.isAttack).map(c => [c.tick, c.dmg.isSkill]), [[start + 26, false]]);
     assert.deepEqual(h.bursts, []);
     h.check();
   }
@@ -71,7 +71,7 @@ test('the S2 volley reads each living target’s burst at impact', () => {
     assert.equal(h.b.projectiles.list.filter(p => p.source === h.u).length, 2);
     h.b.removeBuff(a, 'apoptosisBurst');
     h.b.dealElementDamage({ source: null, target: b, element: 'apoptosis', amount: 2000 });
-    h.step(6);
+    h.step(8);
     assert.equal(h.hits.filter(c => c.dmg.isAttack && c.dmg.isSkill).length, 2);
     assert.equal(h.bursts.length, 1);
     assert.equal(h.bursts[0][1], b.id);
@@ -113,14 +113,14 @@ test('forced attacks use their launch mode, while item riders and unrelated skil
     assert.ok(h.b.forceAttack(h.u, [e]));
     if (skillIndex === 0) performAttack(h.b, h.u, { ...h.u.profile }, [e]);
     h.b.dealDamage({ source: h.u, target: e, type: 'arts', amount: 100, isAttack: true, isSkill: true, attackType: 'ADDITION' });
-    h.step(6);
-    assert.deepEqual(h.bursts.map(([tick]) => tick), [34]);
+    h.step(8);
+    assert.deepEqual(h.bursts.map(([tick]) => tick), [36]);
     const riders = h.hits.filter(c => c.dmg.tags.includes('item'));
     assert.ok(riders.length > 0);
     assert.ok(riders.every(c => !c.dmg.tags.some(tag => tag.startsWith('kaitou:s'))));
     h.sk.stop();
     assert.ok(h.b.forceAttack(h.u, [e]));
-    h.step(6);
+    h.step(8);
     assert.equal(h.bursts.length, 1);
     h.check();
   }
@@ -141,7 +141,7 @@ test('lost targets fizzle and ending the skill prevents a launched shot from add
       h.b.retreat(h.u);
       assert.ok(h.b.redeploy(h.u));
     }
-    h.step(6);
+    h.step(8);
     assert.equal(h.hits.filter(c => c.dmg.isAttack).length, action === 'kill' ? 0 : 1);
     assert.equal(h.b.projectiles.list.length, 0);
     assert.deepEqual(h.bursts, []);
@@ -160,7 +160,7 @@ test('an in-flight S1 attack checks the current skill of its original deployment
   h.sk.stop();
   assert.ok(h.sk.activate('test', { free: true }));
   assert.equal(h.u._lifeSeq, life);
-  h.step(6);
+  h.step(8);
   assert.equal(h.bursts.length, 1);
   h.check();
 });
@@ -251,14 +251,14 @@ test('a move without leaving the field preserves the source of a launched skill 
     const life = h.u._lifeSeq;
     assert.ok(h.b.relocate(h.u, 11, 3));
     assert.equal(h.u._lifeSeq, life);
-    h.step(6);
+    h.step(8);
     assert.equal(h.bursts.length, 1);
     h.check();
   }
 });
 
 test('the skill must still be active at impact on either side of its natural end', () => {
-  for (const grade of ['a', 'b']) for (const skillIndex of [0, 1]) for (const stepsLeft of [5, 6, 7]) {
+  for (const grade of ['a', 'b']) for (const skillIndex of [0, 1]) for (const stepsLeft of [7, 8, 9]) {
     const h = field({ grade, skillIndex });
     const first = h.target();
     h.sk.gainSp(h.sk.spCost, 'test');
@@ -270,9 +270,9 @@ test('the skill must still be active at impact on either side of its natural end
     assert.ok(h.runUntil(() => h.sk.timeLeft <= threshold, 36));
     const e = h.target();
     assert.ok(h.b.forceAttack(h.u, [e]));
-    h.step(6);
-    assert.equal(h.sk.active, stepsLeft > 6);
-    assert.equal(h.bursts.length, stepsLeft > 6 ? 1 : 0);
+    h.step(8);
+    assert.equal(h.sk.active, stepsLeft > 8);
+    assert.equal(h.bursts.length, stepsLeft > 8 ? 1 : 0);
     h.check();
   }
 });
@@ -284,7 +284,7 @@ test('other release or mode rules retain their handling of ordinary in-flight sh
     assert.ok(h.b.forceAttack(h.u, [e]));
     h.sk.gainSp(h.sk.spCost, 'test');
     assert.ok(h.sk.activate('test'));
-    h.step(6);
+    h.step(8);
     assert.equal(h.bursts.length, 1);
     h.check();
   }

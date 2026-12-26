@@ -145,11 +145,11 @@ test('existing in-flight projectile kills and defensive-SP hits settle before sa
     const starts = [];
     h.b.on('skillStart', ({ unit }) => starts.push([h.b.tickCount, unit.uid]));
     // Hold the first selector until the intended registration boundary.
-    pith.atkCd = (startTick + 1) * h.b.dt;
+    pith.atkCd = startTick * h.b.dt;
     h.step(startTick);
-    // Spawn a 1-HP enemy two tiles right of Pith so her bolt (released startTick + 12, speed 11, 6 ticks travel)
+    // Spawn a 1-HP enemy 1.9 tiles right of Pith so her bolt (released startTick + 12, speed 10, 6 ticks travel)
     // lands on startTick + 18 (t20, t21, t22).
-    h.spawn('enemy_1422_lrsldr', { pos: [10, 6], mods: { speedMul: 0, hpMul: 0.001, atkMul: 0 } });
+    h.spawn('enemy_1422_lrsldr', { pos: [10, 5.9], mods: { speedMul: 0, hpMul: 0.001, atkMul: 0 } });
     h.step();
     assert.equal(pith.swing.at, startTick + (pith.s.aspd === 160 ? 11 : 12));
     h.step(20 - startTick - 1); // now at t20
@@ -164,7 +164,7 @@ test('existing in-flight projectile kills and defensive-SP hits settle before sa
 
   // Case 2: Existing enemy crossbow bolt hits Estelle S2 (INCREASE_WHEN_DAMAGED) on t27, filling SP 23 -> 24,
   // allowing Estelle S2 to activate on t27 (adjacent t26 -> t27, t28 -> t33).
-  for (const [spawnTick, expectedCast] of [[3, 27], [4, 27], [5, 33]]) {
+  for (const [spawnTick, expectedCast] of [[2, 27], [3, 27], [4, 33]]) {
     const h = makeRealField({
       round: 6,
       units: [{ uid: 1, chessId: 'chess_char_1_02_a', row: 10, col: 4, skillIndex: 1, dir: 'RIGHT' }],
@@ -216,7 +216,7 @@ test('ally object updates precede manual skill checks and coroutine registration
     const starts = [];
     h.b.on('skillStart', ({ unit }) => { if (unit === pith) starts.push(h.b.tickCount); });
     // Hold the first selector until the intended registration boundary.
-    pith.atkCd = (startTick + 1) * h.b.dt;
+    pith.atkCd = startTick * h.b.dt;
     h.step(startTick);
     h.spawn('enemy_1422_lrsldr', { pos: [10, 6], mods: { speedMul: 0, hpMul: 100, atkMul: 0 } });
     h.step();
@@ -239,7 +239,7 @@ test('ally object updates precede manual skill checks and coroutine registration
     const starts = [];
     h.b.on('skillStart', ({ unit }) => { if (unit === pith) starts.push(h.b.tickCount); });
     // Hold the first selector until the intended registration boundary.
-    pith.atkCd = (startTick + 1) * h.b.dt;
+    pith.atkCd = startTick * h.b.dt;
     h.step(startTick);
     h.spawn('enemy_1422_lrsldr', { pos: [10, 6], mods: { speedMul: 0, hpMul: 100, atkMul: 0 } });
     h.step();
@@ -304,12 +304,12 @@ test('existing projectile killing target or stunning attacker cancels a pending 
     h.step(); // tick 0: Pith starts swing (at = 12)
     assert.ok(pith.swing);
     const due = pith.swing.at;
-    h.step(due - h.b.tickCount); // advance to start of `due`
+    h.step(due - h.b.tickCount - 1); // create a projectile one frame before `due`
     // Add an existing projectile that lands during `due` projectiles pass (before coroutine resume) and kills `enemy`
     h.b.projectiles.add({ from: { x: enemy.x, y: enemy.y }, to: { x: enemy.x, y: enemy.y }, speed: 30, onHit: () => h.b.kill(enemy) });
     const attacks = [];
     h.b.on('attack', ({ attacker }) => { if (attacker === pith) attacks.push(h.b.tickCount); });
-    h.step(); // tick `due`
+    h.step(2); // tick `due`
     assert.deepEqual(attacks, []);
     assert.equal(pith.skill.spTotal, beforeSp);
     checkInvariants(h.b);
@@ -325,14 +325,14 @@ test('existing projectile killing target or stunning attacker cancels a pending 
     h.spawn('enemy_1422_lrsldr', { pos: [10, 6], mods: { speedMul: 0, hpMul: 100, atkMul: 0 } });
     h.step();
     const due = pith.swing.at;
-    h.step(due - h.b.tickCount);
+    h.step(due - h.b.tickCount - 1);
     h.b.projectiles.add({
       from: { x: pith.x, y: pith.y }, to: { x: pith.x, y: pith.y }, speed: 30,
       onHit: () => h.b.applyStatus(pith, 'stun', { duration: 1 }),
     });
     const attacks = [];
     h.b.on('attack', ({ attacker }) => { if (attacker === pith) attacks.push(h.b.tickCount); });
-    h.step();
+    h.step(2);
     assert.deepEqual(attacks, []);
     assert.equal(pith.swing, null);
     checkInvariants(h.b);

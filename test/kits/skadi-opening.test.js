@@ -2,7 +2,6 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getVersionData, resetData } from '../../server/data.js';
 import { DataSource } from '../../server/sim/simdata.js';
-import { allyWindup } from '../../server/sim/ai.js';
 import { setGameData } from '../../server/sim/content/support/index.js';
 import { makeBattle } from '../helpers/battleHarness.js';
 
@@ -105,7 +104,7 @@ test('Locate spans the DP boundary without restarting Born or searching on its l
       const first = b.tickCount;
       step();
       assert.equal(sk.timeLeft, duration - (first - locate) * dt);
-      assert.equal(u.swing?.at, first + allyWindup(b, u));
+      assert.equal(u.swing?.at, first + 32);
       finish();
     }
   }
@@ -123,7 +122,7 @@ test('stun and freeze do not prevent Locate, and recovering takes a state update
     step(first - 2);
     assert.equal(u.swing, null);
     step();
-    assert.equal(u.swing?.at, first + allyWindup(b, u));
+    assert.equal(u.swing?.at, first + 32);
     assert.equal(sk.timeLeft, 20 - (first - 1) * dt);
     finish();
   }
@@ -132,7 +131,7 @@ test('stun and freeze do not prevent Locate, and recovering takes a state update
 test('unloading the old Attack cancels an unissued strike but leaves completed damage and the block intact', () => {
   for (const gold of [false, true]) for (const delta of [-1, 0, 1]) {
     const end = gold ? 702 : 552, due = end + delta;
-    const { b, u, step, finish } = field({ gold, spawn: due - 27 });
+    const { b, u, step, finish } = field({ gold, spawn: due - 32 });
     const hits = [];
     b.on('damaged', ({ source }) => { if (source === u) hits.push(b.tickCount); });
     step(end - 1);
@@ -144,7 +143,7 @@ test('unloading the old Attack cancels an unissued strike but leaves completed d
     assert.equal(enemy.blockedBy, u);
     assert.deepEqual(hits, delta < 0 ? [due] : []);
     step();
-    const wind = allyWindup(b, u);
+    const wind = 32; // first swing includes Attack_Begin
     assert.equal(u.swing?.at, end + 1 + wind);
     step(wind);
     assert.deepEqual(hits, delta < 0 ? [due, end + 1 + wind] : [end + 1 + wind]);
@@ -167,7 +166,7 @@ test('the expiry step cannot also start a default attack, and there is no forced
 
 test('control before expiry cancels the old swing, independently of a nonlethal release', () => {
   for (const key of ['stun', 'freeze']) for (const start of [551, 552]) {
-    const { b, u, step, finish } = field({ spawn: start - 27 });
+    const { b, u, step, finish } = field({ spawn: start - 32 });
     const hits = [], releases = [];
     b.on('damaged', ({ source }) => { if (source === u) hits.push(b.tickCount); });
     b.on('unblocked', ({ blocker }) => { if (blocker === u) releases.push(b.tickCount); });
@@ -182,7 +181,7 @@ test('control before expiry cancels the old swing, independently of a nonlethal 
     assert.deepEqual(hits, []);
     assert.deepEqual(releases, key === 'stun' ? [start] : []);
     step();
-    assert.equal(u.swing?.at, start + 2 + allyWindup(b, u));
+    assert.equal(u.swing?.at, start + 2 + 32);
     finish();
   }
 });

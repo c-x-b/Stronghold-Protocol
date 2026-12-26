@@ -46,7 +46,7 @@ test('control sampled before removal cancels the old ordinary attack without res
     h.step();
     assert.equal(u.findBuff(status), null);
     assert.equal(u.swing, null);
-    assert.ok(Math.abs(u.atkCd - (remaining - b.dt)) < 1e-8);
+    assert.ok(Math.abs(u.atkCd - (remaining - FIXED_STEP)) < 1e-8);
     h.step(2);
     assert.deepEqual(h.attacks, []);
     assert.deepEqual(h.gains, []);
@@ -145,9 +145,9 @@ test('the ordinary cooldown continues during control, even if it finishes before
     const remaining = u.atkCd;
     assert.ok(b.applyStatus(u, status, { duration: duration * FIXED_STEP }));
     h.step(duration);
-    assert.ok(Math.abs(u.atkCd - Math.max(0, remaining - duration * b.dt)) < 1e-8);
+    assert.ok(Math.abs(u.atkCd - Math.max(0, remaining - duration * FIXED_STEP)) < 1e-8);
     assert.equal(u.swing, null);
-    const restart = Math.max(9 + Math.round(u.s.interval / b.dt), b.tickCount + 1);
+    const restart = Math.max(10 + Math.round(u.s.interval / b.dt), b.tickCount + 1);
     h.until(restart);
     assert.equal(u.swing, null);
     h.step();

@@ -28,10 +28,10 @@ function ready({ id = '3_22_a', skillIndex = 0, version = current, items = [], s
     u.skill.gainSp(u.skill.spCost - u.skill.spTotal - 1, 'test');
   }
   // Force readiness at tick 16 independently of earlier empty searches.
-  if (speed) u.atkCd = 17 * b.dt;
+  if (speed) u.atkCd = 16 * b.dt;
   h.step(speed ? 16 : 9);
   assert.equal(u.swing, null);
-  assert.ok(Math.abs(u.atkCd - (speed ? b.dt : 0)) < 1e-9);
+  assert.equal(u.atkCd, 0);
   const target = h.spawn('enemy_1422_lrsldr', {
     pos: [10, id.startsWith('1_') ? 4 : speed ? 6 : 5], mods: { speedMul: 0, hpMul: 100, atkMul: 0 },
   });

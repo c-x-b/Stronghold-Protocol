@@ -40,19 +40,19 @@ function finish({ h, b }) {
   h.invariants();
 }
 
-// The first two swings start at 2 and 62 and strike at 17 and 77.
-for (const at of [61, 62, 63, 77]) {
+// The first two swings start at 2 and 63 and strike at 17 and 78.
+for (const at of [62, 63, 64, 78]) {
   test('removing capacity on tick ' + at + ' prevents a new swing but preserves an existing wind-up', () => {
     const f = held(), { h, b, u, first, last, log, hits } = f;
     h.step(at - b.tickCount);
-    assert.equal(last.swing, at > 62);
+    assert.equal(!!last.swing, at > 63);
     assert.equal(b.removeBuff(u, 'extra'), 1);
     assert.deepEqual(log, [['release', last.id, 1, null], ['remove', 1]]);
     assert.equal(u.blocking[0], first);
     assert.equal(first.blockedBy, u);
     assert.equal(last.blockedBy, null);
-    h.step(78 - b.tickCount);
-    assert.deepEqual(hits.filter(([t]) => t === 77), at > 62 ? [[77, first.id], [77, last.id]] : [[77, first.id]]);
+    h.step(79 - b.tickCount);
+    assert.deepEqual(hits.filter(([t]) => t === 78), at > 63 ? [[78, first.id], [78, last.id]] : [[78, first.id]]);
     finish(f);
   });
 }
@@ -64,8 +64,8 @@ test('the natural expiry releases before onExpire and before a second enemy wind
   assert.deepEqual(log, []);
   h.step();
   assert.deepEqual(log, [['release', last.id, 1, null], ['expire', 1]]);
-  assert.equal(last.swing, false);
-  h.step(15);
+  assert.equal(!!last.swing, false);
+  h.step(16);
   assert.equal(u.hp, 4160);
   finish(f);
 });
@@ -90,8 +90,8 @@ test('capacity can disappear in the block callback, before enemy actions, withou
   h.step(3);
   const [first, last] = b.enemies;
   assert.deepEqual(log, [['release', last.id, 1, null], ['remove', 1]]);
-  assert.equal(first.swing, true);
-  assert.equal(last.swing, false);
+  assert.equal(!!first.swing, true);
+  assert.equal(!!last.swing, false);
   finish(f);
 });
 

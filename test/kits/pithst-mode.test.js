@@ -31,7 +31,7 @@ test('Pith S1 spends the charge first, then switches both ASPD and targeting aft
   const { b, step, u, sk, cast, base, invariants } = board();
   u.atkCd = 1;
   const impacts = [];
-  for (const d of [1.5, 2.5]) {
+  for (const d of [0.5, 1.5]) {
     b.projectiles.add({ from: u, to: { x: u.x + d, y: u.y }, speed: 30,
       onHit: () => impacts.push([b.tickCount, u.s.aspd, sk.targetingOverride()?.maxTargets]) });
   }
@@ -141,7 +141,7 @@ test('interruption just before attachment leaves the old attack in recovery, wit
   const { b, step, u, sk, cast, base } = board();
   u.atkCd = 1;
   cast();
-  b.projectiles.add({ from: u, to: { x: u.x + 1.5, y: u.y }, speed: 30, onHit: () => sk.end('interrupted') });
+  b.projectiles.add({ from: u, to: { x: u.x + 0.5, y: u.y }, speed: 30, onHit: () => sk.end('interrupted') });
   step(3);
   assert.ok(u.atkCd > 0);
   assert.equal(sk.active, false);
@@ -175,7 +175,7 @@ test('outside the regular multiplayer clock Pith keeps immediate effects and the
   cast();
   assert.equal(u.s.aspd, base + sk.bb.attack_speed);
   assert.equal(sk.targetingOverride().maxTargets, 2);
-  assert.equal(u.atkCd, 1);
+  assert.ok(Math.abs(u.atkCd - base / u.s.aspd) < 1e-12);
   step(899);
   assert.equal(sk.active, true);
   step();
@@ -236,8 +236,8 @@ test('bolts in flight keep their targets and speed through either mode switch', 
     step(2);
     assert.equal(!!sk.targetingOverride(), !skill);
     assert.deepEqual(moves.slice(0, shots.length), shots.map(() => [at + 1, b.dt]));
-    assert.ok(shots.every(p => p.speed === 11 && Math.abs(p.x - u.x - 2 * p.speed * b.dt) < 1e-9));
-    step(3); // five movement ticks still cover less than two tiles
+    assert.ok(shots.every(p => p.speed === 10 && Math.abs(p.x - u.x - 2 * p.speed * b.dt) < 1e-9));
+    step(4); // six steps of 10/30 leave a positive remainder at this origin
     assert.ok(targets.every(t => t.hp === t.s.maxHp));
     step();
     assert.ok(targets.every(t => t.hp < t.s.maxHp));
@@ -280,16 +280,16 @@ test('a target lost on the release tick fizzles before the first flight hook', (
   }
 });
 
-test('a forced attack and independent bolts still move alongside a newly released swing', () => {
+test('forced and independent bolts also wait until the next update', () => {
   const { b, u, step, targets: [target], at, moves } = aimed({ col: 6 });
-  const custom = b.addProjectile({ from: u, source: u, target, visual: 'bolt', speed: 1, deferFirstStep: true });
+  const custom = b.addProjectile({ from: u, source: u, target, visual: 'bolt', speed: 1 });
   assert.equal(b.forceAttack(u, [target]), true);
   step();
-  assert.deepEqual(moves, [[at, b.dt], [at, b.dt]]);
-  assert.equal(custom.age, b.dt);
-  assert.deepEqual(b.projectiles.list.map(p => p.age), [b.dt, b.dt, 0]);
+  assert.deepEqual(moves, []);
+  assert.equal(custom.age, 0);
+  assert.deepEqual(b.projectiles.list.map(p => p.age), [0, 0, 0]);
   step();
-  assert.deepEqual(b.projectiles.list.map(p => p.age), [2 * b.dt, 2 * b.dt, b.dt]);
+  assert.deepEqual(b.projectiles.list.map(p => p.age), [b.dt, b.dt, b.dt]);
   assert.deepEqual(b.errors, []);
 });
 
@@ -309,7 +309,7 @@ test('an older homing bolt advances on the release tick of the next swing', () =
 
 test('an instantaneous attack still hits directly with no flight hook', () => {
   const { b, u, step, targets: [target], moves } = aimed();
-  u.swing.prof = { ...u.swing.prof, projectile: 'beam' };
+  u.swing.clip = { ...u.swing.clip, shot: 0 };
   step();
   assert.ok(target.hp < target.s.maxHp);
   assert.equal(b.projectiles.list.length, 0);
@@ -317,12 +317,14 @@ test('an instantaneous attack still hits directly with no flight hook', () => {
   assert.deepEqual(b.errors, []);
 });
 
-test('other boards retain same-tick bolt travel', () => {
+test('other boards also start flight one tick after launch', () => {
   const previous = new DataSource({ ...data, config: { ...data.config, version: { id: 'act3autochess@V3_1' } } });
   for (const opts of [{ round: 14 }, { modeId: 'mode_single_15' }, { kind: 'boss' }, { data: previous }]) {
     const { b, step, targets: [target], at, moves } = aimed(opts);
     step();
-    assert.deepEqual(moves, [[at, b.dt]]);
+    assert.deepEqual(moves, []);
+    step();
+    assert.deepEqual(moves, [[at + 1, b.dt]]);
     assert.ok(target.hp < target.s.maxHp);
     assert.deepEqual(b.errors, []);
   }

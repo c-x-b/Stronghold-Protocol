@@ -104,23 +104,23 @@ test('withdrawing before a late opening mode attaches invalidates the queued att
 });
 
 test('Fang S2 drops an excess contact before it can start its next attack but keeps an existing lock', () => {
-  for (const aspdAdd of [0, -2, -3]) {
+  for (const aspdAdd of [2, 0, -2]) {
     // At 281 + 79 the opening poll is due. The second enemy swing would start at 341, 342 or 343.
     const { b, u, step, finish } = field({ spawn: 281, aspdAdd });
     const events = [], hits = [];
-    b.on('unblocked', ({ enemy }) => events.push(['release', b.tickCount, enemy.swing, u.s.blockCnt, u.blocking.length]));
+    b.on('unblocked', ({ enemy }) => events.push(['release', b.tickCount, !!enemy.swing, u.s.blockCnt, u.blocking.length]));
     b.on('skillEnd', ({ unit }) => { if (unit === u) events.push(['end', b.tickCount]); });
     b.on('damaged', ({ source, target }) => { if (target === u && b.tickCount >= 341) hits.push(source.id); });
     step(342);
     const [first, last] = u.blocking;
     assert.ok(first && last);
-    assert.equal(last.swing, aspdAdd === 0);
+    assert.equal(!!last.swing, aspdAdd === 2);
     step();
-    assert.deepEqual(events, [['release', 342, aspdAdd === 0, 1, 1], ['end', 342]]);
+    assert.deepEqual(events, [['release', 342, aspdAdd === 2, 1, 1], ['end', 342]]);
     assert.equal(last.blockedBy, null);
     assert.equal(first.blockedBy, u);
-    step(18);
-    assert.deepEqual(hits, aspdAdd === 0 ? [first.id, last.id] : [first.id]);
+    step(20);
+    assert.deepEqual(hits, aspdAdd === 2 ? [first.id, last.id] : [first.id]);
     finish();
   }
 });

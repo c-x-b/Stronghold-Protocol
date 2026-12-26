@@ -133,10 +133,12 @@ test('the spawn and its previews both move earlier, with a zero floor on the spa
 test('the first object update enters the birth countdown, the following state first moves one tick after exit', () => {
   for (const [extra, creation, hold] of [[{}, 105, 1], [sailor, 75, 31]]) {
     const b = field([slot(3)], [run(3, 0, extra)], { routes: flatRoutes() });
-    through(b, creation - 1);
+    through(b, creation - 2);
     assert.equal(b.enemies.length, 0);
     const order = [];
     b.projectiles.add({ from: { x: 0, y: 0 }, to: { x: 0, y: 0 }, onHit: () => order.push('hit') });
+    through(b, creation - 1);
+    assert.deepEqual(order, []);
     b.on('enemySpawn', () => order.push('created'));
     through(b, creation);
     const e = b.enemies[0];
@@ -166,7 +168,7 @@ test('a birth does not suppress targeting, blocking, release on retreat or an ea
   through(b, 17);
   assert.ok(e.bornUntilTick >= 17);
   assert.equal(e.blockedBy, u);
-  assert.equal(e.swing, false);
+  assert.equal(e.swing, null);
   assert.equal(e.atkCd, 0);
   assert.equal(u.hp, u.s.maxHp);
   b.retreat(u);

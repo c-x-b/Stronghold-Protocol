@@ -1218,7 +1218,7 @@ export class SkillRuntime {
       }
     }
     const anew = this.restarts ?? 0;   // the ordinary attack begins anew (at its interval of now: the skill's mods are gone)
-    if (!mode && (anew & 6)) restartAttack(b, u);
+    if (!mode && !(this.spec.switchAttackMode && u.manualChecks) && (anew & 6)) restartAttack(b, u);
     if (b._hooks.skillEnd) b.emit('skillEnd', { unit: u, skill: this, reason });
     if (mode && (u.skill !== this || u._lifeSeq !== mode.life || this.activations !== n)) return;
     if (this.kind !== 'passive') b._ev(['skill', u.id, 0]);

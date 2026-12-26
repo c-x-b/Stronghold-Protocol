@@ -68,8 +68,8 @@ test('a stationary target is locked, released and hit on separate updates', () =
   h.step(12);
   assert.deepEqual(h.shots, [12]);
   assert.deepEqual(h.hits, []);
-  h.step(6);
-  assert.deepEqual([...new Set(h.hits)], [18]);
+  h.step(7);
+  assert.deepEqual([...new Set(h.hits)], [19]);
   h.check();
 });
 
@@ -122,7 +122,7 @@ test('an empty check schedules the next one from the actual attempt, even after 
   const h = field();
   h.step(3);
   assert.deepEqual(h.checks, [0]);
-  h.u.atkCd = 3 * h.b.dt;
+  h.u.atkCd = 2 * h.b.dt;
   h.step(3);
   assert.deepEqual(h.checks, [0, 5]);
   const e = h.spawn();

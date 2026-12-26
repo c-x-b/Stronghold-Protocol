@@ -41,7 +41,7 @@
 // point instead (moveAttracted); both re-plan the route when released (恐惧 outranks 诱导).
 
 import { ATTACK_PAUSE, ALLY_COLLIDER_RADIUS, MOVE_SCALE, PROJECTILE_SPEEDS, PROJECTILE_SPEED, BOOMERANG_RETURN_SPEED, COLS, CHAIN_RADIUS, TICK } from './constants.js';
-import { attackDue, foeDue, leaveAttack, runClock, startClock, swingPlan, waitTicks } from './attackClock.js';
+import { attackDue, foeDue, leaveAttack, rescaleClock, runClock, startClock, swingPlan, waitTicks } from './attackClock.js';
 export { attackCountdown, attackDue, clipScale, clipTicks, intervalOver, leaveAttack, reachTicks, startClock, strikeFrames, swingPlan, waitTicks } from './attackClock.js';
 import { sortEnemyTargets, sortAllyTargets, canTargetEnemy, canTargetAlly, tileKeyOf, birthLocalTargets } from './targeting.js';
 import { straightClear } from './grid.js';
@@ -311,8 +311,10 @@ export function updateAlly(b, u, _dt, resuming = false) {
   }
   // the swing starts (抬手): its interval runs from now, and it strikes `wind` ticks later at the targets locked now (strikeIfDue) —
   // PRTS 作战机制 §AOE伤害判定 「在抬手时选取…目标」; a stun before then cuts it (cutSwing)
-  const clip = allyClip(b, u), T = prof.attackTime ?? u.s.intervalExact, plan = swingPlan(clip, prof.attackTime ?? playbackInterval(b, u), !chained, b.tickCount - u.loopAt);
+  const clip = allyClip(b, u), T = prof.attackTime ?? playbackInterval(b, u);
+  const plan = swingPlan(clip, T, !chained, b.tickCount - u.loopAt);
   startClock(u, b.tickCount, T, plan);
+  if (prof.attackTime == null && T !== u.s.intervalExact) rescaleClock(u, T, u.s.intervalExact);
   u.atkFixed = prof.attackTime != null;   // (its own time: 逻各斯 S2's 0.5 s)
   if (!plan.wind) performAttack(b, u, prof, targets, { clip });   // no attack clip known: the strike as the swing starts (the rule before §37.522)
   else {

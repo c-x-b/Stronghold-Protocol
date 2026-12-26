@@ -48,7 +48,7 @@ test('Kaitou S1 spends SP before changing the attack, animation and buildup list
     const e = h.target();
     u.atkCd = 2;
     h.charge();
-    until(20);
+    until(19);
     // Old bolts hit in the object pass on both sides of the switch.
     for (let i = 0; i < 5; i++) {
       b.addProjectile({ from: u, to: { x: u.x + i + 0.5, y: u.y }, speed: 30, onHit: () => {
@@ -86,7 +86,7 @@ test('a real ordinary bolt converts arts damage only if the listener is attached
     h.target();
     h.until(25);
     h.charge();
-    h.until(32);
+    h.until(35);
     assert.equal(h.starts[0][0], 27);
     assert.equal(h.impacts.length, 1);
     const [tick, damage] = h.impacts[0];
@@ -100,7 +100,7 @@ test('a real ordinary bolt converts arts damage only if the listener is attached
 test('a normal release before attachment survives, a pending one is cancelled on attachment', () => {
   for (const start of [1, 2, 3, 4]) {
     const h = field();
-    h.u.atkCd = (start + 1) * h.b.dt; // isolate the requested swing start from empty searches
+    h.u.atkCd = start * h.b.dt; // isolate the requested swing start from empty searches
     h.until(start);
     h.target();
     h.step();
@@ -112,7 +112,7 @@ test('a normal release before attachment survives, a pending one is cancelled on
     assert.equal(allyWindup(h.b, h.u), h.normal);
     h.until(23);
     assert.equal(h.u.swing, null);
-    h.until(32);
+    h.until(35);
     assert.deepEqual(h.releases, due <= 22 ? [due] : []);
     assert.equal(h.impacts.length, h.releases.length);
     assert.equal(h.buildup.length, h.releases.length);
@@ -130,7 +130,7 @@ test('the listener, its attack buff and the original bolt all see the same natur
     until(23);
     // Hold normal attacks and isolate releases just before the end.
     u.atkCd = 25;
-    until(617);
+    until(615);
     for (let i = 0; i < 3; i++) {
       assert.ok(b.forceAttack(u, [e]));
       h.step();
@@ -193,9 +193,9 @@ test('an actual second cast cannot reuse the previous listener or projectile mod
     assert.equal(sk.timeLeft, 20);
     assert.equal(u.s.atk, h.boosted);
     b.dealElementDamage({ source: null, target: e, element: 'apoptosis', amount: 2000 });
-    until(636);
-    assert.deepEqual(h.burst, [634]);
-    assert.deepEqual(h.impacts.map(([t]) => t), [632, 633, 634]);
+    until(638);
+    assert.deepEqual(h.burst, [636]);
+    assert.deepEqual(h.impacts.map(([t]) => t), [634, 635, 636]);
     h.check();
   }
 });
@@ -245,11 +245,11 @@ test('no old attack can borrow the next lifetime’s listener', () => {
     assert.ok(b.redeploy(u));
     assert.notEqual(u._lifeSeq, life);
     assert.ok(sk.activate('test', { free: true }));
-    h.step(6);
+    h.step(8);
     assert.equal(h.impacts.length, 1);
     assert.deepEqual(h.buildup, []);
     assert.ok(b.forceAttack(u, [e]));
-    h.step(6);
+    h.step(8);
     assert.equal(h.buildup.length, 1);
     h.check();
   }
@@ -327,9 +327,9 @@ test('an interruption from an old projectile before attachment does not reset th
   h.step();
   const old = u.swing;
   h.charge();
-  h.until(22);
+  h.until(21);
   b.addProjectile({ from: u, to: { x: u.x, y: u.y }, onHit: () => sk.stop() });
-  h.step();
+  h.step(2);
   assert.equal(sk.active, false);
   assert.equal(u.swing, old);
   assert.equal(u.s.atk, h.base);
@@ -348,11 +348,11 @@ test('a same-life recast is affecting before its damage listener or new attack a
     h.charge();
     h.until(23);
     assert.ok(b.forceAttack(u, [e]));
-    h.step(5);
+    h.step(7);
     sk.stop();
     assert.ok(sk.activate('test', { free: true }));
     h.step();
-    assert.deepEqual(h.burst, burst ? [28] : []);
+    assert.deepEqual(h.burst, burst ? [30] : []);
     assert.deepEqual(h.buildup, []);
     assert.equal(h.impacts.length, 1);
     assert.equal(sk.active, true);
@@ -390,7 +390,7 @@ test('an emitted skill bolt keeps flying when an attack callback stops the skill
   assert.ok(h.runUntil(() => h.releases.length > 0, 2));
   assert.equal(sk.active, false);
   assert.equal(b.projectiles.list.length, 1);
-  h.step(6);
+  h.step(8);
   assert.equal(h.impacts.length, 1);
   assert.deepEqual(h.buildup, []);
   assert.deepEqual(h.burst, []);
