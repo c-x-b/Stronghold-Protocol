@@ -759,6 +759,22 @@ const BY_BUFF = {
     }
     if (!frac) return;
     const key = S.key('slow');
+    if (personal) {
+      let cast;
+      S.on('skillStart', ({ unit, skill }) => {
+        if (unit !== u || skill !== u.skill || !skill.active || !onField(u)) return;
+        cast = { skill, life: u._lifeSeq, activation: skill.activations };
+        S.buff(u, { key, mods: { aspd: num(u.base.aspd, 100) * frac }, refresh: 'replace' });
+      });
+      S.on('skillEnd', ({ unit, skill }) => {
+        // A higher-priority handler can start the next skill or rebuild the holder.
+        if (!cast || unit !== u || skill !== cast.skill || u._lifeSeq !== cast.life
+          || skill.active || skill.activations !== cast.activation) return;
+        cast = null;
+        battle.removeBuff(u, key);
+      });
+      return;
+    }
     S.every(0.5, () => {
       if (u.skill && u.skill.active) S.buff(u, { key, duration: 0.6, mods: { aspd: num(u.base.aspd, 100) * frac }, refresh: 'replace' });
       else battle.removeBuff(u, key);
