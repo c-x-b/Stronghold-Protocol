@@ -43,14 +43,14 @@ import * as S from '../support/index.js';
 import { spawnYanyou } from '../tokens.js';
 import { kjeragColdWind } from '../devices.js';
 import * as items from '../items.js';
-import { FORCED_EXIT } from '../../constants.js';
+import { FIXED_STEP, FORCED_EXIT } from '../../constants.js';
 import { damageAttackType, isHpLoss } from '../../attack.js';
 import { msg } from '../../../../shared/i18n.js';
 import { bbCap } from '../../../../shared/plugins/officialBounds.js';
 import { textFinite } from '../../../../shared/plugins/textNumber.js';
 import * as reg from './regulation.js';
 import { regulationWave } from '../../battle/waveTiming.js';
-import { watchBond } from './periodic.js';
+import { regularHolders, watchBond } from './periodic.js';
 
 const num = S.num;
 
@@ -698,6 +698,22 @@ function installSiracusa(battle, pid, bb, members) {
   S.onLateMember(battle, pid, 'siracusaShip', members, (u) => memberSet.add(u));
   const six = reached(battle, pid, 'siracusaShip', bb.power_bond_char_cnt);
   const end = num(bb.end_duration, 0);
+  if (regulationWave(battle) && S.playerBondRecord(battle, pid, 'siracusaShip')?.effectId === 'bondeffect_siracusa') {
+    const opening = regularHolders(battle, members);
+    battle.on('battleStart', () => {
+      // Both effects last at least 32 seconds, well beyond preparation. Carry
+      // only the updates completed by this placement, without changing duration.
+      for (const u of opening) {
+        const slot = u._openingBlock;
+        if (!slot || slot.deployment !== u.deploySeq || slot.updates <= 0 || !S.onField(u)) continue;
+        const parent = u.findBuff('bond:siracusa');
+        if (!parent) continue;
+        parent.timeLeft -= slot.updates * FIXED_STEP;
+        const stealth = six && u.findBuff('bond:siracusa:stealth');
+        if (stealth) stealth.timeLeft = parent.timeLeft;
+      }
+    }, { once: true });
+  }
   battle.on('deploy', ({ unit }) => {
     if (!memberSet.has(unit)) return;
     const L = S.bondLayers(battle, pid, 'siracusaShip');
