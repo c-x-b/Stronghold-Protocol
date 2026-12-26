@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { getVersionData, resetData } from '../../server/data.js';
-import { setGameData } from '../../server/sim/content/support/index.js';
+import { bondLayers, setGameData } from '../../server/sim/content/support/index.js';
 import { makeBattle, chessRec } from '../helpers/battleHarness.js';
 
 after(() => { setGameData(null); resetData(); });
@@ -58,4 +58,20 @@ test('all lethal marks resolve before the single free revival batch', () => {
   assert.deepEqual(at, [[2, 3], [3, 3]]);
   assert.ok(unit(2).alive && unit(3).alive && !unit(4).alive);
   assert.equal(b.errorCount, 0);
+});
+
+test('the first valid mark adds layers before damage, once per victim even when the hit is lethal', () => {
+  for (const hp of [1000, 20000]) {
+    const { b, step } = chain({ hp });
+    const atHit = [], atDeath = [];
+    const read = () => bondLayers(b, 'p1', 'egirShip');
+    b.on('damaged', ({ dmg }) => { if (dmg.tags.includes('bond:egir:devour')) atHit.push(read()); });
+    b.on('death', () => atDeath.push(read()));
+    step(15);
+    assert.equal(read(), 0);
+    step();
+    assert.deepEqual(atHit, hp === 1000 ? [1, 2, 3] : [1, 2, 2, 3, 3, 3]);
+    assert.deepEqual(atDeath, hp === 1000 ? [1, 2, 3] : []);
+    assert.equal(read(), 3);
+  }
 });

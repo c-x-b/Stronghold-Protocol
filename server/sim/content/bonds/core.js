@@ -486,7 +486,13 @@ function devour(battle, pid, bb, members, inheritCultivation, late) {
     if (Object.keys(mods).length) S.passiveBuff(battle, m, 'bond:egir:devour', mods);
   }
   const amount = num(bb.damage_value, 0);
-  const layered = new Set();
+  const layered = late ? late.layered : new Set();
+  const gain = (m, t) => {
+    if (!layered.has(t)) {
+      layered.add(t);
+      S.gainLayers(battle, { playerId: pid, bonds: 'egirShip', n: S.tierOf(t), source: m, reason: 'bond' });
+    }
+  };
   // a target knocked out during the pass = off the field, or in another deployment than when the marks were placed (items
   // deploymentOf: 不屈 and the 复活 of 埃芒加德 / M3茧甲 redeploy it at once; the 5-tier revive did until 0.2.0) — a
   // revived member was standing again when its pending marks used to knock it out a second time and spend every revive
@@ -498,11 +504,13 @@ function devour(battle, pid, bb, members, inheritCultivation, late) {
     // applies its exact HP ratio and SP after the opening hooks. Fresh units and all other battle kinds still pay.
     const restored = battle.kind === 'unite' && Number.isFinite(t.carry?.hpPct) && t.carry.hpPct > 0;
     // PRTS: devour is physical HP loss sourced by its victim; the mark's owner receives the kill credit.
-    if (amount > 0 && !restored) battle.dealHPLose({ source: t, credit: m, target: t, amount, type: 'phys', tags: ['bond:egir:devour'] });
-    if (!layered.has(t)) {
-      layered.add(t);
-      S.gainLayers(battle, { playerId: pid, bonds: 'egirShip', n: S.tierOf(t), source: m, reason: 'bond' });
+    if (late) {
+      const life = t._lifeSeq;
+      gain(m, t);
+      if (!S.onField(t) || t._lifeSeq !== life) return;
     }
+    if (amount > 0 && !restored) battle.dealHPLose({ source: t, credit: m, target: t, amount, type: 'phys', tags: ['bond:egir:devour'] });
+    if (!late) gain(m, t);
   };
   if (late) {
     // Marks belong to the recipient's current life. Leaving the field later
@@ -585,7 +593,7 @@ function installEgir(battle, pid, bb, members, opts = {}) {
   if (regular) {
     battle.on('normalModeStart', () => {
       const late = battle._lateDevour ??= {
-        targets: new Map(),
+        targets: new Map(), layered: new Set(),
         run(unit) {
           const group = this.targets.get(unit);
           if (!group) return;
