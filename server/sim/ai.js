@@ -1397,7 +1397,7 @@ function beginEnemySwing(b, e, found, radius) {
   startClock(e, b.tickCount, T, plan);
   e.atkOpen = !!c && !e.blockedBy;
   e.swing = { at: b.tickCount + (c ? plan.wind : 0), targets: found.slice(), seqs: seqsOf(found), clip: c };
-  if (e._lockBlockerLife && found.length === 1 && plainSwing(e)) e.swing.blockerLife = found[0]._lifeSeq;
+  if (found.length === 1 && ((e._lockBlockerLife && plainSwing(e)) || e.profile?.beforeMeleeHit)) e.swing.blockerLife = found[0]._lifeSeq;
   if (c && plan.wind) {
     if (found.length > 1) sortAllyTargets(e, found);
     const shoots = c.shot > 0 || c.life > 0 || (radius > 0 && !(found[0] === e.blockedBy && radius < 1));
@@ -1574,6 +1574,12 @@ function enemyAttack(b, e, due) {
     const shot = !e.blockedBy && e.profile?.unblockedShot;
     const hit = (tt, isProjectile = false) => {
       if (!tt || !tt.alive || !e.alive && !rangedShot) return;
+      if (melee && e.profile?.beforeMeleeHit) {
+        const stamp = tt._lifeSeq ?? tt.deploySeq;
+        e.profile.beforeMeleeHit(tt);
+        // An active buff can break the block. Still strike the original life.
+        if (!tt.alive || !tt.deployed || stamp !== (tt._lifeSeq ?? tt.deploySeq)) return;
+      }
       const atk = skillTurn?.atkPct ? e.readAttackWithBonus(skillTurn.atkPct) : e.s.atk;
       b.dealDamage(e, tt, {
         amount: atk * (e.profile?.atkScale ?? 1), type, isAttack: true, attackId, isProjectile,

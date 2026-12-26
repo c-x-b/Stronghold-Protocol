@@ -136,20 +136,38 @@ const resist = (immune = []) => ({
 const immuneTo = (...keys) => ({ spawn(b, e, a, ab) { ab.immune = new Set([...(ab.immune || []), ...keys]); } });
 
 /** Every Nth attack: status on the targets ("攻击2次后，下一次攻击会晕眩目标"; silence blocks triggering, not attack-SP charging). */
-const nthAttackStatus = (n, key, dur, sil = true, s = null) => ({
+const nthAttackStatus = (n, key, dur, sil = true, s = null, early = false) => ({
   silAware: !!sil,
-  spawn(b, e, a) { a.n = 0; },
+  spawn(b, e, a) {
+    a.n = 0;
+    if (!early) return;
+    a.applied = new Set();
+    a.activeBuff = target => {
+      if (a.n < n - 1 || (sil && e.s.flags.silence) || !(dur > 0)) return;
+      // Preserve the existing order when a dodge could suppress an active buff.
+      if (target.buffs.some(buff => buff.mods?.dodgePhys > 0 || buff.injury)) return;
+      a.applied.add(target);
+      b.applyStatus(target, key, { duration: dur, source: e });
+    };
+  },
   // the Nth attack is the skill's (display only: its slot for the client, castSlot)
   before(c, b, e, a) { if (s && !(sil && e.s.flags.silence) && (a.n ?? 0) >= n - 1) castSlot(b, e, s); },
   attack(c, b, e, a) {
     const cnt = a.n ?? 0;
-    if (cnt < n - 1) { a.n = cnt + 1; return; }
-    if (sil && e.s.flags.silence) return;
+    if (cnt < n - 1) {
+      a.n = cnt + 1;
+      if (early && a.n === n - 1) e.profile.beforeMeleeHit = a.activeBuff;
+      return;
+    }
+    if (sil && e.s.flags.silence && !a.applied?.size) return;
+    if (early) delete e.profile.beforeMeleeHit;
     a.n = 0;
     for (const t of c.targets) {
+      if (a.applied?.has(t)) continue;
       if (!t.alive || !(dur > 0) || (c.targetDeployments && c.targetDeployments.get(t) !== t.deploySeq)) continue;
       b.applyStatus(t, key, { duration: dur, source: e });
     }
+    a.applied?.clear();
   },
 });
 
@@ -705,7 +723,11 @@ const kitPrisoner = (freeAll = false) => (ab) => [prisoner(ab, { freeAll })];
 
 const kitDeathSpawn = (extra = []) => (ab) => [deathSpawn(ab.tS['DeadSpawn.enemy_key'], T(ab, 'DeadSpawn.cnt') ?? 0), ...extra];
 
-const kitStun3 = (ab) => [nthAttackStatus(nthOf(ab.sk.stuncombat), 'stun', (ab.sk.stuncombat && ab.sk.stuncombat.bb.stun) || 0, true, ab.sk.stuncombat)];
+function kitStun3(ab, e, b) {
+  const sk = ab.sk.stuncombat;
+  const early = e?.defId === 'enemy_1045_hammer_2' && regulationWave(b) && e.def.raw === b.data.raw.enemies?.[e.defId];
+  return [nthAttackStatus(nthOf(sk), 'stun', sk?.bb.stun || 0, true, sk, early)];
+}
 
 const kitSelfFear = (ab) => [selfFear(ab)];
 
