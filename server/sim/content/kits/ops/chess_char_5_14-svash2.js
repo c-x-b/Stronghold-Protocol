@@ -1,6 +1,7 @@
 // server/sim/content/kits/ops/chess_char_5_14-svash2.js — 凛御银灰 (char_1045_svash2) kit, tier 5.
 // Conventions of the tier-5 kits: ../shared/tier5.js; kit contract and rules: ../README.md.
 
+import { regulationWave } from '../../../battle/waveTiming.js';
 import { COLS } from '../../../constants.js';
 import { bodyKeys } from '../../../body.js';
 import { toLocal } from '../../../dir.js';
@@ -69,13 +70,21 @@ export default {
       a.mem.svashCostBase ??= a.base.cost;
       a.base.cost = Math.max(0, a.base.cost - v);
     };
-    const slash = (battle, caster, atk) => {
+    const signal = (battle, caster, e, seq = null) => {
+      battle.applyStatus(e, 'cold', { duration: num(bb.cold), source: caster });
+      if (seq != null && (!e.alive || e.deploySeq !== seq)) return;
+      battle.applyStatus(e, 'reveal', { duration: num(bb.cold), source: caster });
+    };
+    const slash = (battle, caster, atk, early = false) => {
       // PRTS 备注: the slash ignores 隐匿 and hits flying enemies (and its reveal makes them targetable afterwards)
       for (const e of enemiesInGrid(battle, caster, grid, n, { ignoreStealth: true })) {
+        if (early) {
+          const seq = e.deploySeq;
+          signal(battle, caster, e, seq);
+          if (!e.alive || e.deploySeq !== seq) continue;
+        }
         battle.dealDamage(caster, e, { amount: atk * num(bb.atk_scale, 1), type: 'phys', isSkill: true, tags: ['skill', 'svash2'] });
-        if (!e.alive) continue;
-        battle.applyStatus(e, 'cold', { duration: num(bb.cold), source: caster });
-        battle.applyStatus(e, 'reveal', { duration: num(bb.cold), source: caster });
+        if (!early && e.alive) signal(battle, caster, e);
       }
       battle.fx('aoe', { x: caster.x + caster.fwd[1] * 1.5, y: caster.y + caster.fwd[0] * 1.5, id: caster.id, r: 2, skill: 'svash2' });
     };
@@ -83,7 +92,10 @@ export default {
       kind: 'charges',
       cast: 'client',   // the slash on the clip's strike frame, on the enemies there then (§37.548)
       onCast({ battle, unit }) {
-        slash(battle, unit, unit.s.atk);
+        // Only the operator's own cast attaches the signal as an active buff before damage.
+        const early = regulationWave(battle) && unit.def.charId === 'char_1045_svash2'
+          && !unit.form && !unit.def.diyFor && !unit.def.standInFor;
+        slash(battle, unit, unit.s.atk, early);
         // cost cut: nearest to the eye, right side guard/caster/sniper preferred
         const { left, pick } = waitingArea(battle, unit);
         cutCost(pick, num(bb.cost));
