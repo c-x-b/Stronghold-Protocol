@@ -107,8 +107,6 @@ function acrbot(_bb, chess, def) {
             }
           } });
           shot.stationarySteps = Math.ceil(fpFromFloat(0.7) / Q32_STEP);
-          // [ASSUMED] As with stationary enemy projectiles, wait for the next object pass.
-          if (battle._stepping) battle.projectiles.deferFirstStep(shot);
           return;
         }
         for (const e of battle.foesInRadius(unit.x, unit.y, radius, true)) {

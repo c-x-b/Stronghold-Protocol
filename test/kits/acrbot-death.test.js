@@ -18,7 +18,7 @@ function field({ grade = 'a', version = 'act3autochess@V3_1_1', ...opts } = {}) 
   const target = (x = 5) => h.spawn('enemy_test', { pos: [10, x], def: enemyRec({ hp: 20000, speed: 0, atk: 0 }) });
   b.on('damaged', c => { if (c.source === u) hits.push(c); });
   return { ...h, u, hits, target, shots: b.projectiles,
-    fly(n = 1) { for (let i = 0; i < n; i++) b.projectiles.update(b.dt); } };
+    fly(n = 1) { for (let i = 0; i < n; i++) { b.tickCount++; b.projectiles.update(b.dt); } } };
 }
 
 test('Acrbot death checks both motions once at the original tile on update 22, using launch ATK', () => {

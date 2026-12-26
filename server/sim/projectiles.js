@@ -82,6 +82,12 @@ export class ProjectileSystem {
     for (const p of moving) {
       if (p.made === this.battle.tickCount) { keep.push(p); continue; }
       p.age += dt;
+      // Stationary effects expire in queue order and cannot be intercepted.
+      if (p.stationarySteps) {
+        if (--p.stationarySteps === 0) arrived.push(p);
+        else keep.push(p);
+        continue;
+      }
       if (p.target) {
         if (p.target.alive && !p.target.hidden && p.target.deploySeq === p.tseq) { p.tx = fin(p.target.x, p.tx); p.ty = fin(p.target.y, p.ty); }
         else if (!p.hitDead) continue; // fizzle
