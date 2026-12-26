@@ -78,6 +78,8 @@ test('motion is reconciled after the projectile phase and mixed ranks stay separ
     assert.equal(t.s.def, before);
     let seen;
     b.addProjectile({ from: t, target: t, speed: 10, source: t, visual: 'bolt', onHit: () => { seen = t.s.def; } });
+    step(); // Native projectiles cannot land in their creation tick.
+    assert.equal(seen, undefined);
     a.x = 6;
     step();
     assert.equal(seen, before);

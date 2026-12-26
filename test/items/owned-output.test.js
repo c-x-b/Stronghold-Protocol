@@ -32,15 +32,15 @@ function field(item, { grade = 'a', lent = false, version = 'act3autochess@V3_1_
 
 test('silence begins only on impact, once on the original target, with resistance intact', () => {
   for (const grade of ['a', 'b']) for (const lost of [false, true]) {
-    const { u, b, enemy, events, check } = field('3_07', { grade });
+    const { u, b, enemy, events, check, step } = field('3_07', { grade });
     const e = enemy();
     assert.equal(u.s.res - u.base.res, grade === 'a' ? 20 : 30);
     assert.ok(b.forceAttack(u, [e]));
     assert.equal(b.projectiles.list.length, 1);
-    b.projectiles.update(b.dt);
+    step();
     assert.deepEqual(events, []);
     if (lost) { b.kill(e); enemy(); }
-    for (let i = 0; i < 8; i++) b.projectiles.update(b.dt);
+    for (let i = 0; i < 30 && b.projectiles.list.length; i++) step();
     assert.equal(b.projectiles.list.length, 0);
     assert.deepEqual(events, lost ? [] : [[e.id, 'silence', 5]]);
     check();
