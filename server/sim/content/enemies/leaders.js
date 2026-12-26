@@ -4,6 +4,7 @@
 import { TICK, ROWS, COLS } from '../../constants.js';
 import { aggroCmp, areaSelectable } from '../../targeting.js';
 import { periodicDamage } from '../../attack.js';
+import { regulationWave } from '../../battle/waveTiming.js';
 import {
   nthOf, T, hurt, alliesInTiles, targetsNear, allTargets, areaAllies, areaAlliesInTiles, auraAllies, targetAndArea,
   byPriority, setForm, auraBuff, watchDeaths, unbalancedNow, castSlot, attackSkillOf,
@@ -93,14 +94,15 @@ function kitDekght(ab) {
   return partnerRage;
 }
 
-function kitLeaderMisc(key, ab, e) {
+function kitLeaderMisc(key, ab, e, battle) {
   switch (key) {
     case 'enemy_1050_lslime': {
+      const regular = e.defId === key && regulationWave(battle) && e.def.raw === battle.data.raw.enemies?.[key];
       const dot = { dmg: T(ab, 'dot.damage') ?? 0, iv: T(ab, 'dot.interval') ?? 1, dur: T(ab, 'dot.duration') ?? 0 };
       return [maxTargets(4), lowHpBuff(T(ab, 'selfbuff.hp_ratio') ?? 0.5, { aspd: T(ab, 'selfbuff.attack_speed') ?? 0 }), {
         dealt(c, b, e2) {
           if (!(dot.dur > 0)) return;
-          b.addBuff(c.target, { key: 'ab:burnDot', duration: dot.dur, refresh: 'replace', interval: dot.iv, visible: true,
+          b.addBuff(c.target, { key: 'ab:burnDot', duration: dot.dur, refresh: regular ? 'extend' : 'replace', interval: dot.iv, visible: true,
             onTick: ({ battle, unit }) => battle.dealDamage(e2, unit, { amount: dot.dmg, type: 'arts', canDodge: false, ignoreSelect: true, tags: ['enemyAbility'] }) });
         },
       }, {
@@ -795,7 +797,7 @@ function kitElk(ab) {
 
 export const LEADER_KITS = Object.freeze({
   // --- bounty (悬赏) leaders with a single form (kitLeaderMisc)
-  enemy_1050_lslime: (ab, e) => kitLeaderMisc('enemy_1050_lslime', ab, e),   // “庞贝” · 4 targets, burning DoT, self-blast when blocked, ASPD up below half
+  enemy_1050_lslime: (ab, e, b) => kitLeaderMisc('enemy_1050_lslime', ab, e, b),   // “庞贝” · 4 targets, burning DoT, self-blast when blocked, ASPD up below half
   enemy_1500_skulsr: (ab, e) => kitLeaderMisc('enemy_1500_skulsr', ab, e),   // 碎骨 · unblocked grenades (splash + DEF down); ATK up below half
   enemy_1502_crowns: (ab, e) => kitLeaderMisc('enemy_1502_crowns', ab, e),   // 弑君者 · blinks past its blocker
   enemy_1504_cqbw: (ab, e) => kitLeaderMisc('enemy_1504_cqbw', ab, e),       // W · C4 (2 below half)
