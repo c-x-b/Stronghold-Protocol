@@ -1,0 +1,309 @@
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { getVersionData, resetData } from '../../server/data.js';
+import { DataSource } from '../../server/sim/simdata.js';
+import { setGameData } from '../../server/sim/content/support/index.js';
+import { mitigate } from '../../server/sim/attack/calculation.js';
+import { makeBattle } from '../helpers/battleHarness.js';
+
+const raw = getVersionData('act3autochess@V3_1_1');
+after(() => { setGameData(null); resetData(); });
+const branch = ['1_01', 1], saria = ['5_17', 2], jessica = ['4_14', 1], caledo = ['1_20', 1], yak = ['1_06', 0];
+const cases = [[branch, [11, 5], 0], [saria, [10, 7], 0], [jessica, [11, 6], 6], [caledo, [10, 4], 15], [yak, [10, 4], 0]];
+const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≈ ${b}`);
+
+function field(rows, { split = false, grade = 'a', version = raw.config.version.id, ...opts } = {}) {
+  setGameData(raw);
+  const data = new DataSource({ ...raw, config: { ...raw.config, version: { id: version } } });
+  const units = rows.map(([id, skillIndex, dir = 'RIGHT'], i) => ({
+    uid: i + 1, chessId: 'chess_char_' + id + '_' + grade, row: 10, col: 4 + 2 * i, dir, skillIndex,
+  }));
+  const players = split ? units.map((u, seat) => ({
+    playerId: 'p' + seat, seat, side: 'L', colOffset: 0, units: [u], bonds: {}, playerEffects: [],
+  })) : undefined;
+  // Use production defaults for both the direct cooldown and the initial manual delay.
+  const h = makeBattle({ data, modeId: 'mode_multi_abyss', round: 4, units, players,
+    autoFinish: false, flags: { startOpCooldown: undefined }, ...opts });
+  const b = h.b, starts = [];
+  b.on('skillStart', ({ unit, reason }) => starts.push([b.tickCount, unit.uid, reason]));
+  b.start();
+  for (const { uid } of units) h.unit(uid).skill.gainSp(999, 'test');
+  const u = h.unit(1);
+  const enemy = (pos) => {
+    const e = h.spawn('enemy_1251_lysyta', { pos, mods: { speedMul: 0, hpMul: 500 } });
+    e.atkCd = 999;
+    return e;
+  };
+  assert.equal(b.errorCount, 0);
+  return { ...h, starts, u, sk: u.skill, enemy };
+}
+
+function hit(b, source, target) {
+  b.dealDamage({ source, target, amount: 1, type: 'true' });
+}
+
+test('selected manual range spends one charge on the list visit, then starts after its own lead', () => {
+  for (const [row, pos, lead] of cases) for (const grade of ['a', 'b']) {
+    const { b, u, sk, enemy, step, starts, invariants } = field([row], { grade });
+    const e = enemy(pos);
+    u.atkCd = 999;
+    assert.equal(sk.usesManualChecks, false);
+    assert.equal(sk.opReadyAt, 3);
+    step(21);
+    assert.equal(sk.activations, 0);
+    assert.equal(sk.charges, 1);
+    if (row === caledo || row === yak) {
+      assert.equal(b._checkBlock(e), true);
+      assert.ok(e.blockedBy === u);
+    } else {
+      assert.equal(e.blockedBy, null);
+      assert.equal(b.anyEnemyInKeys(u.rangeKeys, u), false);
+    }
+    const atk = u.s.atk;
+    step();
+    assert.equal(sk.activations, 1);
+    assert.equal(sk.charges, 0);
+    assert.equal(sk._skipChecks, 10);
+    assert.equal(sk.opReadyAt, 3);
+    if (lead) {
+      assert.equal(sk.cast?.windup, true);
+      assert.equal(sk.active, false);
+      assert.equal(u.s.atk, atk);
+      step(lead - 1);
+      assert.deepEqual(starts, []);
+      step();
+    }
+    assert.deepEqual(starts, [[21 + lead, 1, 'SKILL_RANGE']]);
+    assert.equal(sk.active, true);
+    if (row === jessica) close(u.s.atk, atk * (grade === 'a' ? 1.45 : 1.6));
+    step(12);
+    assert.equal(sk.activations, 1);
+    assert.equal(b.errorCount, 0);
+    invariants();
+  }
+});
+
+test('only a live enemy on the selected grid counts, even when the operator faces left', () => {
+  const { b, enemy, sk, step } = field([[...jessica, 'LEFT']]);
+  enemy([11, 6]);
+  const gone = enemy([11, 2]);
+  step(21);
+  b.kill(gone);
+  step();
+  assert.equal(sk.activations, 0);
+  enemy([11, 2]);
+  step(6);
+  assert.equal(sk.activations, 1);
+});
+
+test('Saria S3 ignores hurt allies without enemies in range, S1 and S2 still heal automatically', () => {
+  const { unit, sk, enemy, step } = field([saria, yak]);
+  unit(2).hp *= 0.4;
+  enemy([10, 8]);
+  step(22);
+  assert.equal(sk.activations, 0);
+  for (const index of [0, 1]) {
+    const a = field([['5_17', index]]);
+    assert.equal(a.sk.usesDamageRangeCheck, false);
+    a.step(22);
+    assert.equal(a.sk.activations, 0);
+    a.u.hp *= 0.4;
+    a.step(15);
+    assert.equal(a.sk.activations, 1);
+  }
+});
+
+test('Branch applies tremble to ground enemies for five seconds and ends after fifteen', () => {
+  const { b, u, sk, enemy, step } = field([branch]);
+  const atk = u.s.atk;
+  enemy([10, 6]);
+  step(22);
+  assert.equal(sk.activations, 0);
+  const e = enemy([11, 5]);
+  step(6);
+  close(u.s.atk, 2 * atk);
+  assert.ok(e.s.flags.tremble);
+  step(149);
+  assert.ok(e.s.flags.tremble);
+  step(2);
+  assert.ok(!e.s.flags.tremble);
+  step(298);
+  assert.ok(sk.active);
+  step();
+  assert.equal(sk.active, false);
+  close(u.s.atk, atk);
+  assert.equal(b.errorCount, 0);
+});
+
+test('no enemy is required on the direct channel, which still has the default three-second delay', () => {
+  for (const [row, , lead] of cases) {
+    const { b, u, sk, enemy, step, starts } = field([row]);
+    const e = enemy([10, 10]);
+    step(89);
+    hit(b, e, u);
+    assert.equal(sk.activations, 0);
+    step();
+    hit(b, e, u);
+    assert.equal(sk.activations, 1);
+    assert.equal(sk._skipChecks, 0);
+    close(sk.opReadyAt, 6);
+    step(lead + 2);
+    assert.deepEqual(starts, [[90 + lead, 1, 'TAKE_DAMAGE']]);
+  }
+});
+
+test('same-tick damage and range spend once in either order, with one list success per player', () => {
+  for (const first of ['damage', 'list']) {
+    const { b, u, sk, enemy, step, starts } = field([branch, saria], { flags: { startOpCooldown: 0 } });
+    const e = enemy([11, 5]);
+    step(21);
+    if (first === 'damage') hit(b, e, u);
+    else b.on('tick', () => hit(b, e, u), { once: true });
+    step();
+    assert.equal(sk.activations, 1);
+    assert.equal(sk.charges, 0);
+    assert.equal(sk._skipChecks, first === 'damage' ? 0 : 10);
+    step(6);
+    assert.deepEqual(starts, [[21, 1, first === 'damage' ? 'TAKE_DAMAGE' : 'SKILL_RANGE'],
+      [first === 'damage' ? 21 : 27, 2, 'SKILL_RANGE']]);
+  }
+  const h = field([branch, saria], { split: true });
+  h.enemy([11, 5]);
+  h.step(22);
+  assert.deepEqual(h.starts, [[21, 1, 'SKILL_RANGE'], [21, 2, 'SKILL_RANGE']]);
+});
+
+test('an accepted windup skips the suffix, retreat cancels its start and a new life inherits no skip', () => {
+  for (const row of [jessica, caledo]) {
+    const { b, u, sk, unit, starts, step, enemy } = field([row, saria]);
+    enemy(row === jessica ? [11, 6] : [10, 4]);
+    step(22);
+    assert.equal(sk.activations, 1);
+    assert.equal(unit(2).skill.activations, 0);
+    b.retreat(u);
+    assert.ok(b.redeploy(u));
+    assert.equal(sk._skipChecks, 0);
+    step(20);
+    assert.deepEqual(starts, [[27, 2, 'SKILL_RANGE']]);
+    assert.equal(sk.active, false);
+  }
+});
+
+test('replacing the first operator in skillStart consumes the visit but leaves no cooldown on the replacement', () => {
+  const { b, u, sk, step, enemy, starts } = field([branch, saria]);
+  enemy([11, 5]);
+  b.on('skillStart', () => {
+    b.retreat(u);
+    b.redeploy(u);
+    sk.gainSp(999, 'test');
+  }, { once: true });
+  step(22);
+  assert.equal(sk._skipChecks, 0);
+  assert.equal(sk.opCooling, false);
+  step(12);
+  assert.deepEqual(starts, [[21, 1, 'SKILL_RANGE'], [27, 1, 'SKILL_RANGE'], [33, 2, 'SKILL_RANGE']]);
+  assert.equal(b.errorCount, 0);
+});
+
+test('an explicit operation delay, SP shortage, silence and control all block the list cast', () => {
+  for (const reason of ['delay', 'sp', 'silence', 'stun']) {
+    const { b, u, sk, step, enemy } = field([jessica], reason === 'delay' ? { flags: { startOpCooldown: 0.8 } } : {});
+    enemy([11, 6]);
+    step(21);
+    if (reason === 'sp') sk.setSpTotal(sk.spCost - 1);
+    if (reason === 'silence' || reason === 'stun') b.addBuff(u, { key: 'stop', flags: { [reason]: true } });
+    step();
+    assert.equal(sk.activations, 0);
+    b.removeBuff(u, 'stop');
+    sk.gainSp(1, 'test');
+    step(6);
+    assert.equal(sk.activations, 1);
+  }
+});
+
+test('a fresh attack search rejects a released or unselectable target, then finds a new one during cooldown', () => {
+  for (const row of [caledo, yak]) {
+    const { b, u, sk, enemy, step } = field([row]);
+    u.atkCd = 999;
+    const e = enemy([10, 4]);
+    step(21);
+    assert.ok(b._checkBlock(e));
+    b._setHidden(e, true);
+    assert.ok(e.alive && !e.blockedBy && !u.blocking.length);
+    step();
+    assert.equal(sk.activations, 0);
+    const other = enemy([10, 4]);
+    b.addBuff(other, { key: 'hidden', flags: { untargetable: true } });
+    step(6);
+    assert.equal(sk.activations, 0);
+    b.removeBuff(other, 'hidden');
+    step(6);
+    assert.equal(sk.activations, 1);
+  }
+});
+
+test('one Mirror cuts both damage types, builds anger on self and applies it to the main target on attack', () => {
+  const { b, u, enemy, step } = field([caledo]);
+  const e = enemy([10, 4]);
+  u.atkCd = 999;
+  step(37);
+  for (const type of ['phys', 'arts']) {
+    const hp = u.hp, anger = u.elem.anger ?? 0;
+    b.dealDamage({ source: e, target: u, amount: 1000, type });
+    close(hp - u.hp, mitigate(1000, type, u.s, {}) * 0.7);
+    assert.ok(u.elem.anger > anger);
+    assert.ok(!e.elem.anger);
+  }
+  b.forceAttack(u, [e]);
+  assert.ok(e.elem.anger > 0);
+  assert.equal(u.buffs.filter(x => x.key === 'caledo:mirror').length, 1);
+});
+
+test('Yak S1 grants HP and regeneration for 27 seconds and releases them after a nonlethal unblock', () => {
+  const { b, u, enemy, step } = field([yak]);
+  const e = enemy([10, 4]);
+  const hp = u.s.maxHp;
+  step(22);
+  close(u.s.maxHp, hp * 1.3);
+  assert.equal(u.s.hpRegen, 25);
+  b._setHidden(e, true);
+  u.hp = hp;
+  step(30);
+  close(u.hp, hp + 25);
+  step(779);
+  assert.ok(u.skill.active);
+  step();
+  close(u.s.maxHp, hp);
+  assert.equal(u.s.hpRegen, 0);
+});
+
+test('Jessica S1 stays automatic and other damage-only skills still wait for damage', () => {
+  const auto = field([['4_14', 0]]);
+  auto.step(22);
+  assert.deepEqual(auto.starts, [[10, 1, 'SP_FULL']]);
+  for (const row of [['4_14', 2], ['1_01', 0], ['1_06', 1]]) {
+    const h = field([row]);
+    assert.equal(h.sk.usesDamageRangeCheck, false);
+    h.enemy([10, 4]);
+    h.step(22);
+    assert.equal(h.sk.activations, 0);
+  }
+});
+
+test('custom rules, substitutions and other rulesets never gain this channel', () => {
+  for (const opts of [{ round: 14 }, { kind: 'boss' }, { kind: 'unite' }, { modeId: 'mode_multi_normal' },
+    { version: 'act3autochess@V3_1' }]) {
+    const h = field([branch], opts);
+    h.enemy([11, 5]);
+    h.step(22);
+    assert.equal(h.sk.activations, 0);
+  }
+  for (const fieldName of ['standInFor', 'diyFor', 'override']) {
+    const h = field([branch]);
+    if (fieldName === 'override') h.sk.setTrigger('NEVER');
+    else h.u.def = { ...h.u.def, [fieldName]: 'other' };
+    h.enemy([11, 5]);
+    h.step(22);
+    assert.equal(h.sk.activations, 0);
+  }
+});

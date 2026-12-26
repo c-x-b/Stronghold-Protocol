@@ -41,7 +41,6 @@ test('Victoria lends the hammer once to neighbours at Jessica S2 start, after th
     step(21);
     const before = near.s.atk, outside = far.s.atk;
     assert.ok(giver.skill.ready);
-    assert.ok(giver.skill.activate('test'));
     step();
     assert.equal(giver.skill.spTotal, 0);
     step(5);
@@ -64,9 +63,7 @@ test('Victoria lends the hammer once to neighbours at Jessica S2 start, after th
 test('leaving during the S2 lead prevents an early or stale Victoria loan', () => {
   for (const elapsed of [22, 27]) {
     const { b, giver, near, starts, step, lent, invariants } = field();
-    step(21);
-    assert.ok(giver.skill.activate('test'));
-    step(elapsed - 21);
+    step(elapsed);
     assert.ok(giver.skill.cast);
     b.retreat(giver);
     step(8);

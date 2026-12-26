@@ -99,6 +99,9 @@ import { fieldCap } from '../../shared/plugins/officialBounds.js';
 // event. A control interrupt stops the pending release and keeps the cooldown.
 const CONTROLLED_ATTACKS = new Set(['centurion', 'primcaster', 'ritualist', 'underminer']);
 const TICK_RULES = new Set(['SP_FULL', 'SEARCH', 'CUSTOM_RANGE', 'SKILL_RANGE', 'ACTIVE_RANGE', 'GDGLOW_SKILL_2']);
+// These preset TANK skills use both ON_TAKE_DAMAGE and SKILL_RANGE_ENEMY.
+// The resolved data retains only the first rule. Keep other loadouts and kit overrides independent.
+const DAMAGE_RANGE_SKILLS = new Set(['skchr_branch_2', 'skchr_demkni_3', 'skchr_jesca2_2', 'skchr_caledo_2', 'skchr_yak_1']);
 /** True when a SkillSpec `targeting` changes the unit's range while the skill runs (Battle._refreshRange). */
 const changesRange = (tg) => !!(tg && (tg.rangeGrid || tg.rangeExtend || tg.noRangeExtend));
 /** Enemies that satisfy a content trigger range (any targetable enemy, flyers included). */
@@ -384,6 +387,7 @@ export class SkillRuntime {
     this._trigKeys = null;
     this._trigSet = null;
     this.opReadyAt = -Infinity;   // (Battle._deploy starts the operation cooldown of the battle-start deployment)
+    this._rangeReadyAt = undefined;  // only the initial list delay differs from the direct damage cooldown
     this.holdUntil = -Infinity;   // (see `holding`)
     this.opening = null;
     this._skipChecks = 0;
@@ -879,6 +883,14 @@ export class SkillRuntime {
     return !!this.unit.manualChecks && this.manual && (this.rule === 'DEFAULT' || TICK_RULES.has(this.rule));
   }
 
+  // Additional list eligibility only. A direct hit still follows its own operation cooldown.
+  get usesDamageRangeCheck() {
+    const u = this.unit, d = u.def;
+    return this.rule === 'TAKE_DAMAGE' && u.manualChecks && this.manual && !this.noSkill && this.kind !== 'passive'
+      && d.profession === 'TANK' && !d.standInFor && !d.diyFor && !u.form && !this.spec.trigger
+      && d.skill === this.def && this.def.trigger?.rule === 'TAKE_DAMAGE' && DAMAGE_RANGE_SKILLS.has(this.def.id);
+  }
+
   get inRestartingMode() {
     return !!(this.active && this.spec.switchAttackMode?.restart && this.usesManualChecks);
   }
@@ -904,10 +916,18 @@ export class SkillRuntime {
     if (!this.ready || u.s.flags.silence) return false;
     if ((this.active && this.isTimed) || this.cast) return false;
     // a cast "next attack" still waits for its attack: another charge now would be spent on the same attack
-    if (this.pending || this._opCooling()) return false;
+    const rangeCheck = checkDefault && this.usesDamageRangeCheck;
+    if (this.pending || this._opCooling(rangeCheck ? this._rangeReadyAt : this.opReadyAt)) return false;
     // an instant / charge skill with no attack of its own is cast at most once per attack interval of its unit
     // (activate sets nextCastAt; GitHub #298): the casts checked here wait for it — the unit's attacks are not touched
     if (!this.isTimed && !this.spec.attack && this.battle.time < this.nextCastAt - 1e-9) return false;
+    if (rangeCheck) {
+      // The selected skill supplies this grid. With no range, force a fresh attack search even during cooldown.
+      const b = this.battle, grid = this.def.rangeGrid;
+      if (grid?.length) return b.anyEnemyInKeys(absoluteRangeKeys(grid, u.tileR, u.tileC, u.dir), u) && this.activate('SKILL_RANGE');
+      if (b.rangeChanged(u)) b._refreshRange(u);
+      return acquireTargets(b, u, u.profile).length > 0 && this.activate('SKILL_RANGE');
+    }
     if (TICK_RULES.has(this.rule)) {
       return this._tickRuleSatisfied() && this.activate(this.rule);
     } else if (this.rule !== 'TAKE_DAMAGE' && this.rule !== 'NEVER') {
@@ -924,7 +944,7 @@ export class SkillRuntime {
   }
 
   /** A remaining skip count or a time-based operation delay. */
-  _opCooling() { return this.manual && (this._skipChecks > 0 || this.battle.time < this.opReadyAt - 1e-9); }
+  _opCooling(readyAt = this.opReadyAt) { return this.manual && (this._skipChecks > 0 || this.battle.time < readyAt - 1e-9); }
 
   /** Public form of the operation cooldown, for kits with their own automatic cast of a MANUAL skill. */
   get opCooling() { return this._opCooling(); }
@@ -1064,8 +1084,12 @@ export class SkillRuntime {
     this.activations++;
     this.lastStart = this.battle.time;
     const b = this.battle;
-    const checkedSeq = this.usesManualChecks ? u.deploySeq : null;
-    if (this.manual && !this.usesManualChecks) this.opReadyAt = b.time + AUTO_OP_COOLDOWN;
+    const listCast = this.usesManualChecks || (reason === 'SKILL_RANGE' && this.usesDamageRangeCheck);
+    const checkedSeq = listCast ? u.deploySeq : null;
+    if (this.manual && !listCast) {
+      this.opReadyAt = b.time + AUTO_OP_COOLDOWN;
+      this._rangeReadyAt = undefined;
+    }
     if (this.isTimed) {
       // SkillSpec `windup` (前摇): the SP is spent now, the 黄条 starts `windup` s later (_windupEnd) — a number, or a
       // function of the cast's ctx returning it (a 前摇 that depends on the cast: 乌尔比安 S3's anchor flight)

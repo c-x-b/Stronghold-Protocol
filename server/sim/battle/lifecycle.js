@@ -18,7 +18,7 @@ const MANUAL_SCAN_PERIOD = 6;
 function checkManualPlayer(battle, list) {
   for (const u of list) {
     if (battle._endReq) return;
-    if (!u.alive || !u.deployed || !u.skill?.usesManualChecks) continue;
+    if (!u.alive || !u.deployed || !(u.skill?.usesManualChecks || u.skill?.usesDamageRangeCheck)) continue;
     if (battle._safe(() => u.skill.checkManualSkill(), 'checkManualSkill', u)) break;
   }
 }
