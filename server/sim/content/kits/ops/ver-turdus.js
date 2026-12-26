@@ -97,6 +97,9 @@ function turdus(_bb, chess) {
       const h = unit.profile.heal || { count: 3, falloff: 0.25 };
       const saved = { count: num(h.count, 3), falloff: num(h.falloff, 0.25) };
       unit.profile.heal = { ...h, mode: 'single' };
+      if (unit.skill?.id === S2) unit.profile.regularHeal = {
+        basic: true, speed: 10, accepts: u => u.manualChecks && isTurdus(u) && !u.form && !u.def.diyFor && !u.def.standInFor,
+      };
       const hop = (from, to, amount, opts) => {
         battle._ev(['atk', from.id, to.id, 'chainHeal']);
         battle.heal(unit, to, amount, opts);
@@ -106,7 +109,7 @@ function turdus(_bb, chess) {
         if (unit.skill?.active && unit.skill.id === S1) count += s1extra;
         let base = healBase(unit);   // × tScale from the first 乌啾 on
         const seen = new Set([primary.id]);
-        const reached = [primary];
+        const reached = [{ ally: primary, seq: primary.deploySeq }];
         let prev = primary;
         /** Hops taken with the falloff so far. */
         let k = 0;
@@ -115,9 +118,9 @@ function turdus(_bb, chess) {
           const next = chainHealNext(battle, unit, prev, seen);
           if (!next) return false;
           if (isTurdus(next)) base *= tScale;
+          reached.push({ ally: next, seq: next.deploySeq });
           hop(prev, next, base * powi(1 - saved.falloff, fall), { turdusHop: true });
           seen.add(next.id);
-          reached.push(next);
           prev = next;
           return true;
         };
@@ -132,7 +135,7 @@ function turdus(_bb, chess) {
       battle.on('healLanded', (ctx) => {
         if (ctx.healer !== unit) return;
         const reached = continueChain(ctx.target), m = ctx.mark;
-        if (m) for (const a of reached) if (a.alive && a.deployed) giveBurst(battle, unit, a, m.dur, m.heal);
+        if (m) for (const { ally: a, seq } of reached) if (a.deploySeq === seq && a.alive && a.deployed) giveBurst(battle, unit, a, m.dur, m.heal);
       }, { owner: unit });
       battle.on('heal', (ctx) => {
         // the chain's first heal (doHeal's own): the hops carry the factor already
