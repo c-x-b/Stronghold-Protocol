@@ -37,11 +37,11 @@ test('PowerHit plays Skill on first contact, then uses Attack after five seconds
   step();
   assert.deepEqual(hits, [[58, 2430]]);
   assert.equal(e.atkStandUntil, 83 * b.dt);
-  assert.equal(e.atkCd, 5);
-  step(149);
+  assert.equal(Math.round(e.atkCd * 30), 92);
+  step(112);
   assert.equal(hits.length, 1);
   step();
-  assert.deepEqual(hits[1], [208, 1350]);
+  assert.deepEqual(hits[1], [171, 1350]);
   assert.equal(e.stats.attacks, 2);
   assert.equal(eventsOf('cast').length, 1);
   check();
@@ -51,7 +51,7 @@ test('the shelter multiplier remains independent of PowerHit', () => {
   const { b, a, hits, step, check } = field();
   b.addBuff(a, { key: 'trap_sheltr_mode_0[effect]', persist: true });
   step(209);
-  assert.deepEqual(hits, [[58, 2430 * 2.5], [208, 1350 * 2.5]]);
+  assert.deepEqual(hits, [[58, 2430 * 2.5], [171, 1350 * 2.5]]);
   check();
 });
 
@@ -65,13 +65,13 @@ test('release after the event re-arms PowerHit but does not remove recovery', ()
   step();
   assert.ok(e.x < 7);
   assert.ok(b.redeploy(a, { free: true }));
-  step(105);
+  step(68);
   assert.equal(e.blockedBy, a);
   assert.equal(eventsOf('cast').length, 2);
   step(57);
   assert.equal(hits.length, 1);
   step();
-  assert.deepEqual(hits[1], [246, 2430]);
+  assert.deepEqual(hits[1], [209, 2430]);
   check();
 });
 
@@ -86,7 +86,7 @@ test('a redeployed blocker is a different life and the next block still has its 
   assert.deepEqual(hits, []);
   assert.equal(e.atkStandUntil, 83 * b.dt);
   step(188);
-  assert.deepEqual(hits, [[246, 2430]]);
+  assert.deepEqual(hits, [[209, 2430]]);
   check();
 });
 
@@ -96,8 +96,8 @@ test('silence at start keeps the swing plain even if it expires before Attack', 
   step(21);
   assert.deepEqual(hits, [[20, 1350]]);
   assert.equal(eventsOf('cast').length, 0);
-  step(188);
-  assert.deepEqual(hits[1], [208, 2430]);
+  step(189);
+  assert.deepEqual(hits[1], [209, 2430]);
   check();
 });
 
@@ -119,6 +119,7 @@ test('stun or death just before the event or on its tick prevents the strike', (
     step(20);
     assert.deepEqual(hits, []);
     if (status === 'stun') {
+      step(80); // Control leaves the running interval intact.
       assert.equal(eventsOf('cast').length, 2);
       step(60);
       assert.equal(hits.length, 1);
@@ -134,7 +135,7 @@ test('interruption before the spell event does not spend the mark', () => {
   b.on('enemyAttackStart', () => b.applyStatus(e, 'stun', { duration: 0.3 }), { once: true });
   step();
   assert.deepEqual(hits, []);
-  step(80);
+  step(151);
   assert.equal(eventsOf('cast').length, 2);
   assert.equal(hits.length, 1);
   assert.equal(hits[0][1], 2430);
@@ -179,7 +180,7 @@ test('PowerHit adds 80 percentage points to ATK before final additions', () => {
     assert.ok(Math.abs(hits[0][1] - power * factor) < 1e-8);
     assert.equal(e.s.atk, plain);
     step(150);
-    assert.deepEqual(hits[1], [208, plain * factor]);
+    assert.deepEqual(hits[1], [171, plain * factor]);
     check();
   }
 });
@@ -189,11 +190,11 @@ test('an interrupted PowerHit cannot leak its bonus into a silenced normal attac
   b.addBuff(e, { key: 'attack', mods: { atkPct: 0.5 } });
   step(58);
   b.applyStatus(e, 'stun', { duration: 0.2 });
-  b.applyStatus(e, 'silence', { duration: 2 });
-  step(35);
+  b.applyStatus(e, 'silence', { duration: 4 });
+  step(115);
   assert.equal(hits.length, 1);
   assert.equal(hits[0][1], 1350 * 1.5);
-  step(190);
+  step(205);
   assert.equal(hits.length, 2);
   assert.ok(Math.abs(hits[1][1] - 3105) < 1e-8);
   check();

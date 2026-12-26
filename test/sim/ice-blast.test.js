@@ -44,10 +44,10 @@ test('stationary ice projectiles hit once at their Q32 lifetime and retain their
     b.kill(e, u);
     assert.equal(e.blockedBy, null);
     e.x = 9;
-    step(n - 1);
+    step(n);
     assert.deepEqual(hits, []);
     step();
-    assert.deepEqual(hits, [[n - 1, e.id, u.id, amount, type]]);
+    assert.deepEqual(hits, [[n, e.id, u.id, amount, type]]);
     step(n);
     assert.equal(hits.length, 1);
     check();
@@ -58,11 +58,11 @@ test('each explosion selects the live occupants at arrival, after its killer has
   for (const [key, n, amount, type] of cases) {
     const { b, e, u, v, hits, step, check } = field(key);
     b.kill(e, u);
-    step(n - 1);
+    step(n);
     b.kill(u);
     assert.ok(b.moveRedeploy(v, 10, 6));
     step();
-    assert.deepEqual(hits, [[n - 1, e.id, v.id, amount, type]]);
+    assert.deepEqual(hits, [[n, e.id, v.id, amount, type]]);
     check();
   }
 });
@@ -72,7 +72,7 @@ test('a new deployment in the blast is eligible, with no stale target from launc
     const { b, e, u, hits, step, check } = field(key);
     b.kill(e);
     b.retreat(u);
-    step(n - 1);
+    step(n);
     assert.ok(b.redeploy(u, { free: true }));
     step();
     assert.equal(hits.length, 1);
@@ -126,7 +126,7 @@ test('moving out is safe but a token entering the circle can be hit', () => {
   for (const [key, n] of cases) {
     const { b, e, u, step, hits, check } = field(key);
     b.kill(e);
-    step(n - 1);
+    step(n);
     assert.ok(b.moveRedeploy(u, 10, 2));
     const token = b.spawnToken(u, 'token_test', 10, 5, { def: { id: 'token_test', stats: { maxHp: 5000, atk: 0, blockCnt: 0 } } });
     assert.ok(token);
@@ -146,9 +146,9 @@ test('the mage hits both ground sides once with arts and one cold; the bug only 
       if (source === e) statuses.push([target.id, status, duration]);
     });
     b.kill(e, u);
-    step(n);
-    const expected = [[n - 1, e.id, u.id, amount, type]];
-    if (key !== bug) expected.push([n - 1, e.id, enemy.id, amount * 0.6, 'arts']); // RES 40
+    step(n + 1);
+    const expected = [[n, e.id, u.id, amount, type]];
+    if (key !== bug) expected.push([n, e.id, enemy.id, amount * 0.6, 'arts']); // RES 40
     assert.deepEqual(hits, expected);
     assert.deepEqual(statuses, expected.map(hit => [hit[2], 'cold', key !== bug ? 5 : 10]));
     assert.ok(!u.s.flags.freeze && !enemy.s.flags.freeze);
@@ -169,7 +169,7 @@ test('a second cold can freeze either side, respecting immunity and resolving be
       if (source === e) seen.push(!!target.s.flags.freeze);
     });
     b.kill(e);
-    step(37);
+    step(38);
     assert.deepEqual(seen, [!immune, !immune]);
     assert.equal(!!enemy.s.flags.cold, immune);
     check();
@@ -184,7 +184,7 @@ test('the 1.65 circle touches regular operators at 1.9 and enemies at 1.75', () 
     b.addBuff(u, { key: 'camouflage', flags: { camou: true } });
     b.retreat(v);
     b.kill(e);
-    step(37);
+    step(38);
     assert.deepEqual(hits.map(h => h[2]), delta ? [] : [u.id, other.id]);
     check();
   }
@@ -199,7 +199,7 @@ test('flying, untargetable and protected units are skipped; a ground death can c
       else b.addBuff(t, { key: 'hidden', flags: { [flag]: true } });
     }
     b.kill(e);
-    step(37);
+    step(38);
     assert.deepEqual(hits, []);
     assert.ok(!u.s.flags.cold && !enemy.s.flags.cold);
     check();
@@ -210,12 +210,12 @@ test('flying, untargetable and protected units are skipped; a ground death can c
   const killers = [];
   b.on('death', ({ unit, killer }) => { if (unit === other) killers.push(killer?.id); });
   b.kill(e, u);
-  step(37);
+  step(38);
   assert.deepEqual(killers, [e.id]);
   step(36);
   assert.equal(hits.length, 2);
   step(40);
-  assert.deepEqual(hits.map(h => h.slice(0, 3)), [[36, e.id, u.id], [36, e.id, other.id], [73, other.id, u.id]]);
+  assert.deepEqual(hits.map(h => h.slice(0, 3)), [[37, e.id, u.id], [37, e.id, other.id], [74, other.id, u.id]]);
   assert.ok(u.s.flags.freeze);
   check();
 });
@@ -228,7 +228,7 @@ test('a replacement life cannot take the old hit when cold triggers retreat', ()
     b.redeploy(u, { free: true });
   });
   b.kill(e);
-  step(37);
+  step(38);
   assert.ok(u.alive && !u.s.flags.cold && !u.s.flags.freeze);
   assert.deepEqual(hits, []);
   check();

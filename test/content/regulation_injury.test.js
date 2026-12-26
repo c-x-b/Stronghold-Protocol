@@ -131,12 +131,12 @@ test('the hunter seeks the nearest reachable tile around the source, cancelling 
   hit(b, e, null);
   b.dealHPLose({ source: u, target: e, amount: 10 });
   assert.equal(e.x, 2);
-  e.swing = true;
-  e.swingTargets = [u];
+  e.swing = { targets: [u], at: b.tickCount + 30 };
+  e.atkEnd = b.tickCount + 60;
   e.atkCd = 1;
   hit(b, e, u);
   assert.deepEqual([e.y, e.x], [9, 5]);
-  assert.ok(!e.swing && !e.swingTargets && !e.atkCd);
+  assert.ok(!e.swing && e.atkEnd === -1 && !e.atkCd);
   assert.equal(e.route.pts, null);
   assert.equal(e.blockedBy?.uid, 2);
   assert.equal(b.errorCount, 0);

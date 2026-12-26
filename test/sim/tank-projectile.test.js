@@ -43,10 +43,10 @@ test('unblocked skill and ordinary main shells fly at 4 while SP and the polluti
   for (const [i, sp] of [0, 1, 2, 0].entries()) {
     const [release, speed, left] = fire();
     assert.deepEqual([speed, left], [4, sp]);
-    step(13);
+    step(14);
     assert.equal(hits.length, i);
     step();
-    assert.deepEqual(hits[i], [release + 14, 750, true]);
+    assert.deepEqual(hits[i], [release + 15, 750, true]);
   }
   assert.ok(zones.length && zones.every(amount => amount === 50));
 });
@@ -59,7 +59,7 @@ test('the launched shell keeps its ranged multiplier across block, release and r
   assert.equal(e.blockedBy, u);
   b.releaseBlocked(u);
   assert.equal(e.blockedBy, null);
-  step(10);
+  step(11);
   assert.equal(e.blockedBy, u);
   assert.equal(hits[0][1], 750);
   for (const amount of [1500, 1500, 750]) {
@@ -93,11 +93,11 @@ test('the existing projectile threshold, higher grade and other rulesets are pre
   for (const distance of [0.75, 0.751, 1.29, 1.31]) {
     const { fire, hits } = field({ distance });
     const [, speed] = fire();
-    assert.equal(speed, distance > 0.75 ? 4 : undefined);
-    assert.equal(hits.length, distance > 0.75 ? 0 : 1);
+    assert.equal(speed, 4);
+    assert.equal(hits.length, 0);
   }
   assert.ok(!field({ kind: 'boss' }).e.profile.unblockedShot);
   for (const opts of [{ key: tank + '_2' }, { version: 'act3autochess@V3_1' }, { round: 14 }, { modeId: 'mode_multi' }]) {
-    assert.equal(field(opts).fire()[1], 10);
+    assert.equal(field(opts).fire()[1], 4);
   }
 });

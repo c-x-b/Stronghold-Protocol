@@ -115,12 +115,12 @@ test('the musician clears on clip completion, even if no HP was lost', () => {
     assert.equal(e.stats.attacks, 1);
     assert.equal(u.hp === u.s.maxHp, immune);
     assert.equal(boost(e), 60);
-    step(49);
+    step(50);
     assert.equal(boost(e), 60);
     step();
     assert.equal(boost(e), 0);
     b.retreat(u);
-    step(13);
+    step(12);
     assert.equal(boost(e), 0);
     step();
     assert.equal(boost(e), 30);

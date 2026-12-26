@@ -34,8 +34,8 @@ function field({ version = 'act3autochess@V3_1_1', key = keys[0], ...opts } = {}
 test('both Punish grades replace the fourth swing with their own event and recovery', () => {
   for (const key of keys) {
     const { b, e, a, c, d, hits, step, eventsOf, check } = field({ key });
-    step(360);
-    assert.deepEqual(hits, [17, 137, 257].map(t => [t, 1, 'normal']));
+    step(363);
+    assert.deepEqual(hits, [17, 138, 259].map(t => [t, 1, 'normal']));
     assert.equal(eventsOf('cast').length, 0);
     step();
     assert.deepEqual(eventsOf('cast'), [['cast', e.id, 0, 0, 1.6]]);
@@ -43,13 +43,13 @@ test('both Punish grades replace the fourth swing with their own event and recov
     assert.equal(hits.length, 3);
     assert.equal(e.blockedBy, a);
     step();
-    assert.deepEqual(hits.slice(3), [[378, 1, 'skill'], [378, 2, 'skill']]);
+    assert.deepEqual(hits.slice(3), [[381, 1, 'skill'], [381, 2, 'skill']]);
     assert.equal(a.hp, a.s.maxHp - 4 * e.s.atk);
     assert.equal(c.hp, c.s.maxHp - e.s.atk);
     assert.ok(a.s.flags.stun && c.s.flags.stun && !d.s.flags.stun);
     assert.ok(!e.blockedBy);
     assert.equal(e.stats.attacks, 3);
-    assert.equal(e.atkStandUntil, 408 * b.dt);
+    assert.equal(e.atkStandUntil, 411 * b.dt);
     step(29);
     assert.equal(e.x, 7);
     step();
@@ -60,13 +60,13 @@ test('both Punish grades replace the fourth swing with their own event and recov
 
 test('the locked group survives a retreat and movement but excludes a new arrival', () => {
   const { b, e, a, c, d, hits, step, check } = field();
-  step(361);
+  step(364);
   b.retreat(a);
   assert.ok(!e.blockedBy);
   assert.ok(b.moveRedeploy(c, 11, 4));
   assert.ok(b.relocate(d, 11, 7));
   step(18);
-  assert.deepEqual(hits.slice(3), [[378, 2, 'skill']]);
+  assert.deepEqual(hits.slice(3), [[381, 2, 'skill']]);
   assert.ok(c.s.flags.stun && !d.s.flags.stun);
   assert.equal(e.x, 7);
   step(29);
@@ -78,13 +78,13 @@ test('the locked group survives a retreat and movement but excludes a new arriva
 
 test('a replaced blocker is not the locked life, and a lethal strike cannot stun a fresh life', () => {
   const { b, a, c, hits, step, check } = field();
-  step(378);
+  step(381);
   b.retreat(a);
   assert.ok(b.redeploy(a, { free: true }));
   c.hp = 1;
   b.on('death', ({ unit }) => { if (unit === c) b.redeploy(c, { free: true }); });
   step();
-  assert.deepEqual(hits.slice(3), [[378, 2, 'skill']]);
+  assert.deepEqual(hits.slice(3), [[381, 2, 'skill']]);
   for (const u of [a, c]) {
     assert.equal(u.hp, u.s.maxHp);
     assert.ok(u.alive && !u.s.flags.stun);
@@ -95,7 +95,7 @@ test('a replaced blocker is not the locked life, and a lethal strike cannot stun
 test('hard control and death before the event cut the skill with no delayed strike', () => {
   for (const status of ['stun', 'freeze', 'death']) {
     const { b, e, a, c, hits, step, check } = field();
-    step(378);
+    step(381);
     if (status === 'death') b.kill(e);
     else b.applyStatus(e, status, { duration: 0.2 });
     step(10);
@@ -108,7 +108,7 @@ test('hard control and death before the event cut the skill with no delayed stri
 test('an interrupt on the strike tick takes effect before output, never after', () => {
   for (const before of [true, false]) {
     const { b, e, c, hits, step, check } = field();
-    step(378);
+    step(381);
     b.on(before ? 'enemyAttackStart' : 'tick', () => b.applyStatus(e, 'stun', { duration: 0.5 }), { once: true });
     step();
     assert.equal(hits.length, before ? 3 : 5);
@@ -122,13 +122,13 @@ test('an interrupt on the strike tick takes effect before output, never after', 
 test('silenced strikes charge, and losing silence during a plain swing cannot convert it', () => {
   const { b, e, hits, step, eventsOf, check } = field();
   b.applyStatus(e, 'silence', { duration: 12.3 });
-  step(378);
+  step(381);
   assert.equal(e.stats.attacks, 4);
   assert.equal(eventsOf('cast').length, 0);
-  assert.deepEqual(hits[3], [377, 1, 'normal']);
+  assert.deepEqual(hits[3], [380, 1, 'normal']);
   assert.ok(!e.s.flags.silence);
-  step(121);
-  assert.deepEqual(hits.slice(4), [[498, 1, 'skill'], [498, 2, 'skill']]);
+  step(122);
+  assert.deepEqual(hits.slice(4), [[502, 1, 'skill'], [502, 2, 'skill']]);
   check();
 });
 
@@ -147,7 +147,7 @@ test('a shorter interval scales the Skill clip instead of adding a tick to the a
 
 test('a charged enemy without a blocker keeps walking until its next attack turn', () => {
   const { b, e, a, hits, step, eventsOf, check } = field();
-  step(360);
+  step(363);
   b.retreat(a);
   step(2);
   assert.equal(hits.length, 3);
@@ -160,10 +160,10 @@ test('other versions and non-regular fields still cast at the ordinary attack ev
   for (const opts of [{ version: 'act3autochess@V3_1' }, { version: 'act3autochess@V3_1_2' },
     { round: 14 }, { modeId: 'mode_multi_normal' }, { kind: 'unite' }]) {
     const { hits, step, eventsOf, check } = field(opts);
-    step(377);
+    step(380);
     assert.equal(eventsOf('cast').length, 0);
     step();
-    assert.deepEqual(hits.slice(3), [[377, 1, 'skill'], [377, 2, 'skill']]);
+    assert.deepEqual(hits.slice(3), [[380, 1, 'skill'], [380, 2, 'skill']]);
     check();
   }
 });

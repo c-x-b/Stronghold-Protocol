@@ -1464,6 +1464,8 @@ function enemyAttack(b, e, due) {
   const own = e.profile && typeof e.profile.canTarget === 'function' ? e.profile.canTarget : null;
   if (!e.swing) {
     if (!due) return false;   // the interval runs
+    const found = attackTargets(b, e, radius, reach, own);
+    if (!found.length) return false;
     if (e.profile?.beginSkillTurn) {
       const turn = b._safe(e.profile.beginSkillTurn, "beginSkillTurn", e);
       if (turn) {
@@ -1475,8 +1477,6 @@ function enemyAttack(b, e, due) {
     }
     // A swing locks the allies it had when it started. Losing every current target does not cut it. (A clip that runs on by itself, `loop`,
     // begins with an enemy's attack: no phase.)
-    const found = attackTargets(b, e, radius, reach, own);
-    if (!found.length) return false;
     beginEnemySwing(b, e, found, radius);
   }
   // the wind-up (GitHub #58): an unblocked ranged enemy stands through it (a 「不停止移动」 one walks on)

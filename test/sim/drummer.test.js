@@ -80,7 +80,7 @@ test('non-lethal unblock does not cancel a selected beat or reserve its initial 
 
 test('control just before the drummer event cuts the cast without refunding its charge', () => {
   const { b, e, runUntil, step, hits } = setup();
-  assert.ok(runUntil(() => e.swing?.strike && e.atkCd <= b.dt + 1e-9, 10));
+  assert.ok(runUntil(() => e.swing?.strike && e.swing.at === b.tickCount, 10));
   b.applyStatus(e, 'stun', { duration: 0.5 });
   step(12);
   assert.ok(!e.findBuff(area));

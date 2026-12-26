@@ -8,7 +8,7 @@
 import { regulationWave } from '../../battle/waveTiming.js';
 import { hypot, sin, cos } from '../../detmath.js';
 import { PrecisePeriodicTimer, fpFromFloat, Q32_STEP } from '../../periodicTimer.js';
-import { swingPlan } from "../../attackClock.js";
+import { leaveAttack, swingPlan } from "../../attackClock.js";
 import { ALLY_COLLIDER_RADIUS, PROJECTILE_SPEEDS, MOVE_SCALE, TICK } from '../../constants.js';
 import { canTargetAlly, areaSelectable } from '../../targeting.js';
 import { isHpLoss } from '../../attack.js';
@@ -95,8 +95,7 @@ function kitWindHunter(ab, enemy, battle) {
       if (!source?.alive || source.side !== 'ally' || isHpLoss(dmg) || e.blockedBy || e.hp <= 0
         || b.tickCount < ready || !canCast(e, true, b) || !huntTile(b, e, source)) return;
       ready = b.tickCount + Math.round(bb(sk, 'cooldown', sk.cd) / TICK);
-      e.swing = false;
-      e.swingTargets = null;
+      leaveAttack(e);
       e.atkStandUntil = -Infinity;
       e.atkCd = 0;
       castSlot(b, e, sk);

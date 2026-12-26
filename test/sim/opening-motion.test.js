@@ -155,9 +155,9 @@ test('a ranged wind-up at birth does not bank acceleration for the first step af
     units: [{ uid: 1, chessId: 'guard', kind: 'chess', row: 10, col: 9 }], bonds: {}, playerEffects: [] }];
   const { b, e } = field({ key: 'enemy_1361_dthrow_2', players });
   b.step();
-  assert.equal(e.swing, true);
+  assert.ok(e.swing);
   assert.equal(e.x, e.spawnX);
-  for (let i = 0; i < 90 && e.x === e.spawnX; i++) b.step();
+  for (let i = 0; i < 240 && e.x === e.spawnX; i++) b.step();
   close(e.spawnX - e.x, 0.4 / 30);
   b.step();
   close(e.spawnX - e.x, 0.8 / 30);

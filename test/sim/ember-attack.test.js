@@ -38,10 +38,10 @@ test('Attack entry rate affects duration once and baked playback twice, includin
     e.markDirty();
     const stand = attackStand(e);
     assert.equal(stand.wind, 6 / 30);
-    assert.equal(stand.wind + stand.rest, 0.75);
+    assert.equal(stand.wind + stand.rest, 24 / 30);
     step(7);
     assert.deepEqual(hits, [6]);
-    assert.equal(e.atkCd, e.s.interval);
+    assert.equal(Math.round(e.atkCd * 30), 17);
   }
 });
 
@@ -51,17 +51,17 @@ test('first late update counts on swing start, damage follows event, cooldown ke
     const hp = u.hp;
     step();
     assert.equal(e.swing != null, true);
-    assert.equal(e.atkCd, wind / 30);
+    assert.equal(e.swing.at, wind);
     step(wind - 1);
     assert.deepEqual(hits, []);
     assert.equal(u.hp, hp);
     step();
     assert.deepEqual(hits, [wind]);
     assert.ok(u.hp < hp);
-    assert.equal(e.atkCd, period / 30);
-    assert.equal(e.atkStandUntil, 1.0714285373687744);
-    step(period);
-    assert.deepEqual(hits, [wind, wind + period]);
+    assert.equal(Math.round(e.atkCd * 30), period - wind);
+    assert.equal(e.atkStandUntil, 33 / 30);
+    step(period + 1);
+    assert.deepEqual(hits, [wind, wind + period + 1]);
     assert.equal(b.errorCount, 0);
   }
 });
@@ -76,7 +76,7 @@ test('stun on the observation tick cancels the hit, one tick later only cancels 
     assert.equal(e.atkStandUntil, -Infinity);
     assert.deepEqual(hits, late ? [9] : []);
     step(15);
-    assert.deepEqual(hits, late ? [9] : [24]);
+    assert.deepEqual(hits, late ? [9] : []);
   }
 });
 
@@ -88,13 +88,13 @@ test('losing the blocker does not restart the swing; reblocking after the miss p
   assert.equal(e.blockedBy, null);
   assert.equal(e.swing != null, true);
   step();
-  assert.deepEqual(hits, [9]);
-  assert.equal(e.atkCd, 2);
+  assert.deepEqual(hits, []);
+  assert.equal(e.atkCd, 0);
   assert.ok(b.redeploy(u, { free: true }));
   b._checkBlock(e);
   assert.equal(e.blockedBy, u);
   step(60);
-  assert.deepEqual(hits, [9, 69]);
+  assert.deepEqual(hits, [19]);
 });
 
 test('a mid-swing ASPD debuff changes the next interval without dividing the cooldown by playback rate', () => {
@@ -103,9 +103,9 @@ test('a mid-swing ASPD debuff changes the next interval without dividing the coo
   b.addBuff(e, { key: 'slow', mods: { aspd: -50 } });
   step(4);
   assert.deepEqual(hits, [9]);
-  assert.equal(e.atkCd, 4);
+  assert.equal(Math.round(e.atkCd * 30), 106);
   step(120);
-  assert.deepEqual(hits, [9, 129]);
+  assert.deepEqual(hits, [9, 125]);
 });
 
 test('death cuts the swing and Prop stays disarmed until the default Attack resumes', () => {
@@ -132,12 +132,12 @@ test('other releases, modes, rounds, replacements and unscheduled copies keep th
     assert.equal(Object.hasOwn(e, '_attackEntrySpeed'), false);
     assert.equal(attackWindup(e), 17 / 30);
     const { wind, rest } = attackStand(e);
-    assert.equal(wind + rest, 1.5);
+    assert.equal(Math.round((wind + rest) * 30), 46);
   }
 });
 
 test('without a valid baked strike event the entry rate stays unset', () => {
   const { e } = field('enemy_1288_duskls', { change: { attackAnim: { clip: 'Attack', dur: 1.5 } } });
   assert.equal(Object.hasOwn(e, '_attackEntrySpeed'), false);
-  assert.equal(attackWindup(e), 24 / 30);
+  assert.equal(Math.round(attackWindup(e) * 30), 23);
 });

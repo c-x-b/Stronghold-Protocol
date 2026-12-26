@@ -212,7 +212,7 @@ test('an Icefield caster death freezes a pending attack through the last control
     step(30);
   } });
   // A single delayed blast supplies the second Cold during the windup.
-  h.step(5);
+  h.step(6);
   assert.equal(h.u.swing, h.swing);
   assert.ok(!h.u.hasBuff('freeze'));
   h.b.applyStatus(h.u, 'cold', { duration: 3 });

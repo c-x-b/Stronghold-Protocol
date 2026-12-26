@@ -84,7 +84,7 @@ for (const [key, charged] of [[hammer, 3], ['enemy_1045_hammer', 3], ['enemy_116
       const { b, u, e, reach, step, runUntil, events } = field({ key });
       reach(charged - 1);
       assert.ok(runUntil(() => e.swing, 8));
-      const wait = Math.ceil(e.atkCd * 30);
+      const wait = e.swing.at - b.tickCount + 1;
       if (replace) {
         b.retreat(u);
         assert.ok(b.redeploy(u, { free: true }));
