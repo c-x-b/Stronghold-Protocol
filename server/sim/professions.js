@@ -47,7 +47,7 @@ import { toLocal } from './dir.js';
 import { isHpLoss } from './attack.js';
 import { absoluteRangeKeys } from './targeting.js';
 import { bodyKeys, bodyInRange, isLordRanged } from './body.js';
-import { COLS, CHAIN_RADIUS } from './constants.js';
+import { COLS, CHAIN_RADIUS, FIXED_STEP } from './constants.js';
 import { textCount, textFinite } from '../../shared/plugins/textNumber.js';
 
 const P = (o) => Object.freeze(o);
@@ -519,13 +519,22 @@ export const SUB = Object.freeze({
       // aftershocks: (times − 1) extra hits at append_atk_scale × ATK (default one hit at 50 %), 0.15 s apart (`_triggerDelta` of 迷迭香's
       // attacks, §37.559)
       const n = Math.max(1, (unit.profile.shockTimes ?? 2) - 1);
-      for (let i = 1; i <= n; i++) {
-        battle.after(0.15 * i, () => {
-          for (const e of battle.foesInRadius(info.x, info.y, unit.profile.splashRadius || 1, true)) { // splash: 中点判定
-            if (e.isFlying) continue;
-            battle.dealDamage(unit, e, { amount: unit.s.atk * (unit.profile.shockScale ?? 0.5), type: 'phys', isSplash: true, tags: ['aftershock'] });
-          }
-        });
+      const shock = () => {
+        for (const e of battle.foesInRadius(info.x, info.y, unit.profile.splashRadius || 1, true)) { // splash: 中点判定
+          if (e.isFlying) continue;
+          battle.dealDamage(unit, e, { amount: unit.s.atk * (unit.profile.shockScale ?? 0.5), type: 'phys', isSplash: true, tags: ['aftershock'] });
+        }
+      };
+      if (unit.manualChecks && unit.def.charId === 'char_1027_greyy2' && !unit.def.diyFor && !unit.def.standInFor && !unit.form) {
+        // One AdvancedMovement stop for both selectors. The arrival frame advances the wait once.
+        let remaining = Math.round(Math.fround(0.15) / FIXED_STEP);
+        const handle = battle.on('tick', () => {
+          if (--remaining > 0) return;
+          battle.off(handle);
+          for (let i = 0; i < n; i++) shock();
+        }, { owner: unit });
+      } else {
+        for (let i = 1; i <= n; i++) battle.after(0.15 * i, shock);
       }
     } }),
   hunter: P({ install: installHunter,

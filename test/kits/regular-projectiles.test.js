@@ -112,3 +112,48 @@ test('Frostleaf retains the original branch at close range, against her block or
     assert.ok(shots.list.every(p => p.speed === 14 && !p.regularTrace));
   }
 });
+
+test('Greyy Alter checks one or two separate ground splashes on a single stop after arrival', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, u, shoot, spawn, step, hits, check } = field('2_14', { grade, skillIndex: 1 });
+    u.atkCd = 9999;
+    const center = spawn(), fly = spawn(3.3), near = spawn(3.6);
+    fly.motion = 'FLY';
+    shoot(center);
+    step(8);
+    assert.equal(hits.length, 0);
+    step();
+    assert.deepEqual(hits.map(h => h.target.id), [center.id, near.id]);
+    step(3);
+    assert.equal(hits.length, 2);
+    const late = spawn(3.7);
+    near.x += 1;
+    center.hp = 1;
+    step();
+    assert.equal(center.alive, false);
+    assert.deepEqual(hits.slice(2).map(h => h.target.id), grade === 'a' ? [center.id, late.id] : [center.id, late.id, late.id]);
+    for (const h of hits.slice(2)) {
+      assert.ok(h.dmg.tags.includes('aftershock'));
+      assert.equal(h.dmg.amount, u.s.atk * 0.5);
+    }
+    late.x += 2;
+    const n = hits.length;
+    step(17);
+    assert.equal(hits.length, n);
+    assert.equal(b.errorCount, 0);
+    check();
+  }
+});
+
+test('Greyy Alter outside regular rounds still has two staggered aftershocks', () => {
+  const { u, shoot, spawn, step, hits, check } = field('2_14', { round: 14, grade: 'b' });
+  u.atkCd = 9999;
+  shoot(spawn());
+  step(14);
+  assert.equal(hits.length, 1);
+  step(3);
+  assert.equal(hits.length, 2);
+  step(9);
+  assert.equal(hits.length, 3);
+  check();
+});
