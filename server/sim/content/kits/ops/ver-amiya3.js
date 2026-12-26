@@ -44,6 +44,17 @@ function amiya3(_bb, chess, def) {
           });
         }
       };
+      const debuff = (battle, unit, e) => {
+        const deb = num(sbb['amiya3_s_2[debuff].duration']);
+        if (e.alive && deb > 0) {
+          battle.addBuff(e, {
+            key: 'amiya3:s2', duration: deb, refresh: 'replace', source: unit, tags: ['skill'],
+            mods: { aspd: num(sbb['amiya3_s_2[debuff].attack_speed']) },
+          });
+          const slow = Math.abs(num(sbb['amiya3_s_2[debuff].move_speed']));
+          if (slow > 0) battle.applyStatus(e, 'slow', { duration: deb, value: slow, source: unit });
+        }
+      };
       // the text's 立刻 attack is the volley of the clip the skill opens with (`S2Attack`, Skill_2_Begin: 1.1 s in; §37.550); her attacks,
       // true damage from then on, start when that clip is over
       return {
@@ -67,19 +78,12 @@ function amiya3(_bb, chess, def) {
           const lives = skill.opening?.targetLives;
           for (const e of lives ? targets : select(battle, unit)) {
             if (!e.alive || (lives && lives.get(e) !== e.deploySeq)) continue;
+            if (lives) debuff(battle, unit, e);
             const dealt = battle.dealDamage({
               source: unit, target: e, amount: unit.s.atk * scale, type: 'arts',
               isAttack: true, isSkill: true, tags: ['amiya3:open'],
             });
-            const deb = num(sbb['amiya3_s_2[debuff].duration']);
-            if (e.alive && deb > 0) {
-              battle.addBuff(e, {
-                key: 'amiya3:s2', duration: deb, refresh: 'replace', source: unit, tags: ['skill'],
-                mods: { aspd: num(sbb['amiya3_s_2[debuff].attack_speed']) },
-              });
-              const slow = Math.abs(num(sbb['amiya3_s_2[debuff].move_speed']));
-              if (slow > 0) battle.applyStatus(e, 'slow', { duration: deb, value: slow, source: unit });
-            }
+            if (!lives) debuff(battle, unit, e);
             if (dealt > 0) hit++;
           }
           if (!regular(battle, unit)) boost(battle, unit, hit);

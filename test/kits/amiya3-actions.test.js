@@ -166,3 +166,42 @@ test('outside regulation the opening still scans at impact', () => {
   step(36);
   assert.deepEqual(hits.map(c => c.target.id), [late.id]);
 });
+
+test('S2Attack applies slow and attack speed reduction before damage, including a fully absorbed hit', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, spawn, start, step } = field({ grade });
+    const e = spawn(), guard = spawn();
+    b.addBuff(guard, { key: 'guard', shieldHits: 1 });
+    const log = [];
+    b.on('damaged', ({ target, amount }) => {
+      const deb = target.findBuff('amiya3:s2');
+      log.push([target.id, deb?.duration, deb?.mods.aspd, !!target.findBuff('slow'), amount > 0]);
+    });
+    start();
+    assert.ok(!e.findBuff('amiya3:s2'));
+    step(36);
+    const seconds = grade === 'a' ? 6 : 7;
+    assert.deepEqual(log, [[e.id, seconds, -60, true, true], [guard.id, seconds, -60, true, false]]);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('S2Attack does not attach to a replacement during lethal damage or after interruption', () => {
+  for (const stop of [false, true]) {
+    const { b, u, spawn, start, step, hits } = field();
+    const e = spawn();
+    e.hp = 1;
+    b.on('damaged', ({ target }) => {
+      target.deploySeq++;
+      target.buffs = [];
+      target.markDirty();
+      target.hp = target.s.maxHp;
+    });
+    start();
+    if (stop) u.skill.stop();
+    step(36);
+    assert.equal(hits.length, stop ? 0 : 1);
+    assert.ok(!e.findBuff('amiya3:s2') && !e.findBuff('slow'));
+    assert.equal(b.errorCount, 0);
+  }
+});
