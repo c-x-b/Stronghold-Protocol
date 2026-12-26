@@ -972,13 +972,21 @@ function kitDsfull(ab) {
   const p2 = tv(ab, '0.prob2', 0.5);
   const mul = tv(ab, '0.move_speed', 2);
   const cnt = tv(ab, '0.cnt', 1);
+  const choose = b => {
+    const r = b.rng();
+    return sv(ab.tS, r < p1 ? '0.enemy_1' : r < p1 + p2 ? '0.enemy_2' : '0.enemy_3');
+  };
   return [{
-    death(c, b, e) {
+    spawn(b, e, a) {
+      // dsfull_tr_1 selects its derived death effect on attach. At prob1=0
+      // only the second roll consumes a sample, even if the parent leaks.
+      if (e.defId === 'enemy_1437_dsfull_2' && regulationWave(b) && e.def.raw === b.data.raw.enemies?.[e.defId]) {
+        a.child = choose(b);
+      }
+    },
+    death(c, b, e, a) {
       if (c.reason !== 'killed') return;
-      const r = b.rng();
-      let key = sv(ab.tS, '0.enemy_3');
-      if (r < p1) key = sv(ab.tS, '0.enemy_1');
-      else if (r < p1 + p2) key = sv(ab.tS, '0.enemy_2');
+      const key = a.child ?? choose(b);
       if (!key) return;
       const pos = [e.y, e.x];
       const route = remainingRoute(e);
