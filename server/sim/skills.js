@@ -106,6 +106,7 @@ const DAMAGE_RANGE_SKILLS = new Set(['skchr_branch_2', 'skchr_demkni_3', 'skchr_
 const DAMAGE_RANGE_OWNERS = new Map([
   ['skcom_def_up[3]', 'char_325_bison'],
   ['skchr_mcnist_3', 'char_4230_mcnist'],
+  ['skchr_snakek_2', 'char_150_snakek'],
   ['skchr_acrbot_1', 'char_618_acrbot'],
 ]);
 /** True when a SkillSpec `targeting` changes the unit's range while the skill runs (Battle._refreshRange). */

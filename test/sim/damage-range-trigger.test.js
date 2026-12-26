@@ -598,3 +598,24 @@ test('Underflow S2 accepts an off-line hit but only after the direct cooldown', 
   assert.ok(!field([underflow], { round: 14 }).sk.alsoChecksDamage);
   assert.ok(!field([['3_10', 0]]).sk.alsoChecksDamage);
 });
+
+test('Cuora S2 searches while still able to attack, before the skill turns attacks off', () => {
+  const cuora = ['2_12', 1];
+  const { b, u, sk, step, enemy, starts } = field([cuora]);
+  assert.equal(sk.id, 'skchr_snakek_2');
+  assert.deepEqual([sk.initSp, sk.spCost], [0, 40]);
+  u.atkCd = 999;
+  const e = enemy([10, 4]);
+  step(21);
+  assert.ok(!sk.active);
+  assert.ok(e.blockedBy === u);
+  step();
+  assert.deepEqual(starts, [[21, 1, 'SKILL_RANGE']]);
+  assert.ok(sk.attackOverride()?.noAttack);
+  b.releaseBlocked(u);
+  assert.equal(e.blockedBy, null);
+  hit(b, e, u);
+  assert.equal(sk.activations, 1);
+  assert.ok(!field([cuora], { round: 14 }).sk.usesDamageRangeCheck);
+  assert.ok(!field([['2_12', 0]]).sk.usesDamageRangeCheck);
+});
