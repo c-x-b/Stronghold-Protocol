@@ -162,3 +162,83 @@ test('a new patient life cannot inherit the S2 bolt, and unverified loadouts ret
     assert.equal(h.ally.skill.spTotal, 1);
   }
 });
+
+test('S2 requests SP before HP changes, even at full health, respecting recovery locks and output cancellation', () => {
+  for (const mode of ['injured', 'full', 'maxSp', 'noSp', 'healFree', 'noHeal', 'cancel', 'zero', 'end']) {
+    const { b, sk, ally, step } = fire();
+    const events = [], requests = [];
+    if (mode === 'full') ally.hp = ally.s.maxHp;
+    if (mode === 'maxSp') ally.skill.setSpTotal(ally.skill.spCost);
+    if (['noSp', 'healFree', 'noHeal'].includes(mode)) b.addBuff(ally, { key: 'lock', flags: { [mode]: true } });
+    const hp = ally.hp, sp = ally.skill.spTotal;
+    const gain = ally.skill.gainSp.bind(ally.skill);
+    ally.skill.gainSp = (amount, reason, ...args) => {
+      if (reason === 'quercu') requests.push([amount, ally.hp]);
+      return gain(amount, reason, ...args);
+    };
+    b.on('heal', c => {
+      if (c.target !== ally) return;
+      events.push('heal');
+      if (mode === 'cancel') c.cancel = true;
+      if (mode === 'zero') c.amount = 0;
+      if (mode === 'end') sk.end('interrupt');
+    });
+    b.on('hpChanged', c => { if (c.target === ally) events.push('hp'); });
+    step(3);
+    assert.deepEqual(requests, []);
+    step();
+    const blocked = ['noHeal', 'healFree'].includes(mode), cancelled = ['zero', 'cancel'].includes(mode);
+    assert.deepEqual(events, blocked ? [] : cancelled || mode === 'full' ? ['heal'] : ['heal', 'hp']);
+    assert.deepEqual(requests, blocked || cancelled || mode === 'end' ? [] : [[1, hp]]);
+    assert.equal(ally.skill.spTotal - sp, mode === 'injured' || mode === 'full' ? 1 : 0);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('the patient cannot inherit HP or SP when a heal or an SP hook replaces it', () => {
+  for (const event of ['heal', 'spGain']) {
+    const { b, ally, step } = fire();
+    b.on(event, ctx => {
+      if ((ctx.target ?? ctx.unit) !== ally) return;
+      b.retreat(ally);
+      b.redeploy(ally);
+      ally.hp = 222;
+    });
+    step(4);
+    assert.equal(ally.hp, 222);
+    assert.equal(ally.skill.spTotal, 0);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('an ordinary damage bolt arriving during S2 is never a healing output', () => {
+  const { b, sk, u, target, step, hits, runUntil } = field();
+  const e = target(6);
+  u.atkCd = 999;
+  performAttack(b, u, u.profile, [e], { windup: 1 });
+  e.x = 12;
+  assert.ok(sk.activate('test', { free: true }));
+  assert.ok(runUntil(() => sk.active, 2));
+  assert.equal(hits.length, 0);
+  let grants = 0;
+  e.skill = { gainSp() { grants++; } };
+  step(10);
+  assert.equal(hits.length, 1);
+  assert.equal(grants, 0);
+  assert.equal(b.errorCount, 0);
+});
+
+test('a last point on the visit tick can be spent that tick, a later impact waits for the next visit', () => {
+  for (const late of [false, true]) {
+    const { b, ally, step } = fire();
+    ally.x = late ? 5.8 : 5.5;
+    ally.skill.setTrigger('SP_FULL');
+    ally.skill.setSpTotal(ally.skill.spCost - 1);
+    const times = [];
+    b.on('spGain', c => { if (c.unit === ally) times.push(b.tickCount); });
+    b.on('skillStart', c => { if (c.unit === ally) times.push(b.tickCount); });
+    step(12);
+    assert.deepEqual(times, late ? [28, 33] : [27, 27]);
+    assert.equal(b.errorCount, 0);
+  }
+});

@@ -619,8 +619,7 @@ export function performAttack(b, u, prof, targets, opts = null) {
     b._ev(['atk', u.id, t.id, vis, flightTime(flight, u, t)]);
     if (isHeal) {
       const heal = prof.regularHeal;
-      if (isSkill && heal && u.manualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
-        && u.def.charId === heal.charId && u.skill?.id === heal.skillId) {
+      if (isSkill && heal?.accepts(u)) {
         const life = u._lifeSeq;
         // [ASSUMED] Use live stats while the caster remains. After withdrawal the bolt still heals
         // from its launch values, without borrowing a replacement's stats or active skill.
@@ -628,8 +627,9 @@ export function performAttack(b, u, prof, targets, opts = null) {
         const shot = b.addProjectile({ from: u, target: t, source: u, visual: vis, speed: heal.speed,
           onHit: ({ target }) => {
             if (!target) return;
-            if (u.alive && u.deployed && u._lifeSeq === life) doHeal(b, u, prof, target);
-            else b.heal(null, target, stored);
+            const output = { targetSeq: target.deploySeq, life, onOutput: heal.onOutput };
+            if (u.alive && u.deployed && u._lifeSeq === life) doHeal(b, u, prof, target, cure, output);
+            else b.heal(null, target, stored, { healShot: output });
           } });
         shot.regularTrace = true;
       } else if (!flight) doHeal(b, u, prof, t, cure);
@@ -862,14 +862,14 @@ export function chainHealNext(b, healer, prev, seen) {
  * The heal of a heal attack lands on `t`, its chain with it. `cure`: the attack ({ attackId, isSkill, mark }), which `heal` handlers find in
  * `opts.attack`; then the hook `healLanded` { healer, target, amount (its base), … } (a kit's own chain goes on from there).
  */
-function doHeal(b, u, prof, t, cure) {
+function doHeal(b, u, prof, t, cure, healShot = null) {
   const atk = u.s.atk;
   const scale = (prof.atkScale ?? 1) * (prof.healScale ?? 1) * u.s.atkScaleMul;
   const h = prof.heal || { mode: 'single' };
   let amount = atk * scale;
   if (h.farMul && Math.max(Math.abs(t.tileR - u.tileR), Math.abs(t.tileC - u.tileC)) > (h.nearDist ?? 2)) amount *= h.farMul;
   if (h.elementHealRatio) b.healElement({ target: t, amount: atk * h.elementHealRatio });
-  b.heal(u, t, amount, { attack: cure });
+  b.heal(u, t, amount, { attack: cure, healShot });
   if (h.mode === 'chain') {
     const seen = new Set([t.id]);
     let prev = t;
