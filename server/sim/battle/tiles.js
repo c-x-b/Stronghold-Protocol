@@ -207,7 +207,7 @@ export class BattleTiles {
    * devices and enemies simply leave.
    */
   isDown(u) {
-    return !!u && u.side === 'ally' && u.kind === 'op' && !u.alive && !u.removed && u.removeReason !== 'raid'
+    return !!u && u.side === 'ally' && u.kind === 'op' && !u.alive && !u.removed && u.removeReason !== 'raid' && u.removeReason !== 'silentWithdraw'
       && u.deploySeq > 0 && Number.isFinite(u.respawnAt);
   }
 

@@ -21,7 +21,7 @@ function field({ mark = 1, items = [], startDead = true, bonds = {}, version = '
   const { b } = h;
   const log = [];
   for (const name of ['death', 'deploy']) b.on(name, c => {
-    if (!c.initial && !c.move) log.push([name, b.tickCount, c.unit.uid]);
+    if (c.unit.kind === 'op' && !c.initial && !c.move) log.push([name === 'death' ? c.reason : name, b.tickCount, c.unit.uid]);
   }, { priority: 100 });
   b.start();
   return { ...h, u: h.unit(1), twin: h.unit(2), log };
@@ -38,7 +38,7 @@ test('the marked UID rebuilds once in its next personal update after normal mode
   assert.equal(u._lifeSeq, life);
   b.addBuff(u, { key: 'late-order', onTick: () => log.push(['buff', b.tickCount, u.uid]) });
   step();
-  assert.deepEqual(log, [['buff', 15, 1], ['death', 15, 1], ['deploy', 15, 1]]);
+  assert.deepEqual(log, [['buff', 15, 1], ['silentWithdraw', 15, 1], ['deploy', 15, 1]]);
   assert.notEqual(u._lifeSeq, life);
   assert.equal(twin._lifeSeq, other);
   assert.deepEqual([u.tileR, u.tileC, u.dir], [11, 5, 'LEFT']);
@@ -66,7 +66,7 @@ test('a missing mark, withdrawal or replacement before late enable cannot rebuil
 test('legacy fields still execute the mark at battle start', () => {
   for (const opts of [{ modeId: 'mode_single_18' }, { round: 14 }, { version: 'act3autochess@V3_1' }]) {
     const { log } = field(opts);
-    assert.deepEqual(log, [['death', 0, 1], ['deploy', 0, 1]]);
+    assert.deepEqual(log, [['killed', 0, 1], ['deploy', 0, 1]]);
   }
 });
 
@@ -80,6 +80,7 @@ test('only two command revives remain, with or without a completed opening rebui
     }
     step();
     assert.equal(log.length, which === 'no-start' ? 0 : 2);
+    assert.ok(!log.some(([kind]) => kind === 'killed'));
     b.releaseBlocked(u);
     assert.ok(b.moveRedeploy(u, 11, 4));
     assert.ok(b.relocate(twin, 10, 3));
@@ -95,12 +96,13 @@ test('only two command revives remain, with or without a completed opening rebui
   }
 });
 
-test('an item taking the opening does not convert that rebuild into a reserve charge', () => {
+test('the silent opening leaves both the first knockout item and the two command charges intact', () => {
   const { b, u, step } = field({ items: ['chess_item_4_08_e_a'] });
   const by = [];
-  b.on('death', c => { if (c.unit === u) by.push(c.revivedBy); }, { priority: -100 });
+  b.on('death', c => { if (c.unit === u && c.reason === 'killed') by.push(c.revivedBy); }, { priority: -100 });
   step(16);
-  for (let i = 0; i < 3; i++) b.kill(u);
+  assert.deepEqual(by, []);
+  for (let i = 0; i < 4; i++) b.kill(u);
   assert.deepEqual(by, ['item', 'command', 'command', undefined]);
   assert.ok(!u.alive);
   assert.equal(b.errorCount, 0);
@@ -110,11 +112,44 @@ test('an available command answers before Indomitable can queue a deployment', (
   const { b, u, step } = field({ bonds: { indomShip: { count: 2, layers: 100, active: true, tier: 1 } } });
   b.rng = () => 0;
   step(16);
+  assert.ok(!u.mem.indomPending);
   for (let i = 0; i < 2; i++) {
     b.kill(u);
     assert.ok(u.alive && !u.mem.indomPending);
   }
   b.kill(u);
   assert.ok(!u.alive && u.mem.indomPending);
+  assert.equal(b.errorCount, 0);
+});
+
+test('silent withdrawal clears the old block, control and swing without a kill or a down body', () => {
+  const { b, u, step, spawn, log } = field();
+  step(15);
+  const e = spawn('enemy_1046_agent', { pos: [10, 3], mods: { speedMul: 0, atkMul: 0 } });
+  b._checkBlock(e);
+  assert.equal(e.blockedBy, u);
+  const deaths = b._pp(u.ownerId).deaths;
+  let cleared = false;
+  b.on('death', c => {
+    if (c.unit === u) cleared = !b.isDown(u) && !e.blockedBy && !u.swing && !u.hasBuff('stun');
+  });
+  b.applyStatus(u, 'stun', { duration: 5 });
+  step();
+  assert.ok(cleared);
+  assert.equal(b._pp(u.ownerId).deaths, deaths);
+  assert.deepEqual(log, [['silentWithdraw', 15, 1], ['deploy', 15, 1]]);
+  assert.equal(b.errorCount, 0);
+});
+
+test('a real knockout inside the rebuild deployment spends exactly one charge', () => {
+  const { b, u, step } = field();
+  let first = true;
+  b.on('deploy', c => { if (first && c.unit === u) { first = false; b.kill(u); } });
+  step(16);
+  assert.ok(u.alive);
+  b.kill(u);
+  assert.ok(u.alive);
+  b.kill(u);
+  assert.ok(!u.alive);
   assert.equal(b.errorCount, 0);
 });

@@ -15,18 +15,13 @@ const MARKS = {
     const regular = regulationWave(battle) && !unit.def.standInFor && !unit.def.diyFor
       && unit.def.charId && battle.data.raw.chess?.[unit.defId]?.charId === unit.def.charId;
     let left = p.max_respawn_cnt + (!regular && p.start_dead ? 1 : 0);
-    let rebuilding = null;
     battle.on('death', c => {
       if (c.unit !== unit) return;
       if (!regular) {
         if (left > 0 && reviveNow(battle, c, 'command')) left--;
         return;
       }
-      // The opening rebuild has already marked this life. It does not use a
-      // respawn charge and a cancelled rebuild cannot turn into a third one.
-      if (rebuilding != null && rebuilding === unit._lifeSeq) {
-        reviveNow(battle, c, 'command');
-      } else if (left > 0) {
+      if (c.reason === 'killed' && left > 0) {
         // Reserve before dispatching deploy callbacks, which may cause another death.
         left--;
         if (!reviveNow(battle, c, 'command')) left++;
@@ -40,8 +35,11 @@ const MARKS = {
         const pending = battle._lateRebuild ??= new Map();
         pending.set(unit, () => {
           if (!onField(unit) || life !== unit._lifeSeq) return;
-          rebuilding = life;
-          try { battle.kill(unit); } finally { rebuilding = null; }
+          // RebuildCharacterOnTileInRange uses SILENT_WITHDRAW. Dispatch
+          // exit cleanup but never compete with a real knockout for a revive.
+          const tile = [unit.tileR, unit.tileC];
+          battle.retreat(unit, { reason: 'silentWithdraw' });
+          if (!unit.alive && life === unit._lifeSeq) battle.redeploy(unit, { free: true, tile });
         });
       }, { once: true });
     } else battle.on('battleStart', () => { if (onField(unit)) battle.kill(unit); });
