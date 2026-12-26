@@ -47,6 +47,7 @@
 import * as S from '../support/index.js';
 import { mitigate, attackInput } from '../../attack.js';
 import { regulationWave } from '../../battle/waveTiming.js';
+import { FIXED_STEP } from '../../constants.js';
 import { frontOf } from '../../dir.js';
 import { REGULATION_INSTALLERS, runChild, inGarrisonRange, grantBondRange } from './regulation.js';
 
@@ -582,7 +583,15 @@ function attrMods(bb, k) {
   return m;
 }
 
+// This template reads the bond on attachment only. Deployment count ATK
+// belongs to the separate Kazimierz buff and continues on its own clock.
+function locksAtBirth(battle, it) {
+  return (it.gid === 'garrison_71_a' || it.gid === 'garrison_71_b') && regulationWave(battle)
+    && it.unit.def.charId === 'char_4064_mlynar' && !it.unit.def.diyFor && !it.unit.def.standInFor;
+}
+
 function applyReader(battle, it) {
+  if (locksAtBirth(battle, it)) return;
   const k = stepsOf(battle, it);
   if (k === it.k) return;
   it.k = k;
@@ -651,11 +660,25 @@ function installReaders(battle, by) {
   const onstart = by.get('act2autochess_gar_eff_attrByBond_add_onstart');
   if (onstart) {
     const m = byUnit(onstart);
-    battle.on('deploy', ({ unit }) => {
+    battle.on('deploy', ({ unit, move }) => {
       const arr = m.get(unit);
       if (!arr) return;
-      for (const it of arr) { it.k = stepsOf(battle, it); onstartBuff(battle, it, S.num(it.bb.duration, 0)); }
+      for (const it of arr) {
+        if (move && locksAtBirth(battle, it)) continue;
+        it.k = stepsOf(battle, it);
+        onstartBuff(battle, it, S.num(it.bb.duration, 0));
+      }
     });
+    // Opening deployments have already spent part of the 100 s lifetime by
+    // the time the ordinary buff pass takes over. A later life starts fresh.
+    if (regulationWave(battle)) battle.on('battleStart', () => {
+      for (const it of onstart) {
+        const u = it.unit, opening = u._openingBlock;
+        if (!locksAtBirth(battle, it) || !opening || opening.deployment !== u._lifeSeq) continue;
+        const buff = u.findBuff('gar:' + it.gid);
+        if (buff) buff.timeLeft -= Math.max(0, opening.updates) * FIXED_STEP;
+      }
+    }, { once: true });
   }
 }
 
