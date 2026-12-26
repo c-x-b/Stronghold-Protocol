@@ -99,15 +99,56 @@ test('legacy Tocka snow splash retains its centre check', () => {
   check();
 });
 
-test('a lost or replaced target and a new shooter life cannot inherit an armed burst', () => {
-  for (const change of ['death', 'target', 'source']) {
+test('an armed arrow lands at the last tracked point after its target dies', () => {
+  const { b, u, spawn, shoot, hits, fly, shots, check } = field();
+  const main = spawn(2), near = spawn(5.55), far = spawn(5.61);
+  b.addBuff(u, { key: 'tocka:snow' });
+  shoot(main);
+  fly(2);
+  main.x += 2;
+  fly();
+  b.kill(main);
+  main.x -= 2;
+  fly(8);
+  assert.equal(hits.length, 0);
+  assert.ok(shots.list[0].regularTrace);
+  fly();
+  assert.equal(shots.list.length, 0);
+  assert.deepEqual(hits.map(h => h.target.id), [near.id]);
+  assert.ok(hits[0].dmg.isSplash && !hits[0].dmg.isSkill);
+  assert.ok(near.hasBuff('weaken') && near.hasBuff('tocka:snow:' + u.id));
+  assert.ok(!far.hasBuff('weaken'));
+  check();
+});
+
+test('lost ordinary and S3 arrows, intercepted and orphaned snow arrows never burst', () => {
+  for (const mode of ['normal', 'skill', 'intercepted', 'alone', 'orphaned']) {
+    const { b, u, shoot, spawn, shots, hits, fly, check } = mode === 'skill' ? active() : field();
+    const main = spawn(2);
+    if (mode !== 'alone') spawn(2.1);
+    if (mode !== 'normal') b.addBuff(u, { key: 'tocka:snow' });
+    shoot(main);
+    b.kill(main);
+    if (mode === 'intercepted') b.on('projectileStep', c => { c.cancel = true; });
+    if (mode === 'orphaned') {
+      b.retreat(u);
+      assert.ok(b.redeploy(u, { free: true }));
+    }
+    fly(12);
+    assert.equal(shots.list.length, 0);
+    assert.equal(hits.length, 0);
+    check();
+  }
+});
+
+test('a replaced target and a new shooter life cannot inherit an armed burst', () => {
+  for (const change of ['target', 'source']) {
     const { b, u, spawn, hits, shoot, fly, check } = field();
     const e = spawn();
     spawn(3.15);
     b._buildEnemyIndex();
     b.addBuff(u, { key: 'tocka:snow' });
     shoot(e);
-    if (change === 'death') b.kill(e);
     if (change === 'target') e.deploySeq++;
     if (change === 'source') {
       b.retreat(u);

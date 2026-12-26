@@ -530,16 +530,22 @@ export default {
               // Only the snow projectile's DoT reads cached_atk. Direct physical hits use live ATK.
               if (mark !== SNOW_READY) return prof;
               const snowAtk = source.s.atk;
+              const snapshot = (b, x, y) => {
+                const targets = b.foesInColliderRadius(x, y, snowRadius);
+                return { x, y, targets, lives: targets.map(e => e.deploySeq) };
+              };
               let impact;
               return {
                 ...prof,
+                onDeathImpact(b, u, projectile, info) {
+                  if (target.alive || target.deploySeq !== seq || u._lifeSeq !== life || !up(u)) return;
+                  snowBurst(b, u, target, info, snowAtk, snapshot(b, projectile.tx, projectile.ty));
+                },
                 beforeProjectileHit(b, u, victim) {
                   if (victim !== target || victim.deploySeq !== seq) return false;
                   if (u._lifeSeq !== life) return true;
                   // Find colliders once, before a lethal main hit can spawn more enemies.
-                  const { x, y } = victim;
-                  const targets = b.foesInColliderRadius(x, y, snowRadius);
-                  impact = { x, y, targets, lives: targets.map(e => e.deploySeq) };
+                  impact = snapshot(b, victim.x, victim.y);
                   return beforeSnowHit(b, u, victim, snowAtk);
                 },
                 onEachHit(b, u, victim, hc) {
