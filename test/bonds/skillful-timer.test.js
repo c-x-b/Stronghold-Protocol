@@ -86,3 +86,80 @@ test('non-operator deployments do not enter the holder lookup', () => {
   assert.equal(b.errorCount, 0);
   assert.deepEqual(speeds(), [149, 149, 100, 149, 100]);
 });
+
+function jump(b, u, row, col) {
+  b.retreat(u, { reason: 'raid' });
+  return b.redeploy(u, { free: true, tile: [row, col], keepSp: true });
+}
+
+test('a Raid source moves only its own holder, including before and after the deployment callbacks', () => {
+  const { b, unit, step, invariants } = field();
+  const moving = unit(1), oldNeighbor = unit(2), outside = unit(5), first = unit(4);
+  // Two sources originally cover the neighbor. Moving both cannot re-evaluate its x-4 check.
+  const observations = [];
+  for (const event of ['death', 'deploy']) b.on(event, ({ unit: u }) => {
+    if (u === moving || u === first) observations.push([oldNeighbor.s.aspd, outside.s.aspd]);
+  }, { priority: -100 });
+  assert.ok(jump(b, first, 11, 6));
+  assert.ok(jump(b, moving, 10, 7));
+  assert.deepEqual(observations, Array(4).fill([149, 100]));
+  assert.equal(moving.s.aspd, 100);
+  step(8);
+  assert.equal(moving.s.aspd, 100);
+  step();
+  assert.equal(moving.s.aspd, 149);
+  gain(b);
+  step(9);
+  assert.equal(oldNeighbor.s.aspd, 150);
+  assert.equal(outside.s.aspd, 100);
+  // A new recipient life now sees the changed board, not its original one.
+  assert.ok(jump(b, oldNeighbor, 10, 3));
+  assert.ok(jump(b, outside, 11, 8));
+  step(8);
+  assert.equal(outside.s.aspd, 100);
+  step();
+  assert.equal(oldNeighbor.s.aspd, 100);
+  assert.equal(outside.s.aspd, 150);
+  assert.equal(b.errorCount, 0);
+  invariants();
+});
+
+test('a diagonal birth stays diagonal after a source jumps next to it, until its own layer read', () => {
+  const { b, unit, step } = field();
+  const u = unit(3);
+  assert.ok(jump(b, unit(1), 11, 5));
+  step(10);
+  assert.equal(u.s.aspd, 100);
+  gain(b);
+  step(9);
+  assert.equal(u.s.aspd, 150);
+});
+
+test('a Raid move in a different ruleset still uses spatial coverage', () => {
+  const { b, unit } = field({ round: 14 });
+  assert.ok(jump(b, unit(1), 10, 7));
+  assert.equal(unit(5).s.aspd, 149);
+});
+
+test('Surtr rebuilding outside a Skillful source loses that grant, independent of the Raid milestone', () => {
+  setGameData(raw);
+  const h = makeBattle({ data: raw, modeId: 'mode_multi_abyss', round: 11, autoFinish: false,
+    units: [
+      { uid: 1, chessId: 'chess_char_6_13_a', skillIndex: 2, row: 11, col: 4 },
+      { uid: 2, chessId: 'chess_char_2_11_a', row: 10, col: 3 },
+    ],
+    bonds: { skillfulShip: { count: 2, active: true, layers: 126 }, raidShip: { count: 2, active: true, layers: 24 } },
+  });
+  const { b } = h;
+  b.start();
+  const u = h.unit(1);
+  assert.equal(u.findBuff('bond:skillfulShip').mods.aspd, 136);
+  assert.ok(jump(b, u, 10, 8));
+  h.step(10);
+  assert.equal(u.s.aspd, 100);
+  assert.equal(b.addLayers('p1', 'raidShip', 26), 26);
+  h.step(2);
+  assert.equal(u.s.aspd, 150);
+  assert.ok(!u.findBuff('bond:skillfulShip'));
+  h.invariants();
+});

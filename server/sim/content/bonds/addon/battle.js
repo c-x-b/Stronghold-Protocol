@@ -302,11 +302,16 @@ function suntSpCost(u, bb) {
 
 // x-4 includes the center and eight neighbors. x-5 omits diagonals.
 // Opening pieces have board positions even before their deployment turn.
-function skillfulRange(battle, st, u) {
+function skillfulRange(battle, st, u, sources) {
   let diagonal = false;
   for (const m of st.members[ID.skillful]) {
     let r, c;
-    if (onField(m)) { r = m.tileR; c = m.tileC; }
+    // Raid updates the board and rebuilds the jumper. It does not register
+    // the other operators again. Keep their view of this source from birth,
+    // including during the gap between removal and the new deployment.
+    if (m.removeReason === 'raid' && sources?.has(m) && (!onField(m) || m._lifeSeq === m.deploySeq)) {
+      [r, c] = sources.get(m);
+    } else if (onField(m)) { r = m.tileR; c = m.tileC; }
     else if (!m.deploySeq && m.commandReserveFor == null && !m.removed) { r = m.homeR; c = m.homeC; }
     else if (m.removeReason === 'killed' && battle.isDown(m)) [r, c] = battle.restTile(m);
     else continue;
@@ -320,9 +325,16 @@ function skillfulRange(battle, st, u) {
 function startSkillful(battle, st, u) {
   if (!st.skillfulRanges || !u.manualChecks || !onField(u) || !u.def.charId || u.def.standInFor || u.def.diyFor || u.commandReserveFor != null) return;
   const range = skillfulRange(battle, st, u);
-  if (!range) return;
-  st.skillfulRanges.set(u, range);
-  if (u.s.flags.untargetable) return;
+  // A failed x-4 check finishes the holder. A later Raid landing beside
+  // this operator cannot give it a buff that did not attach at its birth.
+  const sources = new Map();
+  for (const m of st.members[ID.skillful]) {
+    if (!m.manualChecks || m.commandReserveFor != null || m.def.standInFor || m.def.diyFor) continue;
+    if (onField(m)) sources.set(m, [m.tileR, m.tileC]);
+    else if (!m.deploySeq && !m.removed) sources.set(m, [m.homeR, m.homeC]);
+  }
+  st.skillfulRanges.set(u, { range, sources });
+  if (!range || u.s.flags.untargetable) return;
   const bb = st.bb[ID.skillful];
   watchBond(battle, u, 0.3, () => {
     if (!st.skillfulRanges.has(u)) return;
@@ -351,10 +363,9 @@ function updateAura(battle, st) {
       if (a && a.kind === 'op' && a.ownerId === st.pid && onField(a)) next.add(a);
     }
   }
-  // No verified reattachment rule for changes of position. Hand changed
-  // coverage back to the existing spatial aura until the next deployment.
-  if (st.skillfulRanges) for (const [u, range] of st.skillfulRanges) {
-    if (onField(u) && range === skillfulRange(battle, st, u)) next.delete(u);
+  // Keep the existing spatial fallback for other changes in coverage.
+  if (st.skillfulRanges) for (const [u, { range, sources }] of st.skillfulRanges) {
+    if (onField(u) && range === skillfulRange(battle, st, u, sources)) next.delete(u);
     else {
       st.skillfulRanges.delete(u);
       battle.removeBuff(u, KEY.skillful);
