@@ -80,3 +80,71 @@ test('lent equipment and non-regulation fields still apply silence at attack tim
     check();
   }
 });
+
+function ice(opts, values) {
+  const h = field('4_10', opts);
+  let count = 0;
+  h.b.rng = Object.assign(() => values[count++] ?? 1, h.b.rng);
+  return { ...h, draws: () => count };
+}
+
+test('each ice output rolls once even if the victim is shielded, immune or dies', () => {
+  const { b, u, enemy, hit, draws, check, events } = ice({}, Array(7).fill(0.05));
+  const e = enemy();
+  for (let i = 0; i < 3; i++) hit(e);
+  assert.equal(draws(), 3);
+  assert.ok(e.findBuff('freeze'));
+  const blocked = enemy();
+  b.addBuff(blocked, { key: 'shield', shieldHits: 1 });
+  assert.equal(hit(blocked), 0);
+  assert.ok(blocked.findBuff('cold'));
+  assert.equal(draws(), 4);
+  const lethal = enemy();
+  hit(lethal, 1e8);
+  assert.ok(!lethal.alive);
+  assert.equal(draws(), 5);
+  const immune = enemy();
+  immune.def = { ...immune.def, immune: new Set(['frozen']) };
+  hit(immune);
+  assert.equal(draws(), 6);
+  hit(immune);
+  assert.equal(draws(), 7);
+  assert.ok(immune.findBuff('cold') && !immune.findBuff('freeze'));
+  const t = enemy();
+  b.on('hit', c => { if (c.target === t) c.dmg.cancel = true; });
+  hit(t);
+  b.dealElementDamage({ source: u, target: t, amount: 1, element: 'neural' });
+  b.dealHPLose({ source: u, target: t, amount: 1 });
+  assert.equal(draws(), 7);
+  assert.ok(events.some(([id, key, d]) => id === blocked.id && key === 'cold' && d === 1.5));
+  check();
+});
+
+test('ice uses each grade’s probability and stops drawing on disposal', () => {
+  for (const grade of ['a', 'b']) {
+    const { grant, enemy, hit, draws, check } = ice({ grade }, [0.1, 0.15]);
+    const a = enemy(), b = enemy();
+    hit(a);
+    hit(b);
+    assert.ok(a.findBuff('cold'));
+    assert.equal(!!b.findBuff('cold'), grade === 'b');
+    grant.dispose();
+    hit(enemy());
+    assert.equal(draws(), 2);
+    check();
+  }
+});
+
+test('other rulesets and lent ice keep the HP damage gate', () => {
+  for (const opts of [{ round: 14 }, { lent: true }]) {
+    const { b, enemy, hit, draws, check } = ice(opts, [0]);
+    const e = enemy();
+    b.addBuff(e, { key: 'shield', shieldHits: 1 });
+    hit(e);
+    assert.equal(draws(), 0);
+    hit(e);
+    assert.equal(draws(), 1);
+    assert.ok(e.findBuff('cold'));
+    check();
+  }
+});
