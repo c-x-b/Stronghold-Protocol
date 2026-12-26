@@ -723,9 +723,11 @@ const kitPrisoner = (freeAll = false) => (ab) => [prisoner(ab, { freeAll })];
 
 const kitDeathSpawn = (extra = []) => (ab) => [deathSpawn(ab.tS['DeadSpawn.enemy_key'], T(ab, 'DeadSpawn.cnt') ?? 0), ...extra];
 
+const STUN_COMBAT = new Set(['enemy_1045_hammer', 'enemy_1045_hammer_2', 'enemy_1160_hvyslr', 'enemy_1160_hvyslr_2']);
+
 function kitStun3(ab, e, b) {
   const sk = ab.sk.stuncombat;
-  const early = e?.defId === 'enemy_1045_hammer_2' && regulationWave(b) && e.def.raw === b.data.raw.enemies?.[e.defId];
+  const early = STUN_COMBAT.has(e?.defId) && regulationWave(b) && e.def.raw === b.data.raw.enemies?.[e.defId];
   return [nthAttackStatus(nthOf(sk), 'stun', sk?.bb.stun || 0, true, sk, early)];
 }
 

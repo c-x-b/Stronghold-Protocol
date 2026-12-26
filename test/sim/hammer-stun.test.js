@@ -27,30 +27,11 @@ function field({ version = 'act3autochess@V3_1_1', key = hammer, custom, ...opts
   return { ...h, u, e, reach, events };
 }
 
-test('the third strike applies one seven-second stun before direct damage, keeping the released blocker', () => {
-  const { b, reach, e, u, events } = field();
-  reach(2);
-  assert.deepEqual(events, ['hit', 'hit']);
-  const hp = u.hp;
-  b.on('statusApplied', c => { if (c.target === u) b.releaseBlocked(u); });
-  reach(3);
-  assert.deepEqual(events, ['hit', 'hit', 7, 'hit']);
-  assert.equal(u.hp, hp - e.s.atk);
-});
-
-test('immunity still takes the hit, and a silenced third strike keeps its charge', () => {
+test('stun immunity still takes the hit', () => {
   const h = field();
   h.u.def = { ...h.u.def, immune: new Set(['stun']) };
   h.reach(3);
   assert.deepEqual(h.events, ['hit', 'hit', 'hit']);
-  const { b, reach, e, events } = field();
-  reach(2);
-  b.applyStatus(e, 'silence', { duration: 10 });
-  reach(3);
-  assert.deepEqual(events, ['hit', 'hit', 'hit']);
-  b.removeBuff(e, 'silence');
-  reach(4);
-  assert.deepEqual(events.slice(3), [7, 'hit']);
 });
 
 test('a lethal third strike or a stun handler replacing the blocker cannot affect a new life', () => {
@@ -74,39 +55,55 @@ test('a lethal third strike or a stun handler replacing the blocker cannot affec
   }
 });
 
-test('a cut third windup spends no charge and a fresh blocker needs a fresh strike', () => {
-  for (const replace of [false, true]) {
-    const { b, u, e, reach, step, runUntil, events } = field();
-    reach(2);
-    assert.ok(runUntil(() => e.swing, 8));
-    const wait = Math.ceil(e.atkCd * 30);
-    if (replace) {
-      b.retreat(u);
-      assert.ok(b.redeploy(u, { free: true }));
-    } else b.applyStatus(e, 'stun', { duration: 2 });
-    step(wait);
-    assert.deepEqual(events, ['hit', 'hit']);
-    reach(3);
-    assert.deepEqual(events.slice(2), [7, 'hit']);
-  }
-});
+for (const [key, charged] of [[hammer, 3], ['enemy_1045_hammer', 3], ['enemy_1160_hvyslr', 4], ['enemy_1160_hvyslr_2', 4]]) {
+  test(key + ' applies one seven-second stun before damage, keeping the released blocker', () => {
+    const { b, reach, e, u, events } = field({ key });
+    reach(charged - 1);
+    assert.deepEqual(events, Array(charged - 1).fill('hit'));
+    const hp = u.hp;
+    b.on('statusApplied', c => { if (c.target === u) b.releaseBlocked(u); });
+    reach(charged);
+    assert.deepEqual(events.slice(charged - 1), [7, 'hit']);
+    assert.equal(u.hp, hp - e.s.atk);
+  });
 
-test('the lower grade, custom records, other modes and unverified dodge path retain their order', () => {
-  for (const opts of [{ key: 'enemy_1045_hammer' }, { round: 14 }, { modeId: 'mode_single_18' },
-    { version: 'act3autochess@V3_1' }, { custom: true }, { dodge: true }]) {
-    const { reach, u, b, events } = field(opts);
-    if (opts.dodge) b.addBuff(u, { key: 'avoid', mods: { dodgePhys: 1 } });
-    reach(3);
-    assert.equal(events[2], 'hit');
-    assert.equal(typeof events[3], 'number');
-  }
-});
+  test(key + ' keeps its charged stun after silence and applies it once before a hit', () => {
+    const { b, e, reach, events } = field({ key });
+    reach(charged - 1);
+    assert.deepEqual(events, Array(charged - 1).fill('hit'));
+    b.applyStatus(e, 'silence', { duration: 10 });
+    reach(charged);
+    assert.deepEqual(events, Array(charged).fill('hit'));
+    b.removeBuff(e, 'silence');
+    reach(charged + 1);
+    assert.deepEqual(events.slice(charged), [7, 'hit']);
+  });
 
-test('the dockworkers still charge three times and stun after their fourth hit', () => {
-  for (const key of ['enemy_1160_hvyslr', 'enemy_1160_hvyslr_2']) {
-    const { reach, events } = field({ key });
-    reach(4);
-    assert.deepEqual(events.slice(0, 4), ['hit', 'hit', 'hit', 'hit']);
-    assert.equal(typeof events[4], 'number');
-  }
-});
+  test(key + ' keeps its charge through a stun or a blocker replacement during windup', () => {
+    for (const replace of [false, true]) {
+      const { b, u, e, reach, step, runUntil, events } = field({ key });
+      reach(charged - 1);
+      assert.ok(runUntil(() => e.swing, 8));
+      const wait = Math.ceil(e.atkCd * 30);
+      if (replace) {
+        b.retreat(u);
+        assert.ok(b.redeploy(u, { free: true }));
+      } else b.applyStatus(e, 'stun', { duration: 2 });
+      step(wait);
+      assert.deepEqual(events, Array(charged - 1).fill('hit'));
+      reach(charged);
+      assert.deepEqual(events.slice(charged - 1), [7, 'hit']);
+    }
+  });
+
+  test(key + ' preserves the prior order for custom records, other modes and unverified dodge', () => {
+    for (const opts of [{ round: 14 }, { modeId: 'mode_single_18' },
+      { version: 'act3autochess@V3_1' }, { custom: true }, { dodge: true }]) {
+      const { reach, u, b, events } = field({ key, ...opts });
+      if (opts.dodge) b.addBuff(u, { key: 'avoid', mods: { dodgePhys: 1 } });
+      reach(charged);
+      assert.equal(events[charged - 1], 'hit');
+      assert.equal(typeof events[charged], 'number');
+    }
+  });
+}
