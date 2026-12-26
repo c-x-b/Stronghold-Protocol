@@ -9,7 +9,7 @@
 // threshold is not reached on version data, same rule as core.reached.
 
 import * as S from '../support/index.js';
-import { installLayerReaders } from './periodic.js';
+import { installLayerReaders, regularHolders } from './periodic.js';
 import { regulationWave } from '../../battle/waveTiming.js';
 import { ursusTempExtra } from '../garrisons.js';
 import { lendItemEffects } from '../items.js';
@@ -1131,27 +1131,49 @@ function arcaneArea(battle, need) {
   return { maxLayers, met };
 }
 
-/**
- * 隐匿失效 while a powered arcane member's range covers the enemy. The ability prefab
- * (act3autochess_bond_mag_power[immune_invisible]) is not in the tables.
- * [ASSUMED] leaving the range restores 隐匿: the effect text conditions 失效 on standing in range,
- * the same way an operator module's 「攻击范围内敌人的隐匿效果失效」 does. Not a dispel.
- */
-function syncArcaneStealth(battle) {
-  const need = bondBb('arcaneShip', K.arcane).power_bond_char_cnt;
-  const members = [];
-  for (const p of battle.players || []) {
-    if (!reached(battle, p.playerId, 'arcaneShip', need)) continue;
-    for (const m of S.bondMembers(battle, p.playerId, 'arcaneShip', { fieldOnly: true })) members.push(m);
+// Range changes without a dedicated event are reconciled on the local fixed step.
+function watchCoverage(battle, sync) {
+  for (const event of ['deploy', 'death', 'skillStart', 'skillEnd', 'tick']) battle.on(event, sync);
+}
+
+function installArcaneStealth(battle, need) {
+  const holders = new Set();
+  if (regulationWave(battle)) for (const { playerId: pid } of battle.players) {
+    if (!reached(battle, pid, 'arcaneShip', need) || S.playerBondRecord(battle, pid, 'arcaneShip')?.effectId !== 'bondeffect_arcane') continue;
+    for (const u of regularHolders(battle, S.bondMembers(battle, pid, 'arcaneShip'))) holders.add(u);
   }
-  for (const e of battle.enemies || []) {
-    if (!e) continue;
-    const held = typeof e.findBuff === 'function' && e.findBuff(ARCANE_REVEAL);
-    const inside = e.alive && e.s?.flags?.stealth && members.some((m) => S.inRange(m, e));
-    if (inside) {
-      if (!held) battle.addBuff(e, { key: ARCANE_REVEAL, flags: { reveal: true }, duration: Infinity, refresh: 'replace' });
-    } else if (held) battle.removeBuff(e, ARCANE_REVEAL);
+  // One reveal shared by all covering sources. Entering grants immunity even before stealth.
+  // Other rulesets and unverified holders retain their stealth-only refresh.
+  const legacy = new Set();
+  const sync = () => {
+    const live = [...holders].filter(S.onField);
+    for (const e of battle.enemies) {
+      const held = e.findBuff(ARCANE_REVEAL);
+      if (e.alive && (legacy.has(e) || live.some(u => S.inRange(u, e)))) {
+        if (!held) battle.addBuff(e, { key: ARCANE_REVEAL, flags: { reveal: true } });
+      } else if (held) battle.removeBuff(e, ARCANE_REVEAL);
+    }
+  };
+  if (holders.size) {
+    watchCoverage(battle, sync);
+    battle.on('enemySpawn', sync);
   }
+  const refresh = () => {
+    const previous = legacy.size;
+    legacy.clear();
+    for (const { playerId: pid } of battle.players) {
+      if (!reached(battle, pid, 'arcaneShip', need)) continue;
+      for (const m of S.bondMembers(battle, pid, 'arcaneShip', { fieldOnly: true })) {
+        if (holders.has(m)) continue;
+        for (const e of battle.enemies) if (e.alive && e.s.flags.stealth && S.inRange(m, e)) legacy.add(e);
+      }
+    }
+    if (previous || legacy.size || !holders.size) sync();
+  };
+  battle.every(0.2, refresh);
+  battle.on('statusApplied', ({ status, target }) => {
+    if (status === 'stealth' && target?.side === 'enemy') refresh();
+  });
 }
 
 /**
@@ -1188,11 +1210,7 @@ export function installArcaneExtra(battle) {
     // The last node only adds magic_resistance to MAGIC_RESISTANCE. RES keeps its 0–100 bound, so a cut below 0 adds no damage.
     S.passiveBuff(battle, t, 'bond:arcane:res', { resFlat: acc });
   });
-  battle.every(0.2, () => syncArcaneStealth(battle));
-  battle.on('statusApplied', (c) => {
-    if (!c || c.status !== 'stealth' || !c.target || c.target.side !== 'enemy') return;
-    syncArcaneStealth(battle);
-  });
+  installArcaneStealth(battle, sample.power_bond_char_cnt);
 }
 
 /** Extra arts hit of the act3 奥术 rider. addon calls this only when base_damage_scale is absent. */
