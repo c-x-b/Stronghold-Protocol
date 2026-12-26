@@ -64,6 +64,7 @@
 //   unit stand there, she stays where she is [ASSUMED; officially she is knocked out].
 
 import { num, talentBb, traitBb, skillRec, batMod, installAura, up } from '../shared/tier1.js';
+import { regulationWave } from '../../../battle/waveTiming.js';
 import { COLS } from '../../../constants.js';
 import { chainHealNext, restartAttackCycle } from '../../../ai.js';
 
@@ -252,7 +253,10 @@ export default {
             const v = v0 * (skillOn(unit, S2) ? num(b2.talent_scale, 1) : 1);
             const give = (x) => battle.applyStrongest(x, T2_KEY, { duration: d, value: v, mods: (a) => ({ aspd: a }), source: unit });
             give(c.target);
-            if (c.target !== unit && unit.alive) give(unit);
+            // The source-side FilterId checks the patient’s character ID, including a second copy.
+            const sameCharacter = unit.manualChecks && regulationWave(battle) && unit.def.charId === 'char_4179_monstr'
+              && !unit.def.diyFor && !unit.def.standInFor && !unit.form && c.target.def?.charId === unit.def.charId;
+            if (c.target !== unit && unit.alive && !sameCharacter) give(unit);
           }, { owner: unit });
         } },
       ],
