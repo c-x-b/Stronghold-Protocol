@@ -214,11 +214,23 @@ function strikeIfDue(b, u) {
   u.swing = null;
   const prof = sw.prof, c = sw.clip;
   if (prof.fortress) prof._fortressMelee = sw.melee;   // the mode its swing chose (acquireTargets)
+  const volley = sw.volley;
+  if (volley) {
+    const first = volley.next === 0;
+    if (volley.next < volley.frames.length) {
+      sw.at = volley.frames[volley.next++];
+      u.swing = sw; // keep the original coroutine order and cancellation path
+    }
+    if (!first) {
+      for (const release of volley.followups) release();
+      return true;
+    }
+  }
   const known = c && (c.shot != null || c.life != null);
   let targets = known ? c.late === 1 : prof.rangeAoe || prof.allInRange;
   targets = targets ? acquireTargets(b, u, prof) : sw.targets.filter((t, i) => t.deploySeq === sw.seqs[i] && stillLocked(b, u, prof, t));
   if (!targets.length && c?.late === 2) targets = acquireTargets(b, u, prof);
-  if (targets.length) performAttack(b, u, prof, targets, { windup: sw.wind * TICK, clip: c, attackPct: sw.attackPct, projectileTag: sw.projectileTag });
+  if (targets.length) performAttack(b, u, prof, targets, { windup: sw.wind * TICK, clip: c, volley, attackPct: sw.attackPct, projectileTag: sw.projectileTag });
   else if (!c?.empty) { leaveAttack(u); u.atkCd = 0; }
   return true;
 }
@@ -338,6 +350,12 @@ export function updateAlly(b, u, _dt, resuming = false) {
     const tag = projectileTag(u, prof);
     if (tag) u.swing.projectileTag = tag;
     // A cancelled swing still consumes its draw. Zero prevents a second roll on impact.
+    if (prof.followupEvents && clip && u.manualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
+        && prof.hits === prof.followupEvents.length + 1) {
+      const frames = prof.followupEvents.filter(t => t > 0 && t < clip.dur)
+        .map(hit => b.tickCount + swingPlan({ ...clip, hit }, T, !chained).wind);
+      u.swing.volley = { frames, next: 0, followups: [] };
+    }
     const roll = prof.attackPctRoll;
     if (roll && u.manualChecks && !u.form) u.swing.attackPct = Math.fround(b.rng()) <= roll.threshold ? roll.bonus : 0;
     swingStarts(b, u, targets, shotKind(prof, flightOf(prof, clip)), plan.wind);
@@ -621,6 +639,23 @@ export function performAttack(b, u, prof, targets, opts = null) {
         info.atkSource = { life: u._lifeSeq, atk: u.s.atk };
       }
       const scatter = u.manualChecks && !u.form && u.skill?.id === "skchr_archet_1" && isSkill && !u.def.diyFor && !u.def.standInFor;
+      if (opts?.volley && flight.speed) {
+        // One attack and one existing talent roll per target. Its later arrows
+        // revalidate the original target without another search or attack hook.
+        const seq = t.deploySeq;
+        const single = { ...prof, hits: 1 };
+        let multiplier;
+        if (typeof prof.dmgMul === 'function') single.dmgMul = () => (multiplier ??= prof.dmgMul(b, u, t));
+        const release = () => {
+          if (t.deploySeq !== seq || !stillLocked(b, u, prof, t)) return;
+          const arrow = b.addProjectile({ from: u, target: t, speed: flight.speed, visual: prof.projectile, source: u,
+            onHit: c => resolveHit(b, u, single, c.target, info, c.x, c.y, c.projectile) });
+          arrow.regularTrace = true;
+        };
+        opts.volley.followups.push(release);
+        release();
+        continue;
+      }
       const shotProf = tag ? { ...prof, tags: [...(prof.tags || []), tag] } : prof;
       // projectiles land even if the shooter died meanwhile (damage is credited to it)
       b.addProjectile({ from: u, target: t, ...flight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
