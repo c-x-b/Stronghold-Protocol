@@ -167,7 +167,7 @@ function applyPassives(battle, st) {
   if (t[ID.stead]) {
     const bb = st.bb[ID.stead];
     const mods = directMods({ hp: num(bb.base_max_hp) + num(bb.max_hp_per_stack) * L(battle, st, ID.stead) });
-    for (const u of st.ops) passiveBuff(battle, u, KEY.stead, mods);
+    for (const u of st.ops) if (!st.steadHolders?.has(u)) passiveBuff(battle, u, KEY.stead, mods);
   }
   if (t[ID.deput]) {
     const bb = st.bb[ID.deput];
@@ -673,6 +673,11 @@ export function install(battle) {
       const units = st.ops.filter(u => st.members[ID.preci].has(u) || (wide && isRangedOp(u)));
       st.preciHolders = installLayerReaders(battle, units, () => L(battle, st, ID.preci), KEY.preci,
         layers => precisionMods(st.bb[ID.preci], wide, layers));
+    }
+    if (st.tiers[ID.stead] && regulationWave(battle) && playerBondRecord(battle, st.pid, ID.stead)?.effectId === 'bondeffect_stead') {
+      const bb = st.bb[ID.stead];
+      st.steadHolders = installLayerReaders(battle, st.ops, () => L(battle, st, ID.stead), KEY.stead,
+        layers => directMods({ hp: num(bb.base_max_hp) + num(bb.max_hp_per_stack) * layers }));
     }
     if (st.tiers[ID.deput] && regulationWave(battle) && playerBondRecord(battle, st.pid, ID.deput)?.effectId === 'bondeffect_deput') {
       // DEF belongs to the deployed holder. The redeployment timer modifier remains on its card.
