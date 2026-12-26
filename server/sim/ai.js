@@ -631,7 +631,8 @@ export function performAttack(b, u, prof, targets, opts = null) {
     u.mem.engaged = true;
     b._ev(['engage', u.id]);
   }
-  const attached = prof.attachShot?.(u);
+  const followup = opts?.volley && prof.releaseFollowup;
+  const attached = opts?.windup > 0 && prof.releaseFollowup ? !!followup : prof.attachShot?.(u);
   const flight = attached ? { life: TICK } : flightOf(prof, opts && opts.clip !== undefined ? opts.clip : allyClip(b, u));
   const vis = shotKind(prof, flight);
   const shotMode = prof.regularShot;
@@ -700,6 +701,11 @@ export function performAttack(b, u, prof, targets, opts = null) {
         continue;
       }
       const shotProf = tag ? { ...prof, tags: [...(prof.tags || []), tag] } : attached ? { ...prof } : prof;
+      if (followup) {
+        const to = { x: t.x, y: t.y };
+        delete shotProf.afterHit;
+        opts.volley.followups.push(() => followup(b, u, shotProf, to));
+      }
       // projectiles land even if the shooter died meanwhile (damage is credited to it)
       b.addProjectile({ from: u, target: t, ...flight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
         regularTrace: regularTrace || scatter || !!modeSpeed,

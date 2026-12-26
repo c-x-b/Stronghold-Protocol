@@ -15,6 +15,19 @@ const ROSMON_S2_SPLASH = 1.5;
 const attachShot = u => u.manualChecks && u.def.charId === 'char_391_rosmon'
   && !u.def.standInFor && !u.def.diyFor && !u.form && (!u.skill?.active || u.skill.id === 'skchr_rosmon_1');
 
+// The second projectile targets the first round's location, even if that enemy has since left.
+function releaseShock(battle, unit, profile, to) {
+  const shot = battle.addProjectile({ from: unit, to, source: unit, visual: profile.projectile,
+    onHit() {
+      for (const e of battle.foesInRadius(to.x, to.y, profile.splashRadius, true)) {
+        if (e.isFlying) continue;
+        battle.dealDamage(unit, e, { amount: unit.s.atk * (profile.shockScale ?? 0.5),
+          type: 'phys', isSplash: true, tags: ['aftershock'] });
+      }
+    } });
+  shot.life = battle.dt;
+}
+
 function rosmon(bb, chess, def) {
   const t0 = tbb(def, 0), t1 = tbb(def, 1);
   const sid = selectedSkill(chess, def);
@@ -48,7 +61,11 @@ function rosmon(bb, chess, def) {
   };
   return {
     skills,
-    trait: { attachShot },
+    trait: {
+      attachShot,
+      followupDelay: u => attachShot(u) ? 0.15 : 0,
+      releaseFollowup: releaseShock,
+    },
     install(battle, unit) {
       if (sid !== 'skchr_rosmon_3') return;
       battle.on('beforeAttack', (ctx) => { // "仅选择被阻挡的敌人作为目标"

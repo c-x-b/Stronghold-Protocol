@@ -80,3 +80,79 @@ test('activating S2 cannot change a normal projectile already released', () => {
   assert.deepEqual(hits.map(x => x[1]), [e.id]);
   assert.equal(b.errorCount, 0);
 });
+
+function release(opts, scale = 1, hp = 20000) {
+  const h = field(opts);
+  const { u, spawn, runUntil, attacks } = h;
+  u.base.bat = 2.1 * scale;
+  u.base.aspd = 100;
+  u.markDirty();
+  assert.ok(Math.abs(u.s.intervalExact - 2.1 * scale) < 1e-6);
+  const e = spawn(7, hp);
+  assert.ok(runUntil(() => attacks.length > 0, 1));
+  return { ...h, e };
+}
+
+test('one aftershock starts its scaled wait at release for both normal and S1', () => {
+  for (const grade of ['a', 'b']) for (const mode of [0, 1]) for (const [scale, gap] of [[1, 5], [0.5, 2]]) {
+    const { b, u, e, hits, attacks, step } = release({ grade, mode }, scale);
+    const [start] = attacks;
+    const main = [[start + 1, e.id, 'phys']];
+    if (mode) main.push([start + 1, e.id, 'arts']);
+    step(gap - 1);
+    assert.deepEqual(hits, main);
+    assert.equal(b.projectiles.list.length, 0);
+    step();
+    assert.equal(b.projectiles.list.length, 1);
+    assert.ok(b.projectiles.list[0].attachToTarget);
+    const hp = e.hp;
+    step();
+    assert.equal(hp - e.hp, u.s.atk * 0.5);
+    step(10);
+    assert.deepEqual(hits, [...main, [start + gap + 1, e.id, 'shock']]);
+    assert.equal(attacks.length, 1);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('the shock searches the release position afresh after movement or a lethal main hit', () => {
+  for (const lethal of [true, false]) {
+    const { b, e, hits, spawn, step } = release({}, 1, lethal ? 1 : 20000);
+    if (!lethal) e.x = 10;
+    step();
+    assert.equal(e.alive, !lethal);
+    assert.deepEqual(hits.map(x => x[1]), [e.id]);
+    const edge = spawn(), outside = spawn(), air = spawn();
+    edge.x = 7.9;
+    outside.x = 7.9001;
+    air.motion = 'FLY';
+    step(10);
+    assert.deepEqual(hits.slice(1).map(x => x.slice(1)), [[edge.id, 'shock']]);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('interruptions cancel only unreleased shocks, including a switch to S2', () => {
+  for (const action of ['retreat', 'stun', 'switch', 'after']) {
+    const { b, u, hits, step } = release({ skillIndex: 1 });
+    step(action === 'after' ? 5 : 4);
+    if (action === 'switch') assert.ok(u.skill.activate('test', { free: true }));
+    else if (action === 'stun') b.applyStatus(u, 'stun', { duration: 1 });
+    else b.retreat(u);
+    step(12);
+    assert.deepEqual(hits.map(x => x[2]), action === 'after' ? ['phys', 'shock'] : ['phys']);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('an interrupted main projectile does not own the shock, legacy shots still wait from impact', () => {
+  const { b, hits, step, e } = release();
+  b.on('projectileStep', c => { if (c.projectile.target === e) c.cancel = true; });
+  step(12);
+  assert.deepEqual(hits.map(x => x[2]), ['shock']);
+  const old = release({ round: 14 });
+  old.step(20);
+  assert.deepEqual(old.hits.map(x => x[2]), ['phys', 'shock']);
+  assert.equal(old.hits[1][0] - old.hits[0][0], 9);
+  assert.equal(b.errorCount + old.b.errorCount, 0);
+});
