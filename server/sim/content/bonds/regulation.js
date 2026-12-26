@@ -800,27 +800,50 @@ function installUrsus(battle, pid, effectId, members) {
     addTemp(battle, pid, 'ursusShip', n + (extra > 0 ? extra : 0));
   });
   if (!six) return;
-  battle.on('hit', (c) => {
-    const u = c.target, dmg = c.dmg;
+  const reduction = () => {
+    const r = scaled(bb, 'damage_one_minus_base', 'damage_one_minus_per_stack', read(), 'damage_one_minus_max');
+    return Math.max(0, Math.min(num(bb.damage_one_minus_max, 1), r));
+  };
+  const bleed = (u, src, amount, loss) => {
+    if (!(amount > 0) || !src) return;
+    // Each reduction creates its own ten payments and remains tied to its source.
+    const life = u._lifeSeq, sourceLife = src._lifeSeq;
+    let ticks = 0;
+    const timer = battle.every(1, () => {
+      if (++ticks > 10 || !u.alive || !src.alive || (loss && (u._lifeSeq !== life || src._lifeSeq !== sourceLife))) {
+        timer.cancel();
+        return;
+      }
+      const request = { source: src, target: u, amount, type: 'true', noSp: true, tags: ['bond:ursus', 'periodic'] };
+      if (loss) battle.dealHPLose(request);
+      else battle.dealDamage(request);
+    }, { owner: u, immediate: true });
+  };
+  const pending = new WeakMap();
+  battle.on('hit', ({ target: u, source, dmg }) => {
     if (!set.has(u) || !dmg || dmg.type === 'true' || tagged(dmg, 'bond:ursus')) return;
-    const L = S.bondLayers(battle, pid, 'ursusShip');
-    const r = scaled(bb, 'damage_one_minus_base', 'damage_one_minus_per_stack', L, 'damage_one_minus_max');
-    const cut = Math.max(0, Math.min(num(bb.damage_one_minus_max, 1), r));
+    // Keep the old path for simultaneous barriers and dodges until their ordering is known.
+    if (holders?.has(u) && (dmg.type === 'phys' || dmg.type === 'arts') && !u.buffs.some(b =>
+      b.shieldHits > 0 || b.shield > 0 || b.injury || b.mods?.dodgePhys > 0 || b.mods?.dodgeArts > 0)) {
+      if (source?.alive) pending.set(dmg, { life: u._lifeSeq, origin: source._lifeSeq });
+      return;
+    }
+    const cut = reduction();
     if (!(cut > 0)) return;
     const beforeMul = num(dmg.mul, 1);
     dmg.mul = beforeMul * (1 - cut);
-    const bleed = Math.abs(num(dmg.amount) * beforeMul * cut) / 10;
-    const src = c.source;
-    if (!(bleed > 0) || !src) return;
-    // act3autochess_bond_eff_ursus_power[bleed]: disableOverride=true (each hit spawns an independent 10-tick
-    // bleed instance, never cancelling prior bleeds), _ignoreForSp=true (noSp), cancels early when src dies.
-    let ticks = 0;
-    const timer = battle.every(1, () => {
-      ticks++;
-      if (ticks > 10 || !u.alive || !src.alive) { timer.cancel(); return; }
-      battle.dealDamage({ source: src, target: u, amount: bleed, type: 'true', noSp: true, tags: ['bond:ursus', 'periodic'] });
-    }, { owner: u, immediate: true });
+    bleed(u, source, Math.abs(num(dmg.amount) * beforeMul * cut) / 10, false);
   });
+  if (holders) battle.on('damageApplying', c => {
+    const { target, source, dmg } = c;
+    const entry = pending.get(dmg);
+    if (!entry || dmg.cancel || !source.alive || entry.origin !== source._lifeSeq || !target.alive
+      || entry.life !== target._lifeSeq || (dmg.type !== 'phys' && dmg.type !== 'arts')) return;
+    const delta = c.amount * reduction();
+    if (!(delta > 0)) return;
+    c.amount -= delta;
+    bleed(target, source, delta / 10, true);
+  }, { priority: -1000 });
   const power = L => num(bb.atk_scale_base) + num(bb.atk_scale_per_stack) * L;
   if (holders) battle.on('deploy', ({ unit, move }) => {
     if (move || !holders.has(unit) || !S.onField(unit) || unit.s.flags.untargetable) return;

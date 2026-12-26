@@ -142,3 +142,78 @@ test('the three-to-five member tier has no block damage', () => {
     assert.equal(hits.length, 0);
   }
 });
+
+function bleedField() {
+  const h = field({ count: 6, layers: 100 });
+  const { b, a, spawn } = h;
+  a.base.def = 400;
+  a.markDirty();
+  const source = spawn(), losses = [];
+  b.on('damaged', c => { if (c.dmg.tags.includes('bond:ursus') && c.target === a) losses.push(c); });
+  const hit = (opts = {}) => b.dealDamage({ source, target: a, amount: 1000, type: 'phys', ...opts });
+  return { ...h, source, hit, losses };
+}
+
+test('each bleed pays exactly the post-defense reduction over ten independent HP losses', () => {
+  const { b, a, hit, losses, step } = bleedField();
+  const hp = a.hp;
+  let applications = 0;
+  b.on('damageApplying', c => { if (c.target === a) applications++; });
+  close(hit(), 480);
+  close(a.hp, hp - 480);
+  step(304);
+  assert.equal(applications, 1);
+  assert.equal(losses.length, 10);
+  for (const c of losses) {
+    close(c.amount, 12);
+    assert.ok(c.dmg.noSp && c.dmg.tags.includes('hpLoss'));
+  }
+  close(a.hp, hp - 600);
+  assert.equal(b.errorCount, 0);
+});
+
+test('stacked bleeds stop independently when their source or holder leaves', () => {
+  const { b, a, source, spawn, hit, losses, step, renew } = bleedField();
+  const other = spawn(8);
+  for (const e of [source, source, other]) close(hit({ source: e, type: 'arts', amount: 100 }), 80);
+  step(2);
+  assert.deepEqual(losses.map(c => c.source.id), [source.id, source.id, other.id]);
+  b.kill(source);
+  step(31);
+  assert.equal(losses.length, 4);
+  assert.equal(losses.at(-1).source, other);
+  close(losses.at(-1).amount, 2);
+  renew(a);
+  step(31);
+  assert.equal(losses.length, 4);
+  assert.equal(b.errorCount, 0);
+});
+
+test('no conversion for a missing or dead source, pure damage, or an already cancelled modifier', () => {
+  for (const mode of ['missing', 'dead', 'pure', 'cancel']) {
+    const { b, source, hit, losses, step } = bleedField();
+    if (mode === 'dead') b.kill(source);
+    if (mode === 'cancel') b.on('damageApplying', c => { c.dmg.cancel = true; });
+    close(hit({ source: mode === 'missing' ? null : source, type: mode === 'pure' ? 'true' : 'phys' }),
+      mode === 'cancel' ? 0 : mode === 'pure' ? 1000 : 600);
+    step(35);
+    assert.equal(losses.length, 0, mode);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('two direct arts hits charge a hurt-recovery skill twice, their bleeds never charge it', () => {
+  const players = [{ playerId: 'p1', seat: 0, side: 'L', units: [{ uid: 1, chessId: 'chess_char_1_01_a', skillIndex: 0, row: 10, col: 4 }],
+    bonds: { ursusShip: { count: 6, active: true, tier: 2, layers: 100 } } }];
+  const { b, a, spawn, step } = readers('ursusShip', { players });
+  const source = spawn('enemy_1046_agent', { pos: [10, 10], mods: { speedMul: 0 } });
+  assert.equal(a.skill.spType, 'hurt');
+  const sp = a.skill.sp;
+  for (let i = 0; i < 2; i++) b.dealDamage({ source, target: a, amount: 100, type: 'arts' });
+  close(a.skill.sp, sp + 2);
+  const hp = a.hp;
+  step(3);
+  assert.ok(a.hp < hp);
+  close(a.skill.sp, sp + 2);
+  assert.equal(b.errorCount, 0);
+});
