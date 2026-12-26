@@ -95,3 +95,70 @@ test('a wave spawn after the object pass does not consume the first clock step',
   assert.equal(boost(e), 30);
   assert.equal(b.errorCount, 0);
 });
+
+function attack({ immune = false } = {}) {
+  const h = field();
+  const { b, u, e, contact, step } = h;
+  if (immune) b.addBuff(u, { key: 'guard', flags: { invulnerable: true } });
+  step(30);
+  contact();
+  assert.equal(boost(e), 60);
+  step();
+  assert.ok(e.swing);
+  return h;
+}
+
+test('the musician clears on clip completion, even if no HP was lost', () => {
+  for (const immune of [false, true]) {
+    const { b, u, e, step } = attack({ immune });
+    step(25);
+    assert.equal(e.stats.attacks, 1);
+    assert.equal(u.hp === u.s.maxHp, immune);
+    assert.equal(boost(e), 60);
+    step(49);
+    assert.equal(boost(e), 60);
+    step();
+    assert.equal(boost(e), 0);
+    b.retreat(u);
+    step(13);
+    assert.equal(boost(e), 0);
+    step();
+    assert.equal(boost(e), 30);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('control clears a live cast once but an idle stun or voluntary unblock alone does not', () => {
+  for (const offset of [0, 25, 74]) {
+    const { b, e, step } = attack();
+    step(offset);
+    b.applyStatus(e, 'stun', { duration: 1 });
+    step();
+    assert.equal(boost(e), 0);
+    assert.equal(e.stats.attacks, offset < 25 ? 0 : 1);
+    assert.equal(b.errorCount, 0);
+  }
+  const { b, e, u, step } = attack();
+  b.retreat(u);
+  step();
+  assert.equal(boost(e), 60);
+  step(24);
+  assert.equal(boost(e), 0);
+  step(4);
+  assert.equal(boost(e), 30);
+  b.applyStatus(e, 'stun', { duration: 1 });
+  step();
+  assert.equal(boost(e), 30);
+});
+
+test('a departed musician cannot reset a new spawn or spend stacks through unrelated damage', () => {
+  const { b, u, e, spawn, step } = attack();
+  b.dealDamage(e, u, { amount: 1, type: 'true', isAttack: false });
+  assert.equal(boost(e), 60);
+  step(25);
+  b.kill(e);
+  const next = spawn();
+  step(50);
+  assert.equal(boost(next), 90);
+  assert.equal(b.errorCount, 0);
+});

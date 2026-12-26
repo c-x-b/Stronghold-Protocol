@@ -134,6 +134,11 @@ function kitLtnclr(ab, enemy, battle) {
   const regular = enemy.defId === 'enemy_1375_ltnclr' && regulationWave(battle)
     && enemy.def.raw === battle.data.raw.enemies?.[enemy.defId];
   const timer = regular ? new PrecisePeriodicTimer(fpFromFloat(LTNCLR_CHECK)) : null;
+  const reset = (b, e, a) => {
+    if (!(a.stacks > 0)) return;
+    a.stacks = 0;
+    b.removeBuff(e, 'reg:boost');
+  };
   const flat = tv(ab, 'atkboostCore.atk', 30);
   const cap = tv(ab, 'atkboostCore.max_stack_count', 30);
   return [{
@@ -141,6 +146,14 @@ function kitLtnclr(ab, enemy, battle) {
       if (timer) {
         // Regular wave spawns happen after object updates but before this hook.
         if (b._waveAfterObjects && e.deployedAt === b.time) return;
+        // The normal melee cast spans the wind-up and the attack stand. Combat
+        // exit interrupts a live cast, but losing a blocker alone does not.
+        const casting = e.swing || (a.struck && b.time + 1e-9 < e.atkStandUntil && !e.hidden && !e.s.flags.fear);
+        if (a.casting && !casting) {
+          a.struck = false;
+          reset(b, e, a);
+        }
+        a.casting = casting;
         if (!timer.advance() || e.blockedBy || a.stacks >= cap) return;
       } else {
         if (e.blockedBy) return;
@@ -151,10 +164,11 @@ function kitLtnclr(ab, enemy, battle) {
       a.stacks = Math.min(cap, (a.stacks ?? 0) + 1);
       b.addBuff(e, { key: 'reg:boost', persist: true, refresh: 'replace', mods: { atkFinal: flat * a.stacks } });
     },
+    attack(c, b, e, a) {
+      if (regular && c.targets.length) a.struck = true;
+    },
     dealt(c, b, e, a) {
-      if (!(a.stacks > 0)) return;
-      a.stacks = 0;
-      b.removeBuff(e, 'reg:boost');
+      if (!regular) reset(b, e, a);
     },
   }];
 }
