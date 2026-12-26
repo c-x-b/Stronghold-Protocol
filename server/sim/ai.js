@@ -242,7 +242,7 @@ function strikeIfDue(b, u) {
   targets = targets ? acquireTargets(b, u, prof) : sw.targets.filter((t, i) => t.deploySeq === sw.seqs[i] && stillLocked(b, u, prof, t));
   if (!targets.length && !prof.drawAtWindup && !prof.lockTargets && c?.late === 2) targets = acquireTargets(b, u, prof);
   if (targets.length) performAttack(b, u, prof, targets, { windup: sw.wind * TICK, clip: c, volley, attackPct: sw.attackPct, projectileTag: sw.projectileTag });
-  else if (!c?.empty) { leaveAttack(u); u.atkCd = 0; }
+  else if (!c?.empty && u._attackStateSeq !== u.deploySeq) { leaveAttack(u); u.atkCd = 0; }
   return true;
 }
 
@@ -281,7 +281,7 @@ export function updateAlly(b, u, _dt, resuming = false) {
   if (!resuming && u.blocking.length) enforceBlockCapacity(b, u);
   if (!resuming) changeBlow(u);
   // the state machine looks before the timers run; they run whatever holds the unit (attackClock.js)
-  let due = !resuming && attackDue(u, b.tickCount), chained = due && b.tickCount === u.atkEnd;   // (chained: straight after the attack before)
+  let due = resuming ? !!u._attackEnd && !u.swing && u.dueAt === b.tickCount : attackDue(u, b.tickCount), chained = due && b.tickCount === u.atkEnd;   // (chained: straight after the attack before)
   if (!resuming) runClock(u, b.tickCount);
   if (due) { u.atkCd = 0; u.dueAt = b.tickCount; }
   if (!u.canAct || !u.profile) { cutSwing(u); return; }
@@ -709,7 +709,7 @@ export function performAttack(b, u, prof, targets, opts = null) {
         release();
         continue;
       }
-      const shotProf = tag ? { ...prof, tags: [...(prof.tags || []), tag] } : attached ? { ...prof } : prof;
+      const shotProf = modeSpeed && shotMode.bindShot ? shotMode.bindShot(u, t, prof) : tag ? { ...prof, tags: [...(prof.tags || []), tag] } : attached ? { ...prof } : prof;
       if (followup) {
         const to = { x: t.x, y: t.y };
         delete shotProf.afterHit;
@@ -922,6 +922,7 @@ function doHeal(b, u, prof, t, cure, healShot = null) {
   if (h.farMul && Math.max(Math.abs(t.tileR - u.tileR), Math.abs(t.tileC - u.tileC)) > (h.nearDist ?? 2)) amount *= h.farMul;
   if (h.elementHealRatio) b.healElement({ target: t, amount: atk * h.elementHealRatio });
   b.heal(u, t, amount, { attack: cure, healShot });
+  if (healShot && !healShot.accepted) return;
   if (h.mode === 'chain') {
     const seen = new Set([t.id]);
     let prev = t;

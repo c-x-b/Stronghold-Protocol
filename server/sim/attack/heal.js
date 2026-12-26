@@ -36,6 +36,7 @@ export function heal(battle, source, target, amount, opts = {}) {
     // A valid healing output precedes the HP cap. Either callback may replace the patient.
     const { targetSeq, life, onOutput } = opts.healShot;
     if (!(amt > 0) || target.deploySeq !== targetSeq) return 0;
+    opts.healShot.accepted = true;
     if (source?.alive && source.deployed && (source._lifeSeq ?? source.deploySeq) === life) onOutput?.(source, target);
     if (!target.alive || !target.deployed || target.deploySeq !== targetSeq) return 0;
   }
