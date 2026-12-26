@@ -40,7 +40,7 @@ test('Turdus waits for primary arrival to jump, including a full patient and a f
     fly(2);
     assert.deepEqual(heals, []);
     fly();
-    assert.deepEqual(heals.map(h => h[0]), [2, 1, 3]);
+    assert.deepEqual(heals.map(h => h[0]), [a.uid, u.uid, other.uid]);
     assert.equal(heals[1][1], heals[2][1]);
     assert.ok(!a.findBuff('turdus:camou'));
     check();

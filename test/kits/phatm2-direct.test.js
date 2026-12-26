@@ -111,7 +111,7 @@ test('other equipped skills, modes, rounds and versions retain the normal bolt',
     const { u, check } = field(opts);
     assert.equal(u.def.charId, 'char_1042_phatm2');
     assert.equal(u.profile.projectile, 'bolt');
-    assert.equal(u.profile.skillPreDelay, undefined);
+    assert.equal(u.profile.interruptOnSkillEnd, undefined);
     check();
   }
 });
