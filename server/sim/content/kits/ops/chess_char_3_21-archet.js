@@ -87,11 +87,21 @@ export default {
             kind: instantKindOf(s),
             attack: {
               atkScale: num(s.bb.atk_scale, 1),
-              onHit({ battle, unit, target, x, y }) {
-                const cx = target ? target.x : x, cy = target ? target.y : y;
+              onHit({ battle, unit, target, x, y, projectile }) {
+                const cx = projectile?.x ?? target?.x ?? x, cy = projectile?.y ?? target?.y ?? y;
                 if (!Number.isFinite(cx) || !Number.isFinite(cy) || !(more > 0)) return;
                 const others = enemiesAround(battle, unit, cx, cy, AROUND_R, new Set([target])).slice(0, more);
-                for (const e of others) physHit(battle, unit, e, sc2, 'archetScatter');
+                const scatter = e => physHit(battle, unit, e, sc2, 'archetScatter');
+                if (projectile) {
+                  // Child arrows leave the main arrow's impact, not the shooter's tile.
+                  for (const e of others) {
+                    const shot = battle.addProjectile({
+                      from: { x: cx, y: cy }, target: e, speed: 6, visual: 'arrow', source: unit,
+                      onHit: ({ target: t }) => { if (t) scatter(t); },
+                    });
+                    shot.regularTrace = true;
+                  }
+                } else for (const e of others) scatter(e);
                 if (others.length) fx(battle, 'volley', unit, { targets: others.map((e) => e.id), skill: 'archet_1' });
               },
             },

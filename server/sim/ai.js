@@ -614,11 +614,12 @@ export function performAttack(b, u, prof, targets, opts = null) {
       } else if (regularTrace && prof.dmgType === 'arts' && u.skill.spec.switchAttackMode?.cacheBoltAtk) {
         info.atkSource = { life: u._lifeSeq, atk: u.s.atk };
       }
+      const scatter = u.manualChecks && !u.form && u.skill?.id === "skchr_archet_1" && isSkill && !u.def.diyFor && !u.def.standInFor;
       const shotProf = tag ? { ...prof, tags: [...(prof.tags || []), tag] } : prof;
       // projectiles land even if the shooter died meanwhile (damage is credited to it)
       b.addProjectile({ from: u, target: t, ...flight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
-        regularTrace,
-        onHit: (c) => resolveHit(b, u, shotProf, c.target, info, c.x, c.y) });
+        regularTrace: regularTrace || scatter,
+        onHit: (c) => resolveHit(b, u, shotProf, c.target, info, c.x, c.y, scatter ? c.projectile : null) });
     } else {
       resolveHit(b, u, prof, t, info, t.x, t.y);
     }
@@ -672,7 +673,7 @@ function throwBoomerang(b, u, prof, t, info) {
 }
 
 /** Apply one attack hit (called on impact for projectiles). `target` may be null (splash on a dead target's spot). */
-export function resolveHit(b, u, prof, target, info, x, y) {
+export function resolveHit(b, u, prof, target, info, x, y, projectile = null) {
   // A redeployed caster reuses the unit object. Movement and skill expiry
   // keep the original lifetime, so these bolts still read live ATK then.
   const source = info.atkSource;
@@ -773,7 +774,7 @@ export function resolveHit(b, u, prof, target, info, x, y) {
   if (prof.afterHit) b._safe(() => prof.afterHit(b, u, target, hctx), 'profile.afterHit', u);
   if (prof.skillOnHit && u.skill) {
     const fn = prof.skillOnHit;
-    b._safe(() => fn({ battle: b, unit: u, skill: u.skill, bb: u.skill.bb, target, dealt: dealtTotal, x, y }), 'skill.attack.onHit', u);
+    b._safe(() => fn({ battle: b, unit: u, skill: u.skill, bb: u.skill.bb, target, dealt: dealtTotal, x, y, ...(projectile && { projectile }) }), 'skill.attack.onHit', u);
   }
   if (u.skill && u.skill.active && u.skill.spec.onHit) {
     const fn = u.skill.spec.onHit;
