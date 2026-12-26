@@ -1120,13 +1120,13 @@ const axisTo = (e, t) => {
  * nearest ally it can target in its row or column sets the direction; each bolt flies at the first such ally in that
  * direction then. PRTS 特殊机制 §直击: only while it is not blocked, along its whole row / column (the bolt's
  * FarthestPointMovement `distance` 0: no reach of its own), 迷彩 ignored (helpers.js directShotPick) — round 109: it shot
- * while blocked, reached 6 tiles and skipped 迷彩. [ASSUMED] the first bolt at the cast, a stun / silence or its death
+ * while blocked, reached 6 tiles and skipped 迷彩. [ASSUMED] a stun / silence or its death
  * cancelling the bolts not yet shot (as 重弩突袭者), a bolt whose ally falls in flight hitting nothing. Not in
  * ENEMY_ATTACK_SKILL_CLIP: that table holds the default season's keys only.
  */
 const GUNSHO_SHOTS = 3, GUNSHO_GAP = 0.1, GUNSHO_CLIP = 1.567, GUNSHO_BOLT_SPEED = 5;
 
-function kitGunsho(ab) {
+function kitGunsho(ab, enemy, battle) {
   const sk = ab.sk.CrossAttack;
   const target = (b, e) => {
     let best = null;
@@ -1140,7 +1140,9 @@ function kitGunsho(ab) {
     }
     return best;
   };
-  return [skill(sk, (b, e) => {
+  const delayed = regulationWave(battle) && enemy.def.raw === battle.data.raw.enemies?.[enemy.defId];
+  let volley;
+  const cross = skill(sk, (b, e) => {
     const t = target(b, e);
     if (!t) return;
     const [dx, dy] = axisTo(e, t);
@@ -1153,9 +1155,27 @@ function kitGunsho(ab) {
       b.addProjectile({ from: e, target: u, speed: GUNSHO_BOLT_SPEED, visual: 'enemy', source: e,
         onHit: (h) => { if (h.target && h.target.alive) hurt(b, e, h.target, atk, 'phys', { tags: ['crossBolt'] }); } });
     };
+    if (delayed) {
+      // Skill, Skill_Up and Skill_Down have the same baked event at frame 31.
+      const wind = strikeFramesBaked(31 / 30, GUNSHO_CLIP, e.s.intervalExact);
+      volley = { next: b.tickCount + wind, left: GUNSHO_SHOTS, shoot };
+      return;
+    }
     shoot();
     for (let i = 1; i < GUNSHO_SHOTS; i++) b.after(GUNSHO_GAP * i, shoot, { owner: e });
-  }, { sil: true, cond: (b, e) => !e.blockedBy && !!target(b, e), turn: { atk: true, clip: GUNSHO_CLIP, own: true } })];
+  }, { sil: true, cond: (b, e) => !e.blockedBy && !!target(b, e), turn: { atk: true, clip: GUNSHO_CLIP, own: true } });
+  if (!delayed) return [cross];
+  // A silenced skill's own tick is skipped. Observe interruptions even between shots.
+  return [cross, {
+    tick(b, e) {
+      if (!volley) return;
+      if (!canCast(e, true, b)) { volley = null; return; }
+      if (b.tickCount < volley.next) return;
+      volley.shoot();
+      if (--volley.left) volley.next += Math.round(GUNSHO_GAP / b.dt);
+      else volley = null;
+    },
+  }];
 }
 
 /**
