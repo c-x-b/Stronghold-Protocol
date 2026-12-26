@@ -85,7 +85,7 @@ import {
   fxOn, N4, N8, directMods, COLS, isFirstPeriod,
 } from '../../support/index.js';
 import { regulationWave } from '../../../battle/waveTiming.js';
-import { watchBond } from '../periodic.js';
+import { installLayerReaders, regularHolders, watchBond } from '../periodic.js';
 import { installArcaneExtra, arcaneRider } from '../regulation.js';
 
 export const ID = Object.freeze({
@@ -144,14 +144,20 @@ const L = (battle, st, id) => bondLayers(battle, st.pid, id);
 // =====================================================================================================================
 // match-long passives (re-applied on layer changes; passiveBuff replaces by key → idempotent)
 
+function precisionMods(bb, wide, layers) {
+  const mods = directMods({ atk: num(bb.base_atk) + num(bb.atk_per_stack) * layers });
+  if (wide) { mods.defIgnorePct = num(bb.power_def_penetrate); mods.resIgnorePct = num(bb.power_magic_resist_penetrate); }
+  return mods;
+}
+
 function applyPassives(battle, st) {
   const t = st.tiers;
   if (t[ID.preci]) {
     const bb = st.bb[ID.preci];
     const wide = t[ID.preci] >= 2;
-    const mods = directMods({ atk: num(bb.base_atk) + num(bb.atk_per_stack) * L(battle, st, ID.preci) });
-    if (wide) { mods.defIgnorePct = num(bb.power_def_penetrate); mods.resIgnorePct = num(bb.power_magic_resist_penetrate); }
+    const mods = precisionMods(bb, wide, L(battle, st, ID.preci));
     for (const u of st.ops) {
+      if (st.preciHolders?.has(u)) continue;
       // 第一期's 「高台干员」 and the later 「远程干员」 are the same official test (CheckBuildableType RANGED, the actual deploy
       // type: 第一期's own template of 2025-12-05 for both of its sentences, DESIGN §37.540; live V3_1_1 panel, PR #1093,
       // §37.515): a melee operator that may stand on a ranged tile is one, wherever it stands
@@ -210,8 +216,7 @@ function applyPassives(battle, st) {
 // from the skill window and the jump checks. A tile move keeps the same buff.
 function installRaidSpeed(battle, st) {
   const bb = st.bb[ID.raid];
-  const holders = new Set(st.ops.filter(u => u.kind === 'op' && u.commandReserveFor == null
-    && u.def.charId && !u.def.standInFor && !u.def.diyFor && battle.data.raw.chess?.[u.def.id]?.charId === u.def.charId));
+  const holders = regularHolders(battle, st.ops);
   st.raidSpeedHolders = holders;
   battle.on('deploy', ({ unit, move }) => {
     if (move || !holders.has(unit) || !onField(unit) || unit.s.flags.untargetable) return;
@@ -662,6 +667,12 @@ export function install(battle) {
   const byPid = Object.create(null);
   for (const st of states) {
     byPid[st.pid] = st;
+    if (st.tiers[ID.preci] && regulationWave(battle) && playerBondRecord(battle, st.pid, ID.preci)?.effectId === 'bondeffect_preci') {
+      const wide = st.tiers[ID.preci] >= 2;
+      const units = st.ops.filter(u => st.members[ID.preci].has(u) || (wide && isRangedOp(u)));
+      st.preciHolders = installLayerReaders(battle, units, () => L(battle, st, ID.preci), KEY.preci,
+        layers => precisionMods(st.bb[ID.preci], wide, layers));
+    }
     if (st.tiers[ID.raid] && regulationWave(battle) && playerBondRecord(battle, st.pid, ID.raid)?.effectId === 'bondeffect_raid') {
       installRaidSpeed(battle, st);
     }
