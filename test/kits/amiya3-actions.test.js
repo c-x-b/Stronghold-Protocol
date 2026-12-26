@@ -93,3 +93,40 @@ test('outside regulation only damaging opening hits count', () => {
     assert.equal(bonus(), 0.2);
   }
 });
+
+test('S2 true damage and both incantation heals resolve together at the attack event', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, u, spawn, start, step, runUntil, attacks, hits } = field({ grade });
+    const close = spawn(5), far = spawn(7);
+    start();
+    step(58);
+    hits.length = 0;
+    const heals = [];
+    b.on('heal', c => { if (c.opts.tags?.includes('incantation')) heals.push(b.tickCount); });
+    u.hp = 1;
+    u.atkCd = 0;
+    assert.ok(runUntil(() => attacks.length, 1));
+    assert.deepEqual(hits.map(c => c.target.id).sort(), [close.id, far.id]);
+    assert.ok(hits.every(c => c.tick === attacks[0] && c.type === 'true' && c.dmg.isAttack));
+    assert.deepEqual(heals, [attacks[0], attacks[0]]);
+    assert.equal(b.projectiles.list.length, 0);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('S2 loses its wind-up on stun, earlier modes keep ranged true damage', () => {
+  for (const round of [11, 14]) {
+    const { b, u, spawn, start, step, attacks } = field({ round });
+    spawn();
+    start();
+    step(58);
+    u.atkCd = 0;
+    step();
+    assert.ok(u.swing);
+    if (round === 11) b.applyStatus(u, 'stun', { duration: 1 });
+    step(u.swing?.wind ?? 24);
+    assert.equal(attacks.length, round === 11 ? 0 : 1);
+    assert.equal(b.projectiles.list.length, round === 11 ? 0 : 1);
+    assert.equal(b.errorCount, 0);
+  }
+});

@@ -1,13 +1,14 @@
 // server/sim/content/kits/ops/ver-amiya3.js — 阿米娅（医疗） (char_1037_amiya3), 规程·序列Ⅰ.
 // The incantation trait (heal the lowest-HP ally in attack range by a share of the damage) stays the profession.
 
+import { regulationWave } from '../../../battle/waveTiming.js';
 import { textCount } from '../../../../../shared/plugins/textNumber.js';
 import { alliesInGridOf, installAura, num, skillBbOf, talentBb } from '../shared/tier1.js';
 import { descOf, kitSkills, posDur } from '../shared/version.js';
 
 const S1 = 'skchr_amiya3_1';
 const S2 = 'skchr_amiya3_2';
-const regular = u => u.manualChecks && u.def.charId === 'char_1037_amiya3' && !u.def.standInFor && !u.def.diyFor && !u.form;
+const regular = (battle, u) => regulationWave(battle) && u.def.charId === 'char_1037_amiya3' && !u.def.standInFor && !u.def.diyFor && !u.form;
 
 function amiya3(_bb, chess, def) {
   const t0 = talentBb(chess, 0);
@@ -51,7 +52,7 @@ function amiya3(_bb, chess, def) {
         targeting: { maxTargets: n },
         onStart({ battle, unit, skill }) {
           // The S2Attack clip has begun, after any lead. Its selector runs independently of the later volley.
-          if (regular(unit) && skill.opening) boost(battle, unit, select(battle, unit).length);
+          if (regular(battle, unit) && skill.opening) boost(battle, unit, select(battle, unit).length);
         },
         onOpen({ battle, unit }) {
           const scale = num(sbb.atk_scale, 1);
@@ -73,7 +74,7 @@ function amiya3(_bb, chess, def) {
             }
             if (dealt > 0) hit++;
           }
-          if (!regular(unit)) boost(battle, unit, hit);
+          if (!regular(battle, unit)) boost(battle, unit, hit);
         },
         onEnd({ battle, unit }) { battle.removeBuff(unit, 'amiya3:s2atk'); },
       };
@@ -97,6 +98,11 @@ function amiya3(_bb, chess, def) {
         });
       }
       if (sid !== S2) return;
+      // S2 has a ranged selector but no projectile. Keep the base attack intact for shots already in flight.
+      if (regular(battle, unit)) {
+        const spec = unit.skill.spec;
+        unit.skill.spec = { ...spec, attack: { ...spec.attack, projectile: 'none' } };
+      }
       // 整场战斗中该技能只能释放一次. activations survive redeploy; the lock is installed only when S2 is selected.
       const uses = Math.max(1, Math.floor(num(skillBbOf(chess, S2).skill_max_trigger_time, 1)));
       battle.on('spGain', (c) => {
