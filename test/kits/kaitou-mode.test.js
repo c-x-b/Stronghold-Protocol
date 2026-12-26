@@ -100,6 +100,7 @@ test('a real ordinary bolt converts arts damage only if the listener is attached
 test('a normal release before attachment survives, a pending one is cancelled on attachment', () => {
   for (const start of [1, 2, 3, 4]) {
     const h = field();
+    h.u.atkCd = (start + 1) * h.b.dt; // isolate the requested swing start from empty searches
     h.until(start);
     h.target();
     h.step();

@@ -53,7 +53,7 @@ function deployOpening(battle, lists) {
         // even without a skill or a target. A replacement has a different deploySeq.
         if (u.kind === 'op') {
           u._openingBlock = { deployment: opening.deployment, updates: updates - tick };
-          initOpeningSearch(u, opening.deployment);
+          initOpeningSearch(u, opening.deployment, updates - tick);
         }
         if (u.skill?._openingMode || u.skill?._openingAspd) modes.push(u.skill);
         if (u.kind === 'op' && u.skill?.spType === 'time' && !Number.isFinite(u.carry?.sp)) {

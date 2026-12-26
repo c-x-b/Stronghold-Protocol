@@ -47,7 +47,10 @@ test('the opening lock reads the position before a later enemy moves in or out',
     assert.deepEqual(h.checks, [0]);
     if (entering) {
       assert.equal(u.swing, null);
+      h.step(2);
+      assert.equal(u.swing, null);
       h.step();
+      assert.deepEqual(h.checks, [0, 3]);
     }
     assert.equal(u.swing.targets[0], e);
     assert.equal(u.swing.at, b.tickCount - 1 + 12);
@@ -113,4 +116,34 @@ test('only default single-target ranged profiles keep the opening selector until
     }
   }
   assert.equal(count, 28);
+});
+
+test('an empty check schedules the next one from the actual attempt, even after missing a deadline', () => {
+  const h = field();
+  h.step(3);
+  assert.deepEqual(h.checks, [0]);
+  h.u.atkCd = 3 * h.b.dt;
+  h.step(3);
+  assert.deepEqual(h.checks, [0, 5]);
+  const e = h.spawn();
+  h.step(2);
+  assert.equal(h.u.swing, null);
+  h.step();
+  assert.deepEqual(h.checks, [0, 5, 8]);
+  assert.equal(h.u.swing.targets[0], e);
+  h.check();
+});
+
+test('each placement has its own first search after 31 Born updates and empty preparation polls', () => {
+  // R1 has 64 preparation updates, five ticks between deployments.
+  for (const [index, first] of [[0, 0], [1, 2], [2, 1], [6, 0], [7, 2], [8, 7]]) {
+    const units = Array.from({ length: index + 1 }, (_, i) => ({
+      uid: i === index ? 1 : i + 2, chessId: 'chess_char_3_22_a',
+      row: 12 - i % 4, col: 3 + Math.floor(i / 4), dir: 'RIGHT',
+    }));
+    const h = field({ units, round: 1 });
+    h.step(first + 4);
+    assert.deepEqual(h.checks, [first, first + 3]);
+    h.check();
+  }
 });

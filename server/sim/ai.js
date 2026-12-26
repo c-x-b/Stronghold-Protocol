@@ -221,11 +221,15 @@ function strikeIfDue(b, u) {
 // Discard the opening selector at the first lock or a departure from the default mode.
 const OPENING_RANGED = new Set(['primcaster', 'underminer', 'ritualist']);
 
-export function initOpeningSearch(u, deployment) {
+export function initOpeningSearch(u, deployment, updates) {
   const d = u.def;
   if (u.deploySeq !== deployment || !u.skill?.manual || u.skill.noSkill || d.standInFor || d.diyFor
     || !OPENING_RANGED.has(d.subProf) || d.raw?.attackAnim?.clip !== 'Attack') return;
-  u._openingSearch = { deployment };
+  // One second of Born consumes 31 fixed updates. Idle first runs on update
+  // 32. Translate the empty preparation searches to the battle tick origin.
+  const first = 31 - updates;
+  const next = first < 0 ? first + 3 * Math.ceil(-first / 3) : first;
+  u._openingSearch = { deployment, next };
 }
 
 function openingSearch(u) {
@@ -376,6 +380,10 @@ export function noteAttackCommit(b, _dt) {
     if (!attackDue(u, b.tickCount)) continue;
     const search = openingSearch(u);
     if (search) {
+      // The ordinary selector consumes its deadline even on an empty search.
+      // A missed deadline stays ready until this operator can act again.
+      if (b.tickCount < search.next) continue;
+      search.next = b.tickCount + 3;
       // Runtime spawns and repositioning since the last enemy pass can change the buckets.
       if (!indexed) { b._buildEnemyIndex(); indexed = true; }
       if (b.rangeChanged(u)) b._refreshRange(u);

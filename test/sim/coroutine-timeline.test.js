@@ -144,11 +144,15 @@ test('existing in-flight projectile kills and defensive-SP hits settle before sa
     const pith = h.unit(1), estelle = h.unit(2);
     const starts = [];
     h.b.on('skillStart', ({ unit }) => starts.push([h.b.tickCount, unit.uid]));
+    // Hold the first selector until the intended registration boundary.
+    pith.atkCd = (startTick + 1) * h.b.dt;
     h.step(startTick);
     // Spawn a 1-HP enemy two tiles right of Pith so her bolt (released startTick + 12, speed 11, 6 ticks travel)
     // lands on startTick + 18 (t20, t21, t22).
     h.spawn('enemy_1422_lrsldr', { pos: [10, 6], mods: { speedMul: 0, hpMul: 0.001, atkMul: 0 } });
-    h.step(20 - startTick); // now at t20
+    h.step();
+    assert.equal(pith.swing.at, startTick + (pith.s.aspd === 160 ? 11 : 12));
+    h.step(20 - startTick - 1); // now at t20
     pith.skill.gainSp(pith.skill.spCost, 'test');
     estelle.skill.gainSp(estelle.skill.spCost, 'test');
     // Give Estelle her own live melee target at t20
@@ -211,9 +215,13 @@ test('ally object updates precede manual skill checks and coroutine registration
     pith.skill.setSpTotal(pith.skill.spCost - 1);
     const starts = [];
     h.b.on('skillStart', ({ unit }) => { if (unit === pith) starts.push(h.b.tickCount); });
+    // Hold the first selector until the intended registration boundary.
+    pith.atkCd = (startTick + 1) * h.b.dt;
     h.step(startTick);
     h.spawn('enemy_1422_lrsldr', { pos: [10, 6], mods: { speedMul: 0, hpMul: 100, atkMul: 0 } });
-    h.step(35 - startTick);
+    h.step();
+    assert.equal(pith.swing.at, startTick + (pith.s.aspd === 160 ? 11 : 12));
+    h.step(35 - startTick - 1);
     assert.equal(starts[0], expectedCast, `100 ASPD startTick=${startTick}`);
     checkInvariants(h.b);
   }
@@ -225,13 +233,18 @@ test('ally object updates precede manual skill checks and coroutine registration
       units: [{ uid: 1, chessId: 'chess_char_3_22_a', row: 10, col: 4, dir: 'RIGHT' }],
     });
     const pith = h.unit(1);
-    if (aspdAdd > 0) h.b.addBuff(pith, { key: 'test:aspd', mods: { aspdAdd }, persist: true });
+    if (aspdAdd > 0) h.b.addBuff(pith, { key: 'test:aspd', mods: { aspd: aspdAdd }, persist: true });
+    assert.equal(pith.s.aspd, 100 + aspdAdd);
     pith.skill.setSpTotal(pith.skill.spCost - 1);
     const starts = [];
     h.b.on('skillStart', ({ unit }) => { if (unit === pith) starts.push(h.b.tickCount); });
+    // Hold the first selector until the intended registration boundary.
+    pith.atkCd = (startTick + 1) * h.b.dt;
     h.step(startTick);
     h.spawn('enemy_1422_lrsldr', { pos: [10, 6], mods: { speedMul: 0, hpMul: 100, atkMul: 0 } });
-    h.step(41 - startTick);
+    h.step();
+    assert.equal(pith.swing.at, startTick + (pith.s.aspd === 160 ? 11 : 12));
+    h.step(41 - startTick - 1);
     assert.equal(starts[0], expectedCast, `aspdAdd=${aspdAdd} startTick=${startTick}`);
     checkInvariants(h.b);
   }
