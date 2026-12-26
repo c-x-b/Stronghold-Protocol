@@ -90,3 +90,67 @@ test('outside regulation the old post-damage heal still ignores healFree', () =>
     assert.equal(u.hp, 140);
   }
 });
+
+function combo(opts, scale = 1) {
+  const h = field(opts);
+  const { b, u } = h;
+  u.atkCd = 0;
+  u.base.bat = (40 / 30) * scale;
+  u.base.aspd = 100;
+  u.markDirty();
+  assert.ok(Math.abs(u.s.intervalExact - 40 / 30 * scale) < 1e-6);
+  u.skill.setSpTotal(u.skill.spCost);
+  assert.ok(u.skill.activate('test'));
+  const hits = [], attacks = [];
+  b.on('attack', ({ attacker }) => { if (attacker === u) attacks.push(b.tickCount); });
+  b.on('damageApplying', ({ source, target, dmg }) => {
+    if (source === u) hits.push([b.tickCount, target.id, dmg.attackId, u.hp]);
+  });
+  assert.ok(h.runUntil(() => hits.length > 0, 1));
+  return { ...h, hits, attacks };
+}
+
+test('Pallas S1 waits 0.1 times the initial animation scale, keeping one attack and SP spend', () => {
+  for (const grade of ['a', 'b']) for (const [scale, gap] of [[1, 3], [0.5, 2]]) {
+    const { b, e, u, hits, attacks, step } = combo({ grade }, scale);
+    assert.equal(hits.length, 1);
+    const [[first, id, attackId]] = hits;
+    assert.equal(id, e.id);
+    assert.ok(attackId > 0);
+    b.addBuff(u, { key: 'speed', mods: { aspd: 100 } });
+    step(gap - 1);
+    assert.equal(hits.length, 1);
+    step();
+    assert.deepEqual(hits, [[first, id, attackId, 140], [first + gap, id, attackId, 180]]);
+    assert.deepEqual(attacks, [first]);
+    assert.deepEqual([u.stats.attacks, u.skill.activations, u.skill.spTotal], [1, 1, 0]);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('the second strike retains the lock across unblock but never changes lives or targets', () => {
+  for (const reason of ['death', 'generation', 'stun', 'retreat', 'unblock']) {
+    const { b, u, e, hits, step, spawn } = combo();
+    spawn();
+    step(2);
+    if (reason === 'death') b.kill(e);
+    if (reason === 'generation') e.deploySeq++;
+    if (reason === 'stun') b.applyStatus(u, 'stun', { duration: 1 });
+    if (reason === 'retreat') { b.retreat(u); assert.ok(b.redeploy(u)); }
+    if (reason === 'unblock') {
+      e.x = u.x;
+      assert.ok(b._checkBlock(e));
+      b.releaseBlocked(u);
+      e.x = 12;
+    }
+    step();
+    assert.deepEqual(hits.map(x => x[1]), reason === 'unblock' ? [e.id, e.id] : [e.id]);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('legacy S1 still strikes twice in the same step', () => {
+  const { hits } = combo({ round: 14 });
+  assert.equal(hits.length, 2);
+  assert.equal(hits[0][0], hits[1][0]);
+});

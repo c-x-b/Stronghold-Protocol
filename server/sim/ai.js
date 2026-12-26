@@ -41,7 +41,7 @@
 // point instead (moveAttracted); both re-plan the route when released (恐惧 outranks 诱导).
 
 import { ATTACK_PAUSE, ALLY_COLLIDER_RADIUS, FIXED_STEP, MOVE_SCALE, PROJECTILE_SPEEDS, PROJECTILE_SPEED, BOOMERANG_RETURN_SPEED, COLS, CHAIN_RADIUS, TICK } from './constants.js';
-import { attackDue, foeDue, leaveAttack, rescaleClock, runClock, startClock, swingPlan, waitTicks } from './attackClock.js';
+import { clipScale, attackDue, foeDue, leaveAttack, rescaleClock, runClock, startClock, swingPlan, waitTicks } from './attackClock.js';
 export { attackCountdown, attackDue, clipScale, clipTicks, intervalOver, leaveAttack, reachTicks, startClock, strikeFrames, swingPlan, waitTicks } from './attackClock.js';
 import { sortEnemyTargets, sortAllyTargets, canTargetEnemy, canTargetAlly, tileKeyOf, birthLocalTargets } from './targeting.js';
 import { straightClear } from './grid.js';
@@ -373,7 +373,11 @@ export function updateAlly(b, u, _dt, resuming = false) {
     const tag = projectileTag(u, prof);
     if (tag) u.swing.projectileTag = tag;
     // A cancelled swing still consumes its draw. Zero prevents a second roll on impact.
-    if (prof.followupEvents && clip && u.manualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
+    const delay = prof.followupDelay?.(u, prof);
+    if (delay > 0 && clip) {
+      const wait = waitTicks(delay * clipScale(clip.dur, T, clip.max));
+      u.swing.volley = { frames: [u.swing.at + wait], next: 0, followups: [] };
+    } else if (prof.followupEvents && clip && u.manualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
         && prof.hits === prof.followupEvents.length + 1) {
       const frames = prof.followupEvents.filter(t => t > 0 && t < clip.dur)
         .map(hit => b.tickCount + swingPlan({ ...clip, hit }, T, !chained).wind);
@@ -699,6 +703,13 @@ export function performAttack(b, u, prof, targets, opts = null) {
       b.addProjectile({ from: u, target: t, ...flight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
         regularTrace: regularTrace || scatter || !!modeSpeed,
         onHit: (c) => resolveHit(b, u, shotProf, c.target, info, c.x, c.y, scatter ? c.projectile : null) });
+    } else if (opts?.volley && prof.followupDelay) {
+      const seq = t.deploySeq;
+      const single = { ...prof, hits: 1 };
+      opts.volley.followups.push(() => {
+        if (t.deploySeq === seq && stillLocked(b, u, single, t)) resolveHit(b, u, single, t, info, t.x, t.y);
+      });
+      resolveHit(b, u, single, t, info, t.x, t.y);
     } else {
       resolveHit(b, u, prof, t, info, t.x, t.y);
     }
