@@ -110,7 +110,11 @@ export function applyHpDecrease(battle, ctx, amount, mark) {
   if (kind === 'damage' && amount > 0 && battle._hooks.damageApplied) battle.emit('damageApplied', result);
   // Legacy `damaged` also reports zeroed instances. It is not a successful-damage event.
   if (battle._hooks.damaged) battle.emit('damaged', { source: hs, target, amount, type: dmg ? dmg.type : 'true', dmg, credit });
-  if (target.side === 'ally' && target.skill && dmg && !dmg.noSp && dmg.type !== 'element') battle._skills.onDamaged(target);
+  if (target.side === 'ally' && target.skill && dmg && dmg.type !== 'element') {
+    if (!dmg.noSp) battle._skills.onDamaged(target);
+    else if (kind === 'damage' && dmg.damageCheckLife && dmg.damageCheckLife === (target._lifeSeq ?? target.deploySeq)
+      && target.alive && target.deployed) target.skill.checkTakeDamage();
+  }
   const dead = target.bossPool ? target.bossPool.hp <= 0 : target.hp <= 0;
   if (dead && target.alive && (!devour || target._lifeSeq === devour.victim)) {
     battle.kill(target, credit, dealt > 0 ? devour : null);

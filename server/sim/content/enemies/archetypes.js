@@ -621,13 +621,20 @@ function bleed(ab) {
  * her low tile: `low`); a unit inside several zones takes one tick per second (`mem.pollutedAt`: the last tick it took).
  */
 function pollution(b, src, x, y, r, life, low, high) {
+  const regular = regulationWave(b) && src && src.def.raw === b.data.raw.enemies?.[src.defId]
+    && ['enemy_1267_nhpbr', 'enemy_1267_nhpbr_2', 'enemy_1272_nhtank', 'enemy_1272_nhtank_2'].includes(src.defId);
   // the client's projectile knows its source; the zone fx carries that id so the effect binding can tell a 秽蚀轰击 pool from a death pool
   zone(b, { x, y, r, life, iv: POLLUTION_INTERVAL, kind: 'pollution', id: src && src.id != null ? src.id : null, tick(units) {
     for (const u of units) {
       const v = u.ground ? low : high;
       if (!(v > 0) || b.time - (u.mem.pollutedAt ?? -Infinity) < POLLUTION_INTERVAL - 1e-6) continue;
       u.mem.pollutedAt = b.time;
-      hurt(b, src, u, v, 'true', { tags: ['pollution'], ignoreSelect: true });
+      if (regular) {
+        // Both polluted_area branches ignore SP, but still dispatch injury.
+        b.dealDamage({ source: src, target: u, amount: v, type: 'true', attackType: 'BUFF', applyWay: 'NONE',
+          noSp: true, damageCheckLife: u._lifeSeq ?? u.deploySeq, isSkill: true, canDodge: false,
+          ignoreSelect: true, tags: ['enemyAbility', 'pollution'] });
+      } else hurt(b, src, u, v, 'true', { tags: ['pollution'], ignoreSelect: true });
     }
   } });
 }

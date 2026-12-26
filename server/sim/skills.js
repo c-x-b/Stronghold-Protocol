@@ -1094,6 +1094,11 @@ export class SkillRuntime {
   onDamaged() {
     if (this.noSkill) return;
     if (this.spType === 'hurt' && !(this.active && this.isTimed)) this.gainSp(1, 'hurt');
+    this.checkTakeDamage();
+  }
+
+  checkTakeDamage() {
+    if (this.noSkill) return;
     if ((this.rule === 'TAKE_DAMAGE' || this.alsoChecksDamage) && this.ready && !this.pending && !(this.active && this.isTimed) && this.unit.canAct && !this.unit.s.flags.silence && !this._opCooling()) {
       this.activate('TAKE_DAMAGE');
     }
