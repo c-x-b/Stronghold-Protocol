@@ -1027,7 +1027,13 @@ const BY_EFFECT = {
     let n = 0;
     const cap = Math.max(1, Math.floor(num(p.atk_buff_cnt, 10)));
     S.on('skillStart', (c) => {
-      if (c.unit !== u || n >= cap || !chance(battle, num(p.prob, 1))) return;
+      if (c.unit !== u) return;
+      // The verified ordinary dagger rolls even at probability one and before checking stacks.
+      if (rec.id === 'chess_item_3_03_e_a' && rec.trapId === 'trap_1040_acarm040'
+        && p.prob === 1 && ownedRegular(battle, u, S)) {
+        battle.rng();
+        if (n >= cap) return;
+      } else if (n >= cap || !chance(battle, num(p.prob, 1))) return;
       n++;
       S.stat('stacks', directMods({ atk: num(p.atk) * n }));
     });
