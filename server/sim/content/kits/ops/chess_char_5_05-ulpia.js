@@ -1,6 +1,8 @@
 // server/sim/content/kits/ops/chess_char_5_05-ulpia.js — 乌尔比安 (char_4145_ulpia) kit, tier 5.
 // Conventions of the tier-5 kits: ../shared/tier5.js; kit contract and rules: ../README.md.
 
+import { watchBond } from '../../bonds/periodic.js';
+import { fpFromFloat } from '../../../periodicTimer.js';
 import { regulationWave } from '../../../battle/waveTiming.js';
 import { COLS } from '../../../constants.js';
 import { frontOf } from '../../../dir.js';
@@ -27,6 +29,48 @@ export const S3_THROW = 16 / 30;
 export const S1_CAST = Object.freeze({ time: 53 / 30, hit: 23 / 30 });
 export const ANCHOR_SPEED = 15;
 const THROW_KEY = 'ulpia:s3:throw';
+
+// The global aura grants each hunter a personal timer, not an immediate copy
+// of a kill. Keep its phase during movement, reset it on a real loss of either life.
+function shareBlood(battle, source, talent) {
+  const clocks = new Map();
+  const key = 'ulpia:bloodShare:' + source.id;
+  const maxStacks = num(talent['ulpia_t_1[abyssal].max_stack_cnt'], 9);
+  const bonus = mods({ hpFlat: num(talent['ulpia_t_1[abyssal].max_hp']), atkFlat: num(talent['ulpia_t_1[abyssal].atk']) });
+  const read = a => {
+    if (!on(source) || !battle.allySelectable(a, source)) return;
+    const held = a.findBuff(key)?.stacks ?? 0;
+    const count = Math.min(maxStacks, source.findBuff('ulpia:blood')?.stacks ?? 0);
+    for (let i = held; i < count; i++) {
+      battle.addBuff(a, { key, source, refresh: 'stack', maxStacks, mods: bonus });
+    }
+  };
+  const sync = (timer, a) => {
+    if (on(source) && on(a) && battle.allySelectable(a, source)) {
+      if (!timer.valid) {
+        timer.reset(fpFromFloat(1));
+        timer.remaining = fpFromFloat(0.04);
+      }
+    } else if (timer.valid) {
+      timer.invalidate();
+      battle.removeBuff(a, key);
+    }
+  };
+  battle.on('deploy', ({ unit: a, move }) => {
+    if (move) return;
+    if (a === source) return clocks.forEach(sync);
+    // The main talent rejects the shared buff even before its first kill.
+    if (!on(a) || !isOp(a) || !isAbyssal(a) || a.def.charId === source.def.charId) return;
+    const timer = watchBond(battle, a, 1, read, 0.04);
+    clocks.set(a, timer);
+    sync(timer, a);
+  });
+  battle.on('death', ({ unit: a }) => {
+    if (a === source) clocks.forEach(sync);
+    else clocks.delete(a);
+  }, { priority: 1000 });
+  battle.on('tick', () => clocks.forEach(sync));
+}
 
 export default {
   // ---------------------------------------------------------------------------------------------------------------
@@ -187,12 +231,14 @@ export default {
         { install(battle, unit) { // 血脉的哺养
           const regular = regulationWave(battle) && unit.def.charId === 'char_4145_ulpia'
             && !unit.def.diyFor && !unit.def.standInFor && !num(t1.add_block_cnt_stack_cnt);
+          if (regular) shareBlood(battle, unit, t1);
           const feed = () => {
             battle.addBuff(unit, { key: 'ulpia:blood', refresh: 'stack', maxStacks: Math.max(1, num(t1.max_stack_cnt, 9)), mods: mods({ hpFlat: num(t1.max_hp), atkFlat: num(t1.atk) }) });
             const threshold = num(t1.add_block_cnt_stack_cnt);
             if (threshold > 0 && unit.findBuff('ulpia:blood')?.stacks >= threshold) {
               battle.addBuff(unit, { key: 'ulpia:bloodBlock', mods: { blockCnt: num(t1.block_cnt) }, tags: ['talent'] });
             }
+            if (regular) return;
             const share = mods({ hpFlat: num(t1['ulpia_t_1[abyssal].max_hp']), atkFlat: num(t1['ulpia_t_1[abyssal].atk']) });
             if (!Object.keys(share).length) return;
             for (const a of battle.allies()) {

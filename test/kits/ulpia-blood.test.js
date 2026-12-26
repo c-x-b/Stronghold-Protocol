@@ -93,3 +93,75 @@ test('friendly loss and other waves carry no mark credit, enemy kills retain bot
     assert.ok(!u.findBuff(blood));
   }
 });
+
+const shared = (a, u) => a.findBuff('ulpia:bloodShare:' + u.id)?.stacks ?? 0;
+const feed = (h, u, n) => {
+  for (let i = 0; i < n; i++) h.b.kill(h.spawn('enemy_1251_lysyta'), u);
+};
+
+test('a later hunter reads existing blood on updates 2, 32, 62 without inheriting another hunter’s mark', () => {
+  const h = field({ bonds: {} });
+  const { b, u, a, t, step } = h;
+  b.addBuff(a, { key: 'bond:egir:devour', mods: { atkFinal: 594 } });
+  b.retreat(t);
+  feed(h, u, 1);
+  assert.ok(b.redeploy(t, { free: true }));
+  const before = t.s.atk, hp = t.s.maxHp;
+  step();
+  assert.equal(shared(t, u), 0);
+  step();
+  assert.equal(shared(t, u), 1);
+  assert.ok(Math.abs(t.s.atk - before - 15 * 2.16) < 1e-8);
+  assert.equal(t.s.maxHp, hp + 60);
+  assert.ok(!t.findBuff('bond:egir:devour'));
+  feed(h, u, 3);
+  step(29);
+  assert.equal(shared(t, u), 1);
+  assert.ok(b.moveRedeploy(u, 11, 5));
+  b.releaseBlocked(t);
+  step();
+  assert.equal(shared(t, u), 4);
+  feed(h, u, 10);
+  step(30);
+  assert.equal(shared(t, u), 9);
+  step(30);
+  assert.equal(shared(t, u), 9);
+  b.retreat(u);
+  assert.equal(shared(t, u), 0);
+  assert.ok(b.redeploy(u, { free: true }));
+  feed(h, u, 1);
+  step();
+  assert.equal(shared(t, u), 0);
+  step();
+  assert.equal(shared(t, u), 1);
+  assert.equal(b.errorCount, 0);
+});
+
+test('sources grant independent stacks, excluding the main talent and the bard', () => {
+  const h = field({ bonds: {}, units: [hunter, hunter, skadi, 'chess_char_6_03_a', 'chess_char_2_23_a']
+    .map((chessId, i) => ({ uid: i + 1, row: 10, col: 2 + i, chessId })) });
+  const { a, u, t, b, step, unit } = h;
+  feed(h, a, 2);
+  feed(h, u, 3);
+  step(31);
+  for (const source of [a, u]) {
+    for (const invalid of [a, u, unit(4)]) assert.equal(shared(invalid, source), 0);
+  }
+  for (const ally of [t, unit(5)]) assert.deepEqual([shared(ally, a), shared(ally, u)], [2, 3]);
+  b.retreat(a);
+  assert.deepEqual([shared(t, a), shared(t, u)], [0, 3]);
+  b.retreat(t);
+  assert.ok(b.redeploy(t, { free: true }));
+  step();
+  assert.equal(shared(t, u), 0);
+  step();
+  assert.equal(shared(t, u), 3);
+  assert.equal(b.errorCount, 0);
+});
+
+test('outside regulation sharing stays immediate', () => {
+  const h = field({ round: 14, bonds: {} });
+  feed(h, h.u, 1);
+  assert.equal(h.t.findBuff('ulpia:bloodShare').stacks, 1);
+  assert.equal(shared(h.t, h.u), 0);
+});
