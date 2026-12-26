@@ -57,7 +57,7 @@
 //   her), and is stunned `stun` s.
 
 import { num, traitBb, skillRec, up, statBuff } from '../shared/tier1.js';
-import { sortEnemyTargets, canTargetEnemy } from '../../../targeting.js';
+import { sortEnemyTargets, canTargetEnemy, enemyStealthed } from '../../../targeting.js';
 import { bodyInRange } from '../../../body.js';
 import { hasHp, isHpLoss } from '../../../attack.js';
 import { COLS, PROJECTILE_SPEEDS } from '../../../constants.js';
@@ -227,8 +227,9 @@ export default {
           if (!profile.isSkill || !profile.skillOnEachHit || unit.skill?.id !== S1) return profile;
           // This grenade attaches its stun to each victim before running its damage action.
           const { skillOnEachHit, ...shot } = profile;
+          shot.colliderSplash = true;
           shot.beforeProjectileHit = (battle, source, target) => {
-            if (target.s.flags.untargetable) return false;
+            if (target.s.flags.untargetable || (target.s.flags.stealth && enemyStealthed(target))) return false;
             const seq = target.deploySeq;
             skillOnEachHit({ battle, unit: source, target });
             return target.alive && target.deploySeq === seq;

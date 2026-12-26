@@ -122,3 +122,50 @@ test('a status callback cannot carry the grenade damage into a replacement life'
   assert.ok(main.hasBuff('stun') && other.hasBuff('stun'));
   assert.deepEqual(hits, []);
 });
+
+test('Red Heart takes collider overlaps on arrival, including flying and rectangular bodies', () => {
+  const { b, spawn, hits, launch, land } = field();
+  const main = spawn();
+  launch();
+  const air = spawn(7.25), far = spawn(7.31), body = spawn(8), hidden = spawn(7);
+  air.motion = 'FLY';
+  body.hitArea = { w: 2, h: 1, dx: 0, dy: 0 };
+  b.addBuff(hidden, { key: 'immune', flags: { untargetable: true } });
+  land();
+  assert.deepEqual(hits.map(c => c.target.id), [main.id, air.id, body.id]);
+  assert.ok(!far.hasBuff('stun') && !hidden.hasBuff('stun'));
+});
+
+test('a lethal grenade cannot pick up new children or replacement lives during damage resolution', () => {
+  const { b, spawn, hits, launch, land } = field();
+  const main = spawn();
+  main.hp = 1;
+  launch();
+  const moved = spawn(7), replaced = spawn(7), hidden = spawn(7);
+  let child;
+  b.on('death', ({ unit }) => {
+    if (unit !== main) return;
+    child = spawn(6);
+    moved.x = 9;
+    replaced.deploySeq++;
+    b.addBuff(hidden, { key: 'immune', flags: { untargetable: true } });
+  });
+  land();
+  assert.ok(child && !child.hasBuff('stun') && !replaced.hasBuff('stun') && !hidden.hasBuff('stun'));
+  assert.deepEqual(hits.map(c => c.target.id), [main.id, moved.id]);
+});
+
+test('ordinary W shots and earlier wave grenades retain centre-based splash', () => {
+  const h = field();
+  const main = h.spawn();
+  assert.ok(h.b.forceAttack(h.u, [main]));
+  h.spawn(7.05);
+  h.land();
+  assert.deepEqual(h.hits.map(c => c.target.id), [main.id]);
+  const older = field({ round: 14 });
+  const first = older.spawn();
+  older.launch();
+  older.spawn(7.25);
+  older.land();
+  assert.deepEqual(older.hits.map(c => c.target.id), [first.id]);
+});
