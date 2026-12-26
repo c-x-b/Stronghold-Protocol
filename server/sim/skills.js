@@ -905,8 +905,10 @@ export class SkillRuntime {
 
   // Some selected triggers retain their list rule but omit the direct damage channel.
   get alsoChecksDamage() {
-    return this.rule === 'SKILL_RANGE' && this.def.trigger?.rule === this.rule && !this.spec.trigger && this._presetTank
-      && this.def.id === 'skchr_yu_2' && this.unit.def.charId === 'char_2026_yu';
+    if (this.rule !== 'SKILL_RANGE' || this.def.trigger?.rule !== this.rule || this.spec.trigger || !this._presetTank) return false;
+    return this.triggerAllies
+      ? this.def.id === 'skchr_shu_3' && this.unit.def.charId === 'char_2025_shu'
+      : this.def.id === 'skchr_yu_2' && this.unit.def.charId === 'char_2026_yu';
   }
 
   // Additional list eligibility only. A direct hit still follows its own operation cooldown.

@@ -520,3 +520,44 @@ test('Yu S2 damage consumes no list visit for the next operator, and stays off o
     assert.equal(old.sk.activations, 0);
   }
 });
+
+const shu = ['5_05', 2];
+test('Shu S3 retains its injured ally list check and also accepts a hit before the first visit', () => {
+  for (const grade of ['a', 'b']) {
+    const h = field([shu], { grade, flags: { startOpCooldown: 0 } });
+    assert.equal(h.sk.triggerAllies, true);
+    assert.equal(h.sk.usesDamageRangeCheck, false);
+    h.step(12);
+    hit(h.b, h.enemy([10, 9]), h.u);
+    assert.equal(h.sk.activations, 1);
+    assert.equal(h.sk._skipChecks, 0);
+    h.step(18);
+    assert.equal(h.sk.activations, 1);
+    assert.deepEqual(h.starts, [[17, 1, 'TAKE_DAMAGE']]);
+    const friend = field([shu, bison], { grade });
+    friend.unit(2).hp /= 2;
+    friend.step(30);
+    assert.deepEqual(friend.starts, [[26, 1, 'SKILL_RANGE']]);
+    const foe = field([shu], { grade });
+    foe.enemy([10, 5]);
+    foe.step(30);
+    assert.equal(foe.sk.activations, 0);
+  }
+});
+
+test('Shu S3 damage observes silence and direct cooldown; other selections and modes are unchanged', () => {
+  const { b, u, sk, step, enemy } = field([shu]);
+  const e = enemy([10, 10]);
+  hit(b, e, u);
+  assert.equal(sk.activations, 0);
+  u.hp = u.s.maxHp;
+  step(90);
+  b.addBuff(u, { key: 'silence', flags: { silence: true } });
+  hit(b, e, u);
+  assert.equal(sk.activations, 0);
+  b.removeBuff(u, 'silence');
+  hit(b, e, u);
+  assert.equal(sk.activations, 1);
+  assert.ok(!field([shu], { round: 14 }).sk.alsoChecksDamage);
+  assert.ok(!field([['5_05', 0]]).sk.alsoChecksDamage);
+});
