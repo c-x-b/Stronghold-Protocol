@@ -155,7 +155,17 @@ export class BattleStatus {
   }
 
   _tickBuffs(dt) {
-    const units = this.units;
+    const late = this._lateDevour;
+    let units = this.units;
+    if (late) {
+      delete this._lateDevour;
+      // Only permute the marked slots on this pass. Input order can differ
+      // from registration order; moving a piece doesn't register a new life.
+      const marked = units.filter(u => late.targets.has(u))
+        .sort((a, b) => late.targets.get(a).life - late.targets.get(b).life);
+      let i = 0;
+      units = units.map(u => late.targets.has(u) ? marked[i++] : u);
+    }
     // Snapshot of a unit's buffs (a handler may add / remove them): a buffer per nesting level, refilled per unit and
     // emptied afterwards — `u.buffs.slice()` was an array per buffed unit per tick (a hundred a tick in a crowded wave).
     const bufs = this._buffScratch ?? (this._buffScratch = []);
@@ -224,6 +234,11 @@ export class BattleStatus {
             }
           }
         }
+        if (late && late.targets.has(u)) {
+          const life = u._lifeSeq;
+          this._safe(() => late.run(u), 'lateDevour', u);
+          if (!u.alive || !u.deployed || u._lifeSeq !== life) continue;
+        }
         // natural HP regeneration
         if (u.alive && u.deployed && !u.bossPool) {
           if (this._regulationHpRegen) {
@@ -258,6 +273,7 @@ export class BattleStatus {
         }
       }
     } finally {
+      if (late) this._safe(() => late.finish(), 'devourRevive');
       this._buffDepth = depth;
       if (depth === 0) this._buffTick = this.tickCount + 1;
       arr.length = 0; // a removed buff must not stay reachable through the scratch buffer

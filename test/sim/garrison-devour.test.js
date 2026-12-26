@@ -22,6 +22,7 @@ function field({ inherited = 1551, grade = 'a', cultivate, version = raw.config.
     ...opts,
   });
   h.b.start();
+  if (inherited && h.unit(1).manualChecks) h.step(15);
   const u = h.unit(1);
   assert.equal(u.def.charId, 'char_616_pithst');
   assert.equal(h.b.errorCount, 0);

@@ -82,6 +82,7 @@ test('the total is installed before the first devour and survives the loss of bo
   const seen = [];
   b.on('death', ({ unit }) => seen.push([unit.uid, byUid(1).s.aspd]));
   b.start();
+  for (let i = 0; i < 16; i++) b.step();
   assert.deepEqual(seen.sort((a, b) => a[0] - b[0]), [[2, 112], [3, 112]]);
   assert.equal(byUid(2).alive || byUid(3).alive, false);
   bonus(byUid(1), 12);

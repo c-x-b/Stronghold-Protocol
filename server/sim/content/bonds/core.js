@@ -377,8 +377,8 @@ const egirReviveScan = (a, b) => boardCol(a) - boardCol(b) || a.tileR - b.tileR 
  * (one per player with the bond active, counted at install), `depth` > 0 while one resolves, `flush` = the 5-tier
  * players' revive batches, run once the last pass is over.
  */
-function egirStart(battle) {
-  return S.battleStore(battle, 'bonds:egir:start', () => ({ passes: 0, depth: 0, flush: [] }));
+function egirStart(battle, regular) {
+  return S.battleStore(battle, regular ? 'bonds:egir:mode' : 'bonds:egir:start', () => ({ passes: 0, depth: 0, flush: [] }));
 }
 
 /**
@@ -423,7 +423,7 @@ function egirDownAtStart(battle, u) {
  * marker as usual. Each devoured operator adds its tier to 阿戈尔 once (IN_BATTLE gain, disabled in 联防 / boss fields).
  * Tokens / devices / empty tiles are never devoured.
  */
-function devour(battle, pid, bb, members, inheritCultivation) {
+function devour(battle, pid, bb, members, inheritCultivation, late) {
   // 联防: an operator down at the end of its own combat (carryState.down — Battle.start forced it out right before
   // battleStart, FORCED_EXIT) takes part in the devour as if it stood on its tile: it marks in its turn, it is "the unit
   // in front" of another (the chain goes on through it when it is a member), its base ATK / block count for its marker
@@ -433,7 +433,7 @@ function devour(battle, pid, bb, members, inheritCultivation) {
   // The 5-tier scan after the last pass (installEgir) is separate: a down member spends this battle's first knock-out there.
   const downAtStart = (u) => egirDownAtStart(battle, u);
   // Historical text says bottom then left; [ASSUMED] season one's unspecified order follows its deployment.
-  const order = members.filter((u) => S.onField(u) || downAtStart(u)).sort(S.isVersionData()
+  const order = members.filter((u) => S.onField(u) || downAtStart(u)).sort(late ? (a, b) => a._lifeSeq - b._lifeSeq : S.isVersionData()
     ? (a, b) => a.tileR - b.tileR || boardCol(a) - boardCol(b) || a.id - b.id : egirOrder);
   // the operator in front, whoever owns it (until 0.1.3 only the player's own): a living one, else one lying there since
   // the 联防 start (carry.down, forced out) — a teammate's included
@@ -491,25 +491,32 @@ function devour(battle, pid, bb, members, inheritCultivation) {
   // deploymentOf: 不屈 and the 复活 of 埃芒加德 / M3茧甲 redeploy it at once; the 5-tier revive did until 0.2.0) — a
   // revived member was standing again when its pending marks used to knock it out a second time and spend every revive
   // at t = 0 (GitHub #33)
-  const dep = new Map();
-  for (const [, t] of marks) if (!dep.has(t)) dep.set(t, items.deploymentOf(t));
-  const knocked = (t) => !t.alive || items.deploymentOf(t) !== dep.get(t);
-  for (const [m, t] of marks) {
-    // every mark resolves whatever became of its marker — knocked out by an earlier mark (and revived or not), or down
-    // since its own combat (downAtStart); a mark on a unit knocked out during the pass, or lying down since the 联防
-    // start, resolves nothing (`knocked`: it is off the field)
-    if (knocked(t)) continue;
+  const resolve = (m, t) => {
     S.fxOn(battle, 'devour', t, 'bond:egirShip', 'devour', { from: m.id });
     // The maintainer's 2026-10-11 联防 carry decision: reconstruct marks/attributes, but do not apply a second
     // opening HP loss (or trigger deaths/revives) to an operator restored from the previous field. Battle.start
     // applies its exact HP ratio and SP after the opening hooks. Fresh units and all other battle kinds still pay.
     const restored = battle.kind === 'unite' && Number.isFinite(t.carry?.hpPct) && t.carry.hpPct > 0;
-  // PRTS: devour is physical HP loss sourced by its victim; the mark's owner receives the kill credit.
-  if (amount > 0 && !restored) battle.dealHPLose({ source: t, credit: m, target: t, amount, type: 'phys', tags: ['bond:egir:devour'] });
+    // PRTS: devour is physical HP loss sourced by its victim; the mark's owner receives the kill credit.
+    if (amount > 0 && !restored) battle.dealHPLose({ source: t, credit: m, target: t, amount, type: 'phys', tags: ['bond:egir:devour'] });
     if (!layered.has(t)) {
       layered.add(t);
       S.gainLayers(battle, { playerId: pid, bonds: 'egirShip', n: S.tierOf(t), source: m, reason: 'bond' });
     }
+  };
+  if (late) {
+    // Marks belong to the recipient's current life. Leaving the field later
+    // does not revoke a mark the source already placed on someone else.
+    for (const [m, t] of marks) {
+      if (!late.targets.has(t)) late.targets.set(t, { life: t._lifeSeq, actions: [] });
+      late.targets.get(t).actions.push(() => resolve(m, t));
+    }
+    return;
+  }
+  const dep = new Map();
+  for (const [, t] of marks) if (!dep.has(t)) dep.set(t, items.deploymentOf(t));
+  for (const [m, t] of marks) {
+    if (t.alive && items.deploymentOf(t) === dep.get(t)) resolve(m, t);
   }
 }
 
@@ -517,7 +524,8 @@ function installEgir(battle, pid, bb, members, opts = {}) {
   const hpMods = () => S.directMods({
     hp: num(bb.base_max_hp, 0) + num(bb.max_hp_per_stack, 0) * S.bondLayers(battle, pid, 'egirShip'),
   });
-  if (regulationWave(battle) && S.playerBondRecord(battle, pid, 'egirShip')?.effectId === 'bondeffect_egir') {
+  const regular = regulationWave(battle) && S.playerBondRecord(battle, pid, 'egirShip')?.effectId === 'bondeffect_egir';
+  if (regular) {
     // The holder's first buff update and subsequent 0.3 s pulses read live layers.
     // Deployment gains during preparation can raise HP before the marks resolve.
     S.onLateMember(battle, pid, 'egirShip', members);
@@ -573,18 +581,39 @@ function installEgir(battle, pid, bb, members, opts = {}) {
   // egir_2 keeps the HP buff and the devour, and replaces the free redeploy with a bench switch (opts.respawn false).
   const max = opts.respawn === false ? 0
     : (reached(battle, pid, 'egirShip', bb.power_bond_char_cnt) ? Math.max(0, Math.floor(num(bb.max_free_respawn_cnt, 0))) : 0);
-  const start = egirStart(battle);
-  start.passes++;
-  battle.on('battleStart', () => {
-    start.depth++;
-    try {
-      const inheritCultivation = opts.respawn !== false && S.gameData().config?.version?.id === 'act3autochess@V3_1';
-      devour(battle, pid, bb, members, inheritCultivation);
-    } finally {
-      start.depth--;
-      if (--start.passes <= 0) for (const flush of start.flush.splice(0)) flush();
-    }
-  }, { once: true });
+  const start = egirStart(battle, regular);
+  if (regular) {
+    battle.on('normalModeStart', () => {
+      const late = battle._lateDevour ??= {
+        targets: new Map(),
+        run(unit) {
+          const group = this.targets.get(unit);
+          if (!group) return;
+          start.depth++;
+          try {
+            for (const action of group.actions) {
+              if (!S.onField(unit) || unit._lifeSeq !== group.life) break;
+              action();
+            }
+          } finally { start.depth--; }
+        },
+        finish() { for (const flush of start.flush.splice(0)) flush(); },
+      };
+      devour(battle, pid, bb, members, false, late);
+    }, { once: true });
+  } else {
+    start.passes++;
+    battle.on('battleStart', () => {
+      start.depth++;
+      try {
+        const inheritCultivation = opts.respawn !== false && S.gameData().config?.version?.id === 'act3autochess@V3_1';
+        devour(battle, pid, bb, members, inheritCultivation);
+      } finally {
+        start.depth--;
+        if (--start.passes <= 0) for (const flush of start.flush.splice(0)) flush();
+      }
+    }, { once: true });
+  }
   if (!(max > 0)) return;
   const memberOps = new Set(members.filter(S.isOp));
   S.onLateMember(battle, pid, 'egirShip', members, (u) => memberOps.add(u));

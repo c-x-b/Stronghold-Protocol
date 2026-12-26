@@ -31,6 +31,7 @@ function field({ layers = 110, skadi, sources = [], marks = 2, setup, version = 
     },
   });
   h.b.start();
+  if (marks && h.unit(1).manualChecks && !opts.players) h.step(16);
   assert.equal(h.b.errorCount, 0);
   return { ...h, u: h.unit(1) };
 }
@@ -58,7 +59,7 @@ test('devouring adds layers after the last preparation read; the next personal p
   const { b, u, step } = field({ marks: 1 });
   close(u.hp, 4700.85);
   assert.equal(bondLayers(b, 'p1', 'egirShip'), 111);
-  const n = 9 - u._openingBlock.updates % 9;
+  const n = 9 - (u._openingBlock.updates + 16) % 9;
   step(n - 1);
   close(u.s.maxHp, 9439.85);
   step();

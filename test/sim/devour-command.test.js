@@ -30,6 +30,7 @@ function field({ version = 'act3autochess@V3_1_1', reserve = true, marked = true
   });
   b.on('death', ({ unit, killer }) => { if (unit.uid === 1) deaths.push(killer?.uid); });
   b.start();
+  if (h.unit(1).manualChecks) h.step(16);
   const source = h.spawn('enemy_1046_agent', { pos: [10, 8] });
   const hit = (target = h.unit(1)) => b.dealDamage({ source, target, type: 'true', amount: 1 });
   assert.equal(b.errorCount, 0);
