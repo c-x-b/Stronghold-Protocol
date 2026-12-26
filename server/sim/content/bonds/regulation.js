@@ -1020,7 +1020,7 @@ function installDocCoverage(battle, pid, bb, three, sources) {
   let legacy = new Map();
 
   const sync = (a, records, update) => {
-    let shelter = legacy.get(a) || 0;
+    let shelter = legacy.get(a) || 0, epRate = 0;
     for (const m of sources) {
       const key = `bond:doc:regen:${m.id}`;
       let entry = records.get(m);
@@ -1034,19 +1034,23 @@ function installDocCoverage(battle, pid, bb, three, sources) {
       if (!entry) {
         const timer = new PrecisePeriodicTimer();
         timer.reset(period, false);
-        entry = { timer, life: m._lifeSeq, resistance: 0 };
+        entry = { timer, life: m._lifeSeq, resistance: 0, epRegen: 0 };
         records.set(m, entry);
       }
       if (update && entry.timer.advance()) {
         const layers = S.bondLayers(battle, pid, 'docShip');
+        entry.epRegen = m.s.atk * (num(bb.ep_heal_base) + num(bb.ep_heal_per_stack) * layers);
         const hpRegen = m.s.atk * (num(bb.heal_base) + num(bb.heal_per_stack) * layers);
         if (three && S.isOp(a)) entry.resistance = num(bb.damage_res_base) + num(bb.damage_res_per_stack) * layers;
         if (a.findBuff(key)?.mods.hpRegen !== hpRegen) {
           battle.addBuff(a, { key, source: m, mods: { hpRegen } });
         }
       }
+      epRate += entry.epRegen;
       shelter = Math.max(shelter, entry.resistance);
     }
+    if (targets.get(a) !== records || !S.onField(a)) return;
+    battle._setDocEpRate(a, epRate);
     const key = 'bond:doc:res';
     const held = a.findBuff(key);
     if (shelter > 0) {
@@ -1057,12 +1061,13 @@ function installDocCoverage(battle, pid, bb, three, sources) {
 
   battle.on('deploy', ({ unit, move }) => {
     if (move || !docRecoverTarget(unit, pid)) return;
+    if (unit._docEp) delete unit._docEp;
     const records = new Map();
     targets.set(unit, records);
     watchBond(battle, unit, FIXED_STEP, () => sync(unit, records, true));
   });
   battle.on('death', ({ unit }) => {
-    if (!unit.alive) targets.delete(unit);
+    if (!unit.alive && targets.delete(unit) && unit._docEp) delete unit._docEp;
   });
   const refresh = () => {
     for (const [a, records] of targets) if (docRecoverTarget(a, pid)) sync(a, records, false);
@@ -1105,15 +1110,14 @@ function installDoc(battle, pid, effectId, members) {
     const res = three ? num(bb.damage_res_base) + num(bb.damage_res_per_stack) * L : 0;
     const covered = new Map();
     for (const m of members) {
-      if (!S.onField(m)) continue;
+      if (!S.onField(m) || regular?.has(m)) continue;
       const atk = num(m.s.atk);
       for (const a of battle.allyUnits) {
         if (!a.alive || a.ownerId !== pid || !S.inRange(m, a)) continue;
-        // The engine has no EP_RECOVERY_PER_SEC (element gauges do not tick down by themselves).
-        // [ASSUMED] keep a 1 s healElement of the same ratio, on the same 「我方单位」as the HP aura.
+        // [ASSUMED] Unverified holders retain their one-second gauge recovery.
         if (epR > 0 && docRecoverTarget(a, pid)) battle.healElement({ target: a, amount: epR * atk });
         // 庇护 stays 「所有干员」only, strongest of overlapping members, not summed (§37.272).
-        if (res > 0 && S.isOp(a) && !regular?.has(m)) {
+        if (res > 0 && S.isOp(a)) {
           const prev = covered.get(a) || 0;
           if (res > prev) covered.set(a, res);
         }

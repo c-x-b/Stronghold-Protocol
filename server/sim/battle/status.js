@@ -10,6 +10,14 @@ import { evadesGround } from '../targeting.js';
 import { stampFear } from '../fear.js';
 import { PrecisePeriodicTimer, fpPeriodFromRate } from '../periodicTimer.js';
 
+// Entity EP recovery covers these five damage gauges. The spare necrosis slot is separate.
+const epGauges = ['neural', 'erosion', 'burn', 'apoptosis', 'anger'];
+function recoverEp(battle, target, amount) {
+  if (amount > 0) for (const element of epGauges) {
+    if (target.elem[element] > 0) battle.healElement({ target, amount, element });
+  }
+}
+
 const affectsSpRate = (mods) => mods?.spRecoveryFlat != null || mods?.spRecoveryMul != null;
 const affectsHpRegen = (mods) => mods?.hpRegen != null || mods?.hpRegenRatio != null || mods?.hpRegenMul != null;
 const affectsMaxHp = (mods) => mods?.hpFlat != null || mods?.hpPct != null || mods?.hpFinal != null || mods?.hpMul != null;
@@ -133,6 +141,19 @@ export class BattleStatus {
     unit._hpRegenRate = rate;
   }
 
+  // The sampled aura rate and the recipient's per-point recovery clock are independent.
+  _setDocEpRate(unit, rate) {
+    const old = unit._docEp;
+    if (old?.rate === rate || (!old && !(rate > 0))) return;
+    if (old) recoverEp(this, unit, old.timer.settle());
+    const period = fpPeriodFromRate(rate);
+    if (!period) delete unit._docEp;
+    else if (old) {
+      old.timer.setPeriodKeepPast(period);
+      old.rate = rate;
+    } else unit._docEp = { rate, timer: new PrecisePeriodicTimer(period) };
+  }
+
   _tickBuffs(dt) {
     const units = this.units;
     // Snapshot of a unit's buffs (a handler may add / remove them): a buffer per nesting level, refilled per unit and
@@ -218,6 +239,7 @@ export class BattleStatus {
                 if (u.hp < maxHp) this.heal(u, u, gain, { self: true, silent: true, regen: true });
               }
             }
+            if (u._docEp && u.alive && u.deployed) recoverEp(this, u, u._docEp.timer.advance());
           } else {
             const regen = u.s.hpRegen;
             if (regen > 0 && u.hp < u.s.maxHp) {
