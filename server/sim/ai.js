@@ -1346,6 +1346,11 @@ function enemyClip(e) {
   const a = e.def?.attackAnim;
   if (!a || !(a.dur > 0)) return null;
   const c = a.blocked && e.blockedBy ? a.blocked : a;
+  const rate = e._attackEntrySpeed;
+  if (rate && (!e.form || e.form === "revived") && !e.profile?.noAttack) {
+    // The entry multiplier applies once to duration and twice to event playback.
+    return { ...c, dur: c.dur / rate, hit: c.hit / (rate * rate) };
+  }
   return c.hit != null || c.delay != null ? c : { ...c, hit: a.hit ?? a.dur / 2 };
 }
 

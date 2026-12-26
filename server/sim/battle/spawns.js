@@ -27,6 +27,11 @@ const STEERING_FROM_REST = new Set([
   'enemy_1381_winman', 'enemy_1381_winman_2', 'enemy_1422_lrsldr', 'enemy_1422_lrsldr_2',
 ]);
 
+// Default MeleeAttack with the same Attack key for duration and playback.
+const EMBER_HITS = new Map([
+  ['enemy_1288_duskls', 0.533], ['enemy_1288_duskls_2', 0.533], ['enemy_1292_duskld', 0.467],
+]);
+
 const FALLBACK_ENEMY = Object.freeze({
   type: 'enemy', id: 'enemy_unknown', key: 'enemy_unknown', name: '未知敌人', rank: 'NORMAL', maxHp: 2000, atk: 200, def: 100, res: 0,
   aspd: 100, bat: 2, rangeRadius: 0, moveSpeed: 1, massLevel: 1, lpr: 1, motion: 'WALK', applyWay: 'MELEE', dmgType: 'phys',
@@ -209,6 +214,10 @@ export class BattleSpawns {
     // A runtime summon can share a stage enemy's record, even its inTotal flag.
     if (opts._scheduled && e.inTotal && !e.tag && !e.bounty && regulationWave(this) && !ov
       && def.raw === this.data.raw?.enemies?.[def.key]) {
+      if (!opts.def && EMBER_HITS.has(def.key) && def.raw.spine === def.key && def.applyWay === 'MELEE'
+        && def.raw.attackAnim?.clip === 'Attack' && def.attackAnim?.dur === 1.5 && def.attackAnim.hit === EMBER_HITS.get(def.key)) {
+        e._attackEntrySpeed = 1.4;
+      }
       if (isPlainMelee(def)) e._lockBlockerLife = true;
       if (opts.bornTicks === 1 && def.rank === 'NORMAL' && def.motion === 'WALK' && STEERING_FROM_REST.has(def.key)) {
         e._openingMotion = { tick: e.bornUntilTick + 1, x: e.x, y: e.y, point: null, target: 0, speed: 0 };

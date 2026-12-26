@@ -1,12 +1,11 @@
 // Scheduled death summons draw column then row on resumption. The passable
 // tile selection (if required) happens earlier, at the time of the death.
-import { fpRoundHalfEven } from '../../attackTiming.js';
 import { roundHalfEven } from '../../detmath.js';
 import { fpDiv, fpFromFloat, fpMul, Q32_ONE, Q32_STEP } from '../../periodicTimer.js';
 import { spawnChildren } from './helpers.js';
 
 export function scheduleDeathChild(b, host, key, pos, route, seconds, bound) {
-  const waits = Math.max(1, fpRoundHalfEven(fpDiv(fpFromFloat(seconds), Q32_STEP)));
+  const waits = Math.max(1, roundHalfEven(fpDiv(fpFromFloat(seconds), Q32_STEP) / Q32_ONE));
   b._scheduleSummon(waits, () => {
     const landing = deathSpawnPosition(b, pos, route, bound);
     spawnChildren(b, host, key, 1, { pos: landing, route });
