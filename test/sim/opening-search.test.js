@@ -134,6 +134,26 @@ test('an empty check schedules the next one from the actual attempt, even after 
   h.check();
 });
 
+test('a missed opening search remains due through control and the transition back to idle', () => {
+  for (const key of ['stun', 'freeze']) for (const start of [2, 3, 4]) {
+    const h = field();
+    h.step(start);
+    assert.ok(h.b.applyStatus(h.u, key, { duration: h.b.dt / 2 }));
+    h.step(2);
+    assert.deepEqual(h.checks, start === 4 ? [0, 3] : [0]);
+    const retry = start + 2;
+    h.step();
+    assert.deepEqual(h.checks, start === 4 ? [0, 3, retry] : [0, retry]);
+    const e = h.spawn();
+    h.step(2);
+    assert.equal(h.u.swing, null);
+    h.step();
+    assert.equal(h.checks.at(-1), retry + 3);
+    assert.equal(h.u.swing.targets[0], e);
+    h.check();
+  }
+});
+
 test('each placement has its own first search after 31 Born updates and empty preparation polls', () => {
   // R1 has 64 preparation updates, five ticks between deployments.
   for (const [index, first] of [[0, 0], [1, 2], [2, 1], [6, 0], [7, 2], [8, 7]]) {
