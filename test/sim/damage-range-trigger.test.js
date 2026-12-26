@@ -8,8 +8,8 @@ import { makeBattle } from '../helpers/battleHarness.js';
 
 const raw = getVersionData('act3autochess@V3_1_1');
 after(() => { setGameData(null); resetData(); });
-const branch = ['1_01', 1], saria = ['5_17', 2], jessica = ['4_14', 1], caledo = ['1_20', 1], yak = ['1_06', 0];
-const cases = [[branch, [11, 5], 0], [saria, [10, 7], 0], [jessica, [11, 6], 6], [caledo, [10, 4], 15], [yak, [10, 4], 0]];
+const branch = ['1_01', 1], saria = ['5_17', 2], jessica = ['4_14', 1], caledo = ['1_20', 1], yak = ['1_06', 0], blemsh = ['3_12', 1];
+const cases = [[branch, [11, 5], 0], [saria, [10, 7], 0], [jessica, [11, 6], 6], [caledo, [10, 4], 15], [yak, [10, 4], 0], [blemsh, [10, 6], 0]];
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≈ ${b}`);
 
 function field(rows, { split = false, grade = 'a', version = raw.config.version.id, ...opts } = {}) {
@@ -305,5 +305,70 @@ test('custom rules, substitutions and other rulesets never gain this channel', (
     h.enemy([11, 5]);
     h.step(22);
     assert.equal(h.sk.activations, 0);
+  }
+});
+
+test('Blemishine S2 can spend the last SP from an attack without a block or hit, then enables Raid', () => {
+  const { b, u, sk, enemy, starts, step } = field([blemsh], {
+    grade: 'b', bonds: { raidShip: { active: true, count: 2, tier: 1, layers: 44 } },
+  });
+  u.atkCd = 999;
+  step(21);
+  const near = enemy([10, 5]), far = enemy([10, 6]);
+  sk.setSpTotal(15);
+  assert.equal(sk.charges, 0);
+  b.forceAttack(u, [near]);
+  assert.equal(sk.spTotal, 16);
+  b.kill(near);
+  assert.equal(u.blocking.length, 0);
+  const atk = u.s.atk;
+  step();
+  close(u.s.atk, atk * 1.7);
+  const foot = enemy([10, 4]);
+  step(16);
+  assert.deepEqual(starts, [[21, 1, 'SKILL_RANGE']]);
+  assert.ok(u.findBuff('bond:raidShip')?.mods.atkPct > 0);
+  assert.ok(foot.s.flags.sleep);
+  assert.ok(!far.s.flags.sleep);
+  assert.equal(b.errorCount, 0);
+});
+
+test('Blemishine checks living foes in the diamond, independently of ally injury and blocking', () => {
+  const { b, u, unit, sk, enemy, step } = field([blemsh, yak]);
+  unit(2).hp *= 0.5;
+  enemy([10, 1]);
+  const gone = enemy([10, 2]);
+  step(21);
+  b.kill(gone);
+  step();
+  assert.equal(sk.activations, 0);
+  const e = enemy([10, 4]);
+  b.addBuff(u, { key: 'stop', flags: { silence: true } });
+  step(6);
+  assert.equal(sk.activations, 0);
+  assert.equal(b._checkBlock(e), true);
+  b.removeBuff(u, 'stop');
+  b.addBuff(u, { key: 'release', flags: { noBlock: true } });
+  b.releaseBlocked(u);
+  assert.equal(e.blockedBy, null);
+  step(6);
+  assert.equal(sk.activations, 1);
+});
+
+test('Blemishine S2 double triggers spend once and other loadouts keep their rules', () => {
+  for (const first of ['damage', 'list']) {
+    const { b, u, sk, step, enemy, starts } = field([blemsh], { flags: { startOpCooldown: 0 } });
+    const source = enemy([10, 6]);
+    step(21);
+    if (first === 'damage') hit(b, source, u);
+    else b.on('tick', () => hit(b, source, u), { once: true });
+    step(7);
+    assert.deepEqual(starts, [[21, 1, first === 'damage' ? 'TAKE_DAMAGE' : 'SKILL_RANGE']]);
+    assert.equal(sk.charges, 0);
+  }
+  for (const name of ['standInFor', 'diyFor', 'otherVersion', 's3']) {
+    const { u, sk } = field([name === 's3' ? ['3_12', 2] : blemsh], name === 'otherVersion' ? { version: 'act3autochess@V3_1' } : {});
+    if (name === 'standInFor' || name === 'diyFor') u.def = { ...u.def, [name]: 'other' };
+    assert.ok(!sk.usesDamageRangeCheck);
   }
 });

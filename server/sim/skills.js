@@ -101,7 +101,7 @@ const CONTROLLED_ATTACKS = new Set(['centurion', 'primcaster', 'ritualist', 'und
 const TICK_RULES = new Set(['SP_FULL', 'SEARCH', 'CUSTOM_RANGE', 'SKILL_RANGE', 'ACTIVE_RANGE', 'GDGLOW_SKILL_2']);
 // These preset TANK skills use both ON_TAKE_DAMAGE and SKILL_RANGE_ENEMY.
 // The resolved data retains only the first rule. Keep other loadouts and kit overrides independent.
-const DAMAGE_RANGE_SKILLS = new Set(['skchr_branch_2', 'skchr_demkni_3', 'skchr_jesca2_2', 'skchr_caledo_2', 'skchr_yak_1']);
+const DAMAGE_RANGE_SKILLS = new Set(['skchr_branch_2', 'skchr_demkni_3', 'skchr_jesca2_2', 'skchr_caledo_2', 'skchr_yak_1', 'skchr_blemsh_2']);
 /** True when a SkillSpec `targeting` changes the unit's range while the skill runs (Battle._refreshRange). */
 const changesRange = (tg) => !!(tg && (tg.rangeGrid || tg.rangeExtend || tg.noRangeExtend));
 /** Enemies that satisfy a content trigger range (any targetable enemy, flyers included). */
