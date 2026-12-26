@@ -122,6 +122,7 @@ function bigAttack({ count = 2, layers = 27, ...options } = {}) {
   const { b, u, step, foe } = h;
   u.trait.ramp = layers / 20;
   if (layers) b.addBuff(u, { key: 'trait:libratorRamp', mods: { atkPct: u.trait.ramp } });
+  else b.removeBuff(u, 'trait:libratorRamp');
   assert.ok(u.skill.activate('test', { free: true }));
   step(11);
   assert.ok(u.skill.active);
@@ -304,4 +305,28 @@ test('S2 can still retain the accumulated ramp after a kill', () => {
   close(u.trait.ramp, 0.1);
   step(10);
   close(u.trait.ramp, 0.15);
+});
+
+test('normal S3 counts one minimum stack on entry only and can spend that bonus to zero', () => {
+  for (const layers of [0, 1, 39, 40]) {
+    const { b, u, step, check } = bigAttack({ layers, count: 1 });
+    close(u.trait.ramp, layers / 20);
+    const bonus = Math.max(layers, 1) / 10;
+    check(0, 0, bonus);
+    step(36);
+    check(0, 1, bonus);
+    step();
+    check(1, 0, bonus - 0.1);
+    u.skill.end('test');
+    close(u.s.atk, u.base.atk);
+    assert.ok(!u.findBuff('mlynar:traitUp'));
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('S3 does not grant a minimum stack on gold or outside regulation', () => {
+  for (const opts of [{ grade: 'b' }, { round: 14 }, { version: 'act3autochess@V3_1' }]) {
+    const { u } = bigAttack({ ...opts, layers: 0 });
+    assert.ok(!u.findBuff('mlynar:traitUp'));
+  }
 });

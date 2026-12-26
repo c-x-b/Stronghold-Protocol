@@ -37,7 +37,12 @@ export default {
     // difference goes into `mlynar:traitUp` (negative once the kills take the bonus below the ramp)
     const applyUp = (battle, unit) => {
       const ramp = num(unit.trait.ramp);
-      const extra = unit.mem.mlyUp ? Math.max(0, ramp * up + perKill * num(unit.mem.mlyKills)) - ramp : 0;
+      // Only the normal S3 reads a minimum of one trait stack. The idle ramp itself
+      // stays unchanged, and the resulting skill bonus can still be spent down to zero.
+      const minimum = unit.manualChecks && unit.defId === 'chess_char_4_13_a' && unit.def.charId === 'char_4064_mlynar'
+        && !unit.def.standInFor && !unit.def.diyFor && regulationWave(battle)
+        ? (unit.profile.rampMax ?? 2) / (unit.profile.rampTime ?? 40) : 0;
+      const extra = unit.mem.mlyUp ? Math.max(0, Math.max(minimum, ramp) * up + perKill * num(unit.mem.mlyKills)) - ramp : 0;
       if (extra) battle.addBuff(unit, { key: 'mlynar:traitUp', mods: { atkPct: extra } });
       else battle.removeBuff(unit, 'mlynar:traitUp');
     };
