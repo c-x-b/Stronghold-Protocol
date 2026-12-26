@@ -1,6 +1,7 @@
 // server/sim/content/kits/ops/chess_char_5_15-thorn2.js — 引星棘刺 (char_1039_thorn2) kit, tier 5.
 // Conventions of the tier-5 kits: ../shared/tier5.js; kit contract and rules: ../README.md.
 
+import { regulationWave } from '../../../battle/waveTiming.js';
 import { COLS, FIXED_STEP } from '../../../constants.js';
 import { bodyTileReach } from '../../../body.js';
 import { sortEnemyTargets } from '../../../targeting.js';
@@ -280,6 +281,8 @@ export default {
       ],
       install(battle, unit) {
         const sp = num(tm.sp_recovery_per_sec);
+        const finalScalers = sid === 'skchr_thorn2_3' && regulationWave(battle) && unit.def.charId === 'char_1039_thorn2'
+          && !unit.def.standInFor && !unit.def.diyFor;
         if (sid === 'skchr_thorn2_3') { // S3 被动效果：攻击范围扩大 (her own range, so also the DEFAULT trigger range)
           const g = skillGrid(chess, def);
           if (g) { unit.rangeGrid = g; battle.refreshRange(unit); }
@@ -321,9 +324,10 @@ export default {
           }
           for (const [e, steps] of seaHits) { // S3 debuff: 不叠加 — the strongest zone wins
             if (!e.alive) continue;
+            const atk = ramp(bb.atk, bb.atk_per_interval, bb.max_atk, steps);
+            const defDown = ramp(bb.def, bb.def_per_interval, bb.max_def, steps);
             battle.addBuff(e, { key: 'thorn2:sea', duration: AURA_DUR, visible: true, mods: mods({
-              atkPct: ramp(bb.atk, bb.atk_per_interval, bb.max_atk, steps),
-              defPct: ramp(bb.def, bb.def_per_interval, bb.max_def, steps),
+              ...(finalScalers ? { atkMul: 1 + atk, defMul: 1 + defDown } : { atkPct: atk, defPct: defDown }),
               resMul: 1 + ramp(bb.magic_resistance, bb.magic_resistance_per_interval, bb.max_magic_resistance, steps),
             }) });
           }
