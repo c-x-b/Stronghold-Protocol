@@ -1,12 +1,47 @@
 // server/sim/content/kits/ops/chess_char_5_11-demkni.js — 塞雷娅 (char_202_demkni) kit, tier 5.
 // Conventions of the tier-5 kits: ../shared/tier5.js; kit contract and rules: ../README.md.
 
+import { bstate } from '../shared/tier6.js';
+import { regulationWave } from '../../../battle/waveTiming.js';
 import { COLS } from '../../../constants.js';
 import { absoluteRangeKeys } from '../../../targeting.js';
 import {
   HALF_HP, NEVER, AURA_IV, AURA_DUR, num, on, talent, traitBb, skillGrid, mods, selectedId, lazySkills, instantKind,
   whileOn, lowHpHealUp, permBuff,
 } from '../shared/tier5.js';
+
+const regular = (battle, u) => regulationWave(battle) && u.def.charId === 'char_202_demkni'
+  && !u.def.diyFor && !u.def.standInFor;
+
+// One effective Calcification per target, as in the shared-key pulse. Keep
+// other covering sources so that losing the current one does not leave a gap.
+function calcification(battle) {
+  const state = bstate(battle);
+  if (state.saria) return state.saria;
+  const active = new Map();
+  let affected = new Set();
+  const key = 'saria:calcify';
+  const refresh = () => {
+    const cover = new Map();
+    for (const [source, entry] of active) {
+      for (const e of battle.unitsInGrid(source, entry.grid, { side: 'enemy' })) cover.set(e, entry);
+    }
+    for (const e of affected) if (!cover.has(e)) battle.removeBuff(e, key);
+    for (const [e, entry] of cover) {
+      if (e.findBuff(key)?.source !== entry.source) {
+        battle.addBuff(e, { key, source: entry.source, visible: true, mods: entry.mods });
+      }
+    }
+    affected = new Set(cover.keys());
+  };
+  battle.on('enemySpawn', () => { if (active.size) refresh(); });
+  battle.on('relocate', ({ unit }) => { if (active.has(unit)) refresh(); });
+  battle.on('death', ({ unit }) => {
+    if (affected.delete(unit)) battle.removeBuff(unit, key);
+  });
+  state.saria = { active, refresh };
+  return state.saria;
+}
 
 /**
  * Activate the unit's skill whenever it is ready and `cond()` holds (NEVER-trigger skills). Consecutive casts of a
@@ -69,13 +104,30 @@ export default {
         skchr_demkni_2: medicine,
         skchr_demkni_3: () => ({
           kind: 'duration',
-          onStart({ unit }) { unit.mem.calcAcc = 0; unit.mem.calcAura = AURA_IV; },
+          onStart({ battle, unit }) {
+            unit.mem.calcAcc = 0;
+            if (!regular(battle, unit)) { unit.mem.calcAura = AURA_IV; return; }
+            const aura = calcification(battle);
+            aura.active.set(unit, { source: unit, grid, mods: {
+              artsTakenMul: num(bb['demkni_s_3.damage_scale'], 1),
+              moveMul: Math.max(0, 1 + num(bb['demkni_s_3.move_speed'])),
+            } });
+            aura.refresh();
+          },
+          onEnd({ battle, unit }) {
+            if (!regular(battle, unit)) return;
+            const aura = calcification(battle);
+            if (aura.active.delete(unit)) aura.refresh();
+          },
           onTick({ battle, unit, dt }) {
-            unit.mem.calcAura += dt;
-            if (unit.mem.calcAura >= AURA_IV - 1e-9) {
-              unit.mem.calcAura = 0;
-              const m = { artsTakenMul: num(bb['demkni_s_3.damage_scale'], 1), moveMul: Math.max(0, 1 + num(bb['demkni_s_3.move_speed'])) };
-              for (const e of battle.unitsInGrid(unit, grid, { side: 'enemy' })) battle.addBuff(e, { key: 'saria:calcify', duration: AURA_DUR, visible: true, mods: m });
+            if (regular(battle, unit)) calcification(battle).refresh();
+            else {
+              unit.mem.calcAura += dt;
+              if (unit.mem.calcAura >= AURA_IV - 1e-9) {
+                unit.mem.calcAura = 0;
+                const m = { artsTakenMul: num(bb['demkni_s_3.damage_scale'], 1), moveMul: Math.max(0, 1 + num(bb['demkni_s_3.move_speed'])) };
+                for (const e of battle.unitsInGrid(unit, grid, { side: 'enemy' })) battle.addBuff(e, { key: 'saria:calcify', duration: AURA_DUR, visible: true, mods: m });
+              }
             }
             unit.mem.calcAcc += dt;
             if (unit.mem.calcAcc < 1 - 1e-9) return;
