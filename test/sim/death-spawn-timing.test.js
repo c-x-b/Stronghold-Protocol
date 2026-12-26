@@ -246,3 +246,21 @@ test('both scroll children take a targetable BORN update after resumption, even 
     h.check();
   }
 });
+
+test('scrolls steer independently from rest until a speed change or replan', () => {
+  for (const pair of cases.slice(2, 4)) {
+    const h = splitScroll(pair, 2);
+    const [a, e, c] = h.b.aliveEnemies();
+    assert.equal(a.inTotal, false);
+    assert.notEqual(a._openingMotion, e._openingMotion);
+    h.step(2);
+    assert.ok(Math.abs(6 - a.x - 0.004) < 1e-6);
+    h.b.addBuff(a, { key: 'slow', mods: { moveMul: 0.7 } });
+    c.route.pts = null;
+    h.step();
+    assert.equal(a._openingMotion, null);
+    assert.equal(c._openingMotion, null);
+    assert.ok(e._openingMotion.speed > 0.12);
+    h.check();
+  }
+});

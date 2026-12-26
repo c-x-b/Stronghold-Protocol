@@ -14,6 +14,7 @@ export function scheduleDeathChild(b, host, key, pos, route, seconds, bound) {
         (host.defId === 'enemy_1197_sfshu_2' && key === 'enemy_1198_msfshu_2')) {
       // Summons resume after the object pass. Even a zero wait uses one BORN update.
       child.bornUntilTick = b.tickCount + 1;
+      child._openingMotion = { tick: child.bornUntilTick + 1, x: child.x, y: child.y, point: null, target: 0, speed: 0 };
     }
   });
 }
