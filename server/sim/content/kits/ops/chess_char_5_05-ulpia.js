@@ -90,8 +90,8 @@ export default {
   // other Abyssal Hunters +50 %. Module (elite): healing received ×1.2.
   // S1 必须促成的接触 (instant): the anchor lands on the best enemy of the skill range (beyond his own range, unblocked
   // first) and drags up to max_target enemies around it (RING1) in front of him (中等力度), atk_scale × ATK phys each;
-  // a 捕网 — ground enemies only ([ASSUMED] like 雪雉's "不对空" net). S3's anchor blast has no such note: it hits air
-  // units too [ASSUMED].
+  // a 捕网 — ground enemies only ([ASSUMED] like 雪雉's "不对空" net). The regular S3 has separate
+  // WALK_ONLY checks for the stop tile and for the later blast.
   // S2 必须维系的界限 (toggle, 持续时间无限): T1 ×talent_scale, block +1, max HP +, ATK +.
   chess_char_5_05_a: (bb, chess, def) => {
     const t0 = talent(chess, 0), t1 = talent(chess, 1), tb = traitBb(chess);
@@ -144,19 +144,19 @@ export default {
           // else the nearest tile ahead in the skill range (straight along his direction) with an enemy on it, else the
           // farthest one. His own tile is a candidate only while he blocks ("自身所在地块（仅阻挡敌人时）"); not taken: the
           // reading of the range's own tile (6-1 starts at [0,0]) as distance 0 for the second rule (a flyer over him)
+          const regular = regularAnchor(battle, unit);
           let stop = 0;
-          if (!unit.blocking.some((e) => e.alive && e.blockedBy === unit)) {
+          if (!unit.blocking.some((e) => e.alive && e.blockedBy === unit && (!regular || !e.isFlying))) {
             for (let d = 1; d <= reach; d++) {
               const [r, c] = frontOf(unit.tileR, unit.tileC, unit.dir, d);
               // the anchor stops at the field edge and in front of a ground obstacle (crates, roadblocks)
               if (!battle.grid.inRect(r, c) || battle.grid.isObstacle(r, c)) break;
               stop = d;
-              if (battle.enemiesOnTiles([r * COLS + c], unit, { canHitFly: true }).length) break;
+              if (battle.enemiesOnTiles([r * COLS + c], unit, regular ? { groundOnly: true } : { canHitFly: true }).length) break;
             }
           }
           const [sr, sc] = frontOf(unit.tileR, unit.tileC, unit.dir, stop);
           const fromX = unit.x, fromY = unit.y;
-          const regular = regularAnchor(battle, unit);
           const life = unit._lifeSeq;
           const release = regular ? BEGIN_THROW : S3_THROW;
           const w = release + stop / ANCHOR_SPEED;
@@ -177,7 +177,9 @@ export default {
           unit.mem.ulpiaAnchor = null;
           if (!a) return;
           const { stop, sr, sc, fromX, fromY } = a;
+          const regular = regularAnchor(battle, unit);
           for (const e of battle.foesInRadius(sc, sr, radius)) {
+            if (regular && e.isFlying) continue;
             battle.dealDamage(unit, e, { amount: unit.s.atk * num(bb.atk_scale), type: 'phys', isSkill: true, tags: ['skill', 'anchor'] });
             if (e.alive) battle.applyStatus(e, 'stun', { duration: num(bb.stun), source: unit });
           }

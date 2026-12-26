@@ -95,3 +95,45 @@ test('other waves keep the sixteen-frame throw', () => {
     assert.deepEqual(hits, [[20, e.id]]);
   }
 });
+
+test('an earlier flyer cannot stop the anchor and airborne bystanders escape its ground blast', () => {
+  const { b, enemy, cast, hits, step } = field();
+  const near = enemy(1), high = enemy(3), ground = enemy(3);
+  near.motion = high.motion = 'FLY';
+  assert.equal(cast(), 3);
+  step(20);
+  assert.deepEqual(hits, [[19, ground.id]]);
+  assert.ok(!high.findBuff('stun') && ground.findBuff('stun'));
+  assert.equal(b.errorCount, 0);
+});
+
+test('the stop stays locked while each enemy’s motion is read again on arrival', () => {
+  const { b, enemy, cast, hits, step } = field();
+  const up = enemy(2), down = enemy(2);
+  down.motion = 'FLY';
+  assert.equal(cast(), 2);
+  step(14);
+  b.addBuff(up, { key: 'rise', flags: { levitate: true } });
+  b.addBuff(down, { key: 'land', flags: { groundbind: true } });
+  step(4);
+  assert.deepEqual(hits, [[17, down.id]]);
+  assert.ok(!up.findBuff('stun') && down.findBuff('stun'));
+  assert.equal(b.errorCount, 0);
+});
+
+test('an in-place anchor also filters flyers, leaving earlier versions unchanged', () => {
+  for (const round of [12, 14]) {
+    const { b, u, enemy, cast, hits, step } = field({ round });
+    const ground = enemy(0), high = enemy(0);
+    high.motion = 'FLY';
+    assert.ok(b._checkBlock(ground));
+    assert.equal(ground.blockedBy, u);
+    assert.equal(cast(), 0);
+    step(17);
+    assert.deepEqual(hits.map(h => h[1]), round === 12 ? [ground.id] : [ground.id, high.id]);
+  }
+  const { enemy, cast } = field({ round: 14 });
+  enemy(1).motion = 'FLY';
+  enemy(3);
+  assert.equal(cast(), 1);
+});
