@@ -16,10 +16,15 @@ import { regulationWave, scheduleWave } from './waveTiming.js';
 
 // Ground prefabs verified with zero initial velocity, steering gain 8 and force limit 10.
 const STEERING_FROM_REST = new Set([
-  'enemy_1043_zomsbr', 'enemy_1046_agent', 'enemy_1116_liprr', 'enemy_1116_liprr_2',
-  'enemy_1166_dusbr', 'enemy_1166_dusbr_2', 'enemy_1195_sfyin', 'enemy_1195_sfyin_2',
-  'enemy_1229_darmy', 'enemy_1229_darmy_2', 'enemy_1251_lysyta', 'enemy_1251_lysyta_2',
-  'enemy_1305_mhslim', 'enemy_1305_mhslim_2', 'enemy_1422_lrsldr', 'enemy_1422_lrsldr_2',
+  'enemy_1007_slime', 'enemy_1043_zomsbr', 'enemy_1046_agent', 'enemy_1064_snsbr',
+  'enemy_1067_snslime_2', 'enemy_1071_dftman', 'enemy_1116_liprr', 'enemy_1116_liprr_2',
+  'enemy_1158_divman', 'enemy_1165_duhond', 'enemy_1166_dusbr', 'enemy_1166_dusbr_2',
+  'enemy_1168_dumage', 'enemy_1169_duphlx', 'enemy_1195_sfyin', 'enemy_1195_sfyin_2',
+  'enemy_1222_dpvt_2', 'enemy_1229_darmy', 'enemy_1229_darmy_2', 'enemy_1249_lysdb_2',
+  'enemy_1251_lysyta', 'enemy_1251_lysyta_2', 'enemy_1267_nhpbr', 'enemy_1267_nhpbr_2',
+  'enemy_1288_duskls', 'enemy_1288_duskls_2', 'enemy_1305_mhslim', 'enemy_1305_mhslim_2',
+  'enemy_1361_dthrow_2', 'enemy_1373_ltnhor', 'enemy_1375_ltnclr', 'enemy_1376_ltndru',
+  'enemy_1381_winman', 'enemy_1381_winman_2', 'enemy_1422_lrsldr', 'enemy_1422_lrsldr_2',
 ]);
 
 const FALLBACK_ENEMY = Object.freeze({
