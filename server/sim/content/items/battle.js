@@ -480,6 +480,15 @@ function onDamageEnemies(S, u, fn) {
   });
 }
 
+// A board instance can still be waiting for its first placement or lying
+// on its rest tile. An undeployed hand reserve owns no battle tile yet.
+function onBattleBoard(battle, op) {
+  if (op.kind !== 'op' || op.removed) return false;
+  if (onField(op)) return battle.grid.inRect(op.tileR, op.tileC);
+  if (!op.deploySeq) return !op.deferDeploy && battle.grid.inRect(op.homeR, op.homeC);
+  return battle.isDown(op) && battle.grid.inRect(...battle.restTile(op));
+}
+
 /** The carrier's attack range (tile keys). Allies use their body; enemies use the collider test. */
 function inAttackRange(u, target) {
   return !!(u && target && bodyInRange(target, u.rangeKeySet || u.rangeKeys));
@@ -976,10 +985,20 @@ const BY_EFFECT = {
     const p = bp(rec, 'act1autochess_equip_acarm051_global_buff');
     const each = p ? num(p.sp_each_person) : 0;
     if (!(each > 0)) return;
+    const personal = ownedRegular(battle, u, S);
     S.on('deploy', (c) => {
       if (c.unit !== u || !u.skill) return;
       const mine = unitBonds(u);
       let n = 0;
+      if (personal) {
+        if (!mine.length) return;
+        for (const a of battle.allyUnits) {
+          if (a.ownerId !== u.ownerId || !onBattleBoard(battle, a)) continue;
+          if (unitBonds(a).some(b => mine.includes(b))) n++;
+        }
+        u.skill.gainSp(each * n, 'item', false, { deployment: u.deploySeq });
+        return;
+      }
       if (mine.length) {
         for (const a of battle.allyUnits) {
           if (a === u || a.kind !== 'op' || a.ownerId !== u.ownerId || a.removed) continue;
