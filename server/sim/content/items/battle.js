@@ -744,12 +744,19 @@ const BY_BUFF = {
     const scale = num(p.sp_cost_scale, 1);
     const minCost = Math.floor(num(p.sp_cost_min, 0));
     const frac = num(p.attack_speed);
-    if (scale > 0 && scale !== 1) {
-      u.skill.spCostMul *= scale;
-      S.onDispose(() => { if (u.skill) u.skill.spCostMul /= scale; });
+    const personal = ownedRegular(battle, u, S);
+    if (!personal || u.skill.spCost > minCost) {
+      const skill = u.skill;
+      if (scale > 0 && scale !== 1) {
+        skill.spCostMul *= scale;
+        S.onDispose(() => {
+          if (personal) skill.spCostMul /= scale;
+          else if (u.skill) u.skill.spCostMul /= scale;
+        });
+      }
+      const raw = personal ? skill.spCost : Math.floor(skill.baseSpCost * skill.spCostMul);
+      if (minCost > 0 && raw < minCost) S.stat('spmin', { spCostFlat: minCost - raw });
     }
-    const raw = Math.floor(u.skill.baseSpCost * u.skill.spCostMul);
-    if (minCost > 0 && raw < minCost) S.stat('spmin', { spCostFlat: minCost - raw });
     if (!frac) return;
     const key = S.key('slow');
     S.every(0.5, () => {
