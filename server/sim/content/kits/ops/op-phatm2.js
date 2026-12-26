@@ -61,6 +61,8 @@
 //   it leaves at once.
 // Statuses: 束缚 (S1), 停顿 + 诱导 (本能的召唤); 神经损伤 bursts (engine: 3 麻痹 + 6000 元素伤害).
 
+import { regulationWave } from '../../../battle/waveTiming.js';
+import { cutSwing } from '../../../ai.js';
 import { num, up, traitBb, talentBb, skillRec, once } from '../shared/tier1.js';
 import { isElite, onElementHit, elementDmg } from '../shared/tier6.js';
 import { releaseSkillSummon, startCountdown } from '../../tokens.js';
@@ -301,6 +303,7 @@ export default {
             }
           },
           onEnd({ battle, unit }) {
+            if (unit.profile.skillPreDelay) cutSwing(unit); // detach interrupts the pending S3 ability
             const key = s3DotKey(unit);
             for (const e of battle.enemies) if (e.findBuff(key)) battle.removeBuff(e, key);
             for (const c of cagesOf(battle, unit)) c.mem.cageUntil = battle.time + s3After;
@@ -360,6 +363,13 @@ export default {
           });
         });
         if (unit.skill?.id !== S3) return;
+        // Both attacks resolve directly while retaining ranged targeting.
+        // Only the S3 mode replaces Attack_1's event with a fixed wait.
+        if (regulationWave(battle) && !unit.def.standInFor && !unit.def.diyFor
+          && battle.data.raw.chess?.[unit.defId]?.charId === 'char_1042_phatm2') {
+          unit.profile.projectile = 'none';
+          unit.profile.skillPreDelay = 0.2;
+        }
         // 空剧场: her 神经损伤 starts the per-second 神经损伤 (until a burst); a 神经损伤 burst in her range: a 牢笼
         battle.on('damaged', (c) => {
           const e = c.target;
