@@ -207,3 +207,23 @@ test('Haruka only launches the normal arts bolt for a real target and retains it
     check();
   }
 });
+
+test('Leto checks lord distance per target on ordinary and S2 releases', () => {
+  for (const grade of ['a', 'b']) for (const active of [false, true]) {
+    const { spawn, shoot, shots, hits, fly, check, u } = field('1_16', { grade, skillIndex: 1 });
+    const far = spawn(), near = spawn(1), blocked = spawn();
+    blocked.blockedBy = u;
+    if (active) assert.ok(u.skill.activate('test', { free: true }));
+    shoot(far, near, blocked);
+    blocked.blockedBy = null;
+    assert.deepEqual(shots.list.map(p => p.speed), [10, 14, 14]);
+    fly(8);
+    assert.deepEqual(hits.map(x => x.target.id), [near.id, blocked.id]);
+    fly();
+    assert.equal(hits[2].target, far);
+    check();
+  }
+  const { spawn, shoot, shots } = field('1_16', { round: 14 });
+  shoot(spawn());
+  assert.equal(shots.list[0].speed, 14);
+});
