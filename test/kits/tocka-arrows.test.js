@@ -139,3 +139,36 @@ test('Tocka S3 retains the previous arrow speed on other boards', () => {
     check();
   }
 });
+
+test('only S3 refreshes its four targets at release; no target still means no windup', () => {
+  for (const [h, reselect] of [[field(), false], [active(), true], [active({ round: 14 }), false]]) {
+    const { u, spawn, step, shots, check } = h;
+    step();
+    assert.ok(!u.swing);
+    const first = spawn(2);
+    step();
+    assert.deepEqual(u.swing.targets.map(t => t.id), [first.id]);
+    const second = spawn(2.2);
+    step(u.swing.wind);
+    assert.deepEqual(shots.list.map(p => p.target.id), reselect ? [first.id, second.id] : [first.id]);
+    check();
+  }
+});
+
+test('S3 reselects through loss without exceeding four or firing while stunned', () => {
+  for (const stop of [false, true]) {
+    const { b, u, spawn, step, shots, check } = active();
+    const old = [2, 2.05, 2.1, 2.2].map(d => spawn(d));
+    step();
+    assert.equal(u.swing.targets.length, 4);
+    const wind = u.swing.wind;
+    old[0].deploySeq++;
+    const newcomer = spawn(2.3);
+    b.addBuff(newcomer, { key: 'taunt', mods: { taunt: 2 } });
+    if (stop) b.applyStatus(u, 'stun', { duration: 1 });
+    step(wind);
+    assert.deepEqual(shots.list.map(p => p.target.id), stop ? [] : [newcomer.id, ...old.slice(0, 3).map(t => t.id)]);
+    if (!stop) assert.equal(shots.list[1].tseq, old[0].deploySeq);
+    check();
+  }
+});
