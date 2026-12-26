@@ -82,7 +82,7 @@ import { BOSS_ROW_OFFSET, FIXED_STEP } from '../../../constants.js';
 import { GEO } from '../../../../../shared/constants.js';
 import {
   num, bondRecord, playerBondRecord, buffParams, bondTier, bondLayers, isMember, isElite, isGroundOp, isRangedOp, onField, playerOps, passiveBuff,
-  fxOn, N4, N8, directMods, COLS, isFirstPeriod,
+  fxOn, N4, N8, directMods, COLS, isFirstPeriod, hasItemKey,
 } from '../../support/index.js';
 import { regulationWave } from '../../../battle/waveTiming.js';
 import { installLayerReaders, regularHolders, watchBond } from '../periodic.js';
@@ -336,16 +336,19 @@ function applyStatic(battle, st) {
     for (const u of st.ops) {
       if (!isElite(u)) continue;
       passiveBuff(battle, u, KEY.sunt, mods);
-      if (t[ID.sunt] >= 2) suntSpCost(u, bb);
+      if (t[ID.sunt] >= 2) suntSpCost(u, bb, st.suntHolders?.has(u));
     }
   }
 }
 
-function suntSpCost(u, bb) {
+function suntSpCost(u, bb, integerCost = false) {
   const sk = u && u.skill;
   if (!sk || sk.noSkill || u.mem[KEY.sunt]) return;
   u.mem[KEY.sunt] = true;
-  sk.spCostMul = sk.spCostMul * num(bb.sp_ratio, 1);
+  const ratio = num(bb.sp_ratio, 1);
+  if (integerCost && sk.spCostMul === 1 && !u.s.spCostFlat) {
+    sk.setSuntCost(Math.ceil(Math.fround(Math.fround(sk.baseSpCost) * Math.fround(ratio))));
+  } else sk.spCostMul *= ratio;
 }
 
 // =====================================================================================================================
@@ -668,6 +671,9 @@ export function install(battle) {
   const byPid = Object.create(null);
   for (const st of states) {
     byPid[st.pid] = st;
+    if (st.tiers[ID.sunt] >= 2 && regulationWave(battle) && playerBondRecord(battle, st.pid, ID.sunt)?.effectId === 'bondeffect_sunt') {
+      st.suntHolders = regularHolders(battle, st.ops.filter(u => isElite(u) && !u.form && !hasItemKey(u, 'chess_item_4_11_e')));
+    }
     if (st.tiers[ID.preci] && regulationWave(battle) && playerBondRecord(battle, st.pid, ID.preci)?.effectId === 'bondeffect_preci') {
       const wide = st.tiers[ID.preci] >= 2;
       const units = st.ops.filter(u => st.members[ID.preci].has(u) || (wide && isRangedOp(u)));

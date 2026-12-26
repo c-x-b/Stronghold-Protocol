@@ -299,9 +299,15 @@ export class SkillRuntime {
   }
 
   _costWithFlat(flat) {
-    const c = Math.floor(this.baseSpCost * this.spCostMul + flat);
+    const c = Math.floor((this._suntCost ?? this.baseSpCost) * this.spCostMul + flat);
     // content writes spCostMul / spCostFlat: a NaN/Infinity cost would freeze SP forever — use the base cost instead
     return Number.isFinite(c) ? Math.max(0, c) : this.baseSpCost;
+  }
+
+  /** Per-charge integer cost written by 绝技. Keep the loadout's base cost intact. */
+  setSuntCost(cost) {
+    this._suntCost = cost;
+    this._normalize();
   }
 
   /** SP cost multiplier (content-writable). Invalid values count as 1; SP/charges are re-normalised immediately. */
