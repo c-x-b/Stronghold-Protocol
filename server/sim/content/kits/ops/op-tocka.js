@@ -21,14 +21,15 @@
 //   heal]; only while she is on the field [ASSUMED].
 // - T2 雪的印痕 "施加触发型效果后的下次普通攻击造成范围伤害，并使目标获得20%的虚弱效果，持续8秒，期间每秒受到攻击力80%的法术伤害"
 //   (t1 attack@projectile_range / attack@t2_atk / attack@t2_buff_duration / attack@t2_magic_atk_scale): placing an effect
-//   (施加 — a 转移 is not one [ASSUMED: S3's text names the two apart]) arms her next attack (`tocka:snow`, a buff: lost
+//   arms her next attack (`tocka:snow`, a buff: lost
 //   when she leaves the field [ASSUMED]). Every arrow of that attack bursts on its target: the enemies within
 //   attack@projectile_range of it (a 中点判定 like the profession splash [ASSUMED]) take the arrow's damage (its attack
 //   scale, physical splash; an S3 attack's stun too [ASSUMED: an attack's on-hit stun reaches its whole area]), and everyone
 //   it hits gets 虚弱 −attack@t2_atk (the catalogue status: 同名效果取最高) for attack@t2_buff_duration s and
 //   t2_magic_atk_scale × her current ATK as arts damage every second meanwhile (BUFF damage, not dodgeable; first tick at
 //   1 s, ticking on after she leaves, one per 冻河 [ASSUMED]); an arrow that fizzles spends it [ASSUMED]. The attack is
-//   chosen at launch: shots of the regulation S3 loadout keep this on each projectile.
+//   chosen at launch: in the regulation S3 loadout only ordinary attacks read and consume the mark.
+//   The four S3 arrows use a separate attack without the snow burst or any interaction with the mark.
 //   Other attacks queue a shot record (`mem.tockaShots`, one FIFO per enemy as
 //   黑键's stored energies, op-ebnhlz.js), shifted when that arrow lands (profile onEachHit).
 // - S1 一无所有之人 (AUTO, bb shield_atk_scale / shield_time / stun / max_target): "对范围内2名干员施加触发型效果（只选择未持有该
@@ -459,8 +460,8 @@ export default {
       },
       talents: [
         { install(battle, unit) { // 雪的印痕: the armed attack's shots are queued at launch, burst when they land (trait)
-          battle.on('attack', ({ attacker, targets }) => {
-            if (attacker !== unit || !targets.length) return;
+          battle.on('attack', ({ attacker, targets, isSkill }) => {
+            if (attacker !== unit || !targets.length || (isSkill && unit.profile.regularShot?.bindShot)) return;
             const snow = !!unit.findBuff(SNOW_READY);
             if (snow) battle.removeBuff(unit, SNOW_READY);
             if (unit.profile.regularShot?.bindShot) return;
@@ -496,7 +497,7 @@ export default {
             charId: 'char_4244_tocka', normal: 10, skillId: S3, skill: 6,
             // The snow mark belongs to this arrow, even if another one gets there first.
             bindShot(source, target, prof) {
-              const snow = !!source.findBuff(SNOW_READY);
+              const snow = !prof.isSkill && !!source.findBuff(SNOW_READY);
               const life = source._lifeSeq, seq = target.deploySeq;
               return { ...prof, onEachHit(b, u, victim, hc) {
                 if (snow && hc.kind === 'main' && victim.deploySeq === seq && u._lifeSeq === life) snowBurst(b, u, victim, hc);

@@ -110,13 +110,14 @@ test('Tocka S3 releases four independent arrows at six, keeping scale and stun a
   }
 });
 
-test('a faster normal arrow cannot take the snow effect from a slower S3 arrow to the same enemy', () => {
+test('a faster ordinary arrow bursts before the slower unarmed S3 arrow reaches the same enemy', () => {
   for (const replace of [false, true]) {
     const { b, u, spawn, hits, shoot, fly, check } = active();
     const e = spawn(), neighbor = spawn(3.15);
     b._buildEnemyIndex();
     b.addBuff(u, { key: 'tocka:snow' });
     shoot(e);
+    assert.ok(u.findBuff('tocka:snow'));
     u.skill.end('test');
     if (replace) {
       b.retreat(u);
@@ -124,17 +125,20 @@ test('a faster normal arrow cannot take the snow effect from a slower S3 arrow t
     }
     shoot(e);
     fly(9);
-    assert.deepEqual(hits.map(h => h.dmg.isSkill), [false]);
+    assert.deepEqual(hits.map(h => h.dmg.isSkill), replace ? [false] : [false, false]);
     fly(7);
-    assert.deepEqual(hits.map(h => h.target.id), replace ? [e.id, e.id] : [e.id, e.id, neighbor.id]);
+    assert.deepEqual(hits.map(h => h.target.id), replace ? [e.id, e.id] : [e.id, neighbor.id, e.id]);
+    assert.equal(hits.at(-1).dmg.isSkill, true);
     check();
   }
 });
 
 test('Tocka S3 retains the previous arrow speed on other boards', () => {
   for (const opts of [{ round: 14 }, { modeId: 'mode_multi_normal' }, { version: 'act3autochess@V3_1' }]) {
-    const { spawn, shoot, shots, check } = active(opts);
+    const { b, u, spawn, shoot, shots, check } = active(opts);
+    b.addBuff(u, { key: 'tocka:snow' });
     shoot(spawn());
+    assert.ok(!u.findBuff('tocka:snow'));
     assert.equal(shots.list[0].speed, 14);
     check();
   }
@@ -171,4 +175,44 @@ test('S3 reselects through loss without exceeding four or firing while stunned',
     if (!stop) assert.equal(shots.list[1].tseq, old[0].deploySeq);
     check();
   }
+});
+
+test('placing the trigger arms exactly the first ordinary shot after a dense S3 volley', () => {
+  const { b, u, unit, spawn, hits, fly, shoot, check } = active({ units: [
+    { uid: 1, row: 10, col: 3, dir: 'RIGHT', chessId: 'chess_char_5_25_a', skillIndex: 2 },
+    { uid: 2, row: 10, col: 4, chessId: 'chess_char_3_23_a', skillIndex: 1 },
+  ] });
+  assert.ok(unit(2).findBuff('tocka:s3:' + u.id));
+  const victims = [2, 2.05, 2.1, 2.15, 2.2].map(d => spawn(d));
+  b._buildEnemyIndex();
+  assert.ok(b.forceAttack(u));
+  fly(12);
+  assert.deepEqual(hits.map(h => h.target.id), victims.slice(0, 4).map(e => e.id));
+  assert.ok(victims.every(e => !e.findBuff('weaken') && !e.findBuff('tocka:snow:' + u.id)));
+  assert.ok(!victims[4].findBuff('stun'));
+  u.skill.end('test');
+  assert.ok(u.findBuff('tocka:snow'));
+  shoot(victims[0]);
+  assert.ok(!u.findBuff('tocka:snow'));
+  fly(7);
+  assert.equal(hits.length, 9);
+  assert.ok(victims[4].findBuff('weaken'));
+  shoot(victims[0]);
+  fly(7);
+  assert.equal(hits.length, 10);
+  check();
+});
+
+test('an interrupted ordinary windup keeps the snow mark until a projectile is launched', () => {
+  const { b, u, spawn, step, shots, check } = field();
+  b.addBuff(u, { key: 'tocka:snow' });
+  spawn(2);
+  step();
+  assert.ok(u.swing);
+  const wind = u.swing.wind;
+  b.applyStatus(u, 'stun', { duration: 1 });
+  step(wind);
+  assert.equal(shots.list.length, 0);
+  assert.ok(u.findBuff('tocka:snow'));
+  check();
 });
