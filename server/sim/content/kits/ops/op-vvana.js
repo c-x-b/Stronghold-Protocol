@@ -62,12 +62,15 @@
 
 import { num, talentBb, traitBb, skillRec, up, batMod } from '../shared/tier1.js';
 import { isElite, elementDmg, enemiesIn } from '../shared/tier6.js';
+import { regulationWave } from '../../../battle/waveTiming.js';
 import { hasHp, damageApplyWay } from '../../../attack.js';
 import { restartAttack } from '../../../ai.js';
 
 const S1 = 'skchr_vvana_1';
 const S2 = 'skchr_vvana_2';
 const S3 = 'skchr_vvana_3';
+const regularS2 = (battle, unit) => unit.manualChecks && regulationWave(battle) && unit.def.charId === 'char_4098_vvana'
+  && !unit.def.standInFor && !unit.def.diyFor && !unit.form && unit.skill?.id === S2;
 /** range_table 3-2: the 蓄力 range (PRTS S1 备注) and S3's range from its second cast (PRTS S3 备注). */
 const RANGE_3_2 = Object.freeze([[0, 0], [0, 1], [0, 2], [0, 3]].map((p) => Object.freeze(p)));
 /** S1 "并连续攻击两次" / 蓄力 "改为连续攻击三次"; S2 "二连击"; S3 "攻击变为二连击" / later "攻击变为三连击" — text only. */
@@ -131,6 +134,8 @@ export default {
     const tb = traitBb(chess);
     const b1 = bbOf(chess, S1), b2 = bbOf(chess, S2), b3 = bbOf(chess, S3);
     const twice = num(b2['attack@atk_scale_twice'], 1);
+    const takeSpeed = (battle, unit, target) => steal(battle, unit, target,
+      num(b2['attack@steal_atk_speed']), num(b2['attack@steal_atk_speed_max'], Infinity));
     return {
       skills: {
         [S1]: {
@@ -152,7 +157,7 @@ export default {
             hitsFn: (b, u) => (u.mem.vvanaTwice ? S2_TWICE_HITS : 1),
             dmgMul: (b, u) => (u.mem.vvanaTwice ? twice : 1),
             onEachHit({ battle, unit, target, kind }) {
-              if (unit.mem.vvanaTwice && kind === 'main') steal(battle, unit, target, num(b2['attack@steal_atk_speed']), num(b2['attack@steal_atk_speed_max'], Infinity));
+              if (unit.mem.vvanaTwice && kind === 'main' && !regularS2(battle, unit)) takeSpeed(battle, unit, target);
             },
           },
           onStart({ battle, unit }) { returnLoot(battle, unit); },
@@ -249,11 +254,29 @@ export default {
         // S2: one Attack_Once / Attack_Twice pick per attack while it runs
         if (unit.skill?.id === S2) {
           const prob = num(b2['attack@prob_twice']);
+          const twiceHits = regulationWave(battle) ? new WeakMap() : null;
           battle.on('beforeAttack', (c) => {
             if (c.attacker !== unit) return;
             unit.mem.vvanaTwice = !!(unit.skill?.active && unit.skill.id === S2) && prob > 0 && battle.rng.chance(prob);
+            if (!twiceHits || !unit.mem.vvanaTwice || !c.isSkill || !regularS2(battle, unit)) return;
+            // The transient attack profile shares this tag list with both main hits on each target.
+            c.profile.tags = [...(c.profile.tags ?? []), 'vvanaTwice'];
+            twiceHits.set(c.profile.tags, { cast: unit.skill.activations, life: unit._lifeSeq });
           }, { owner: unit });
-          battle.on('death', (c) => { if (c.unit === unit) returnLoot(battle, unit); }, { owner: unit });
+          if (twiceHits) battle.on('damageBeforeApply', ({ source, target, dmg }) => {
+            if (source !== unit || !up(unit) || !unit.skill.active || !regularS2(battle, unit)
+              || !dmg.isSkill || !dmg.isAttack || dmg.origin || dmg.cancel || dmg.attackType !== 'NORMAL') return;
+            const action = twiceHits.get(dmg.tags);
+            if (!action || action.cast !== unit.skill.activations || action.life !== unit._lifeSeq) return;
+            takeSpeed(battle, unit, target);
+          }, { owner: unit });
+          battle.on('death', (c) => {
+            if (c.unit === unit) returnLoot(battle, unit);
+            else if (regularS2(battle, unit) && unit.mem.vvanaVictims?.delete(c.unit)) {
+              stolenOf(battle).delete(c.unit);
+              battle.removeBuff(c.unit, STOLEN_KEY);
+            }
+          }, { owner: unit });
         }
         // S3: the cast count of a deployment ("每次部署…重新计算"), her own range back
         if (unit.skill?.id === S3) {
