@@ -172,7 +172,7 @@ export class BattleDeploy {
   }
 
   /** Mark `unit` dead (hp reached 0). Fires `kill` then `death`. */
-  kill(unit, killer = null) {
+  kill(unit, killer = null, devour = null) {
     if (!unit || !unit.alive) return;
     unit.hp = 0;
     if (this._hooks.kill) this.emit('kill', { killer, victim: unit });
@@ -183,7 +183,8 @@ export class BattleDeploy {
       return;
     }
     unit.hp = 0; // NaN / negative writes from handlers
-    this._remove(unit, 'killed', killer);
+    if (devour && unit._lifeSeq !== devour.victim) return;
+    this._remove(unit, 'killed', killer, false, false, devour);
   }
 
   /**
@@ -197,7 +198,7 @@ export class BattleDeploy {
     this._remove(unit, reason, null, permanent, dying);
   }
 
-  _remove(unit, reason, killer = null, permanent = false, dying = false) {
+  _remove(unit, reason, killer = null, permanent = false, dying = false, devour = null) {
     this._cutAttackStand(unit);
     if (unit._attackStateSeq != null) delete unit._attackStateSeq;
     if (unit.side === 'ally') leaveAttack(unit);   // an operator's swing under way (ai.js updateAlly) goes with it
@@ -264,7 +265,11 @@ export class BattleDeploy {
     }
     // the reason ('killed' | 'retreat' | 'expired' | …) lets the client keep the knock-down sound for real knock-outs
     if (reason !== 'leak') this._ev(['die', unit.id, reason]);
-    if (this._hooks.death) this.emit('death', { unit, reason, killer, dying: !!dying });
+    if (this._hooks.death) {
+      const event = { unit, reason, killer, dying: !!dying };
+      if (devour?.marker != null) event.devourLife = devour.marker;
+      this.emit('death', event);
+    }
     if (this._regulationRedeploy && !unit.alive && !unit.removed && unit.kind === 'op') {
       syncRespawnCard(this, unit);
     }

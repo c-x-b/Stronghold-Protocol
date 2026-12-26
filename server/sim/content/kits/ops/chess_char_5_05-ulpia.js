@@ -1,6 +1,7 @@
 // server/sim/content/kits/ops/chess_char_5_05-ulpia.js — 乌尔比安 (char_4145_ulpia) kit, tier 5.
 // Conventions of the tier-5 kits: ../shared/tier5.js; kit contract and rules: ../README.md.
 
+import { regulationWave } from '../../../battle/waveTiming.js';
 import { COLS } from '../../../constants.js';
 import { frontOf } from '../../../dir.js';
 import { isHpLoss } from '../../../attack.js';
@@ -184,10 +185,9 @@ export default {
           }, { owner: unit });
         } },
         { install(battle, unit) { // 血脉的哺养
-          battle.on('kill', (c) => {
-            // CRU-Y stages 2/3: kills credited to any 深海猎人 count while Ulpianus is on the field.
-            const hunterKill = num(t1.add_block_cnt_stack_cnt) > 0 && isOp(c.killer) && isAbyssal(c.killer);
-            if ((c.killer !== unit && !hunterKill) || c.victim.side !== 'enemy' || !on(unit)) return;
+          const regular = regulationWave(battle) && unit.def.charId === 'char_4145_ulpia'
+            && !unit.def.diyFor && !unit.def.standInFor && !num(t1.add_block_cnt_stack_cnt);
+          const feed = () => {
             battle.addBuff(unit, { key: 'ulpia:blood', refresh: 'stack', maxStacks: Math.max(1, num(t1.max_stack_cnt, 9)), mods: mods({ hpFlat: num(t1.max_hp), atkFlat: num(t1.atk) }) });
             const threshold = num(t1.add_block_cnt_stack_cnt);
             if (threshold > 0 && unit.findBuff('ulpia:blood')?.stacks >= threshold) {
@@ -198,6 +198,17 @@ export default {
             for (const a of battle.allies()) {
               if (a !== unit && isOp(a) && isAbyssal(a)) battle.addBuff(a, { key: 'ulpia:bloodShare', refresh: 'stack', maxStacks: Math.max(1, num(t1['ulpia_t_1[abyssal].max_stack_cnt'], 9)), mods: share });
             }
+          };
+          if (regular) battle.on('death', c => {
+            // Only the mark which actually finished this life grants a stack.
+            if (c.devourLife != null && c.devourLife === unit._lifeSeq && c.killer === unit
+              && c.reason === 'killed' && c.unit.side === 'ally' && on(unit)) feed();
+          }, { owner: unit });
+          battle.on('kill', (c) => {
+            // CRU-Y stages 2/3: kills credited to any 深海猎人 count while Ulpianus is on the field.
+            const hunterKill = num(t1.add_block_cnt_stack_cnt) > 0 && isOp(c.killer) && isAbyssal(c.killer);
+            if ((c.killer !== unit && !hunterKill) || c.victim.side !== 'enemy' || !on(unit)) return;
+            feed();
           }, { owner: unit });
         } },
       ],

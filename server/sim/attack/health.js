@@ -1,5 +1,6 @@
 // Final HP application and HP loss (流失). Shared by damage and the explicit HP-loss entry.
 import { BOSS_HIT_LIMIT } from '../../../shared/constants.js';
+import { regulationWave } from '../battle/waveTiming.js';
 import { mitigate } from './calculation.js';
 
 /**
@@ -43,6 +44,12 @@ export function loseHp(battle, ctx, amount, { noHitLimit = false } = {}) {
  */
 export function applyHpDecrease(battle, ctx, amount, mark) {
   const { source, credit, target, dmg, kind = 'damage' } = ctx;
+  // A devour is self-inflicted physical loss with a separate mark owner. Bind
+  // both lives before fatal/damage callbacks can withdraw or replace either.
+  const devour = kind === 'hpLoss' && source === target && target.side === 'ally'
+    && credit?.side === 'ally' && credit !== target && credit.alive && credit.deployed
+    && dmg.type === 'phys' && dmg.tags?.includes('bond:egir:devour') && regulationWave(battle)
+    ? { marker: credit._lifeSeq, victim: target._lifeSeq } : null;
   if (!target.alive) return 0;
   // PRTS 特殊生命值机制 changes only the HP delta, not calculation, injury effects or damage-based riders.
   let hpAmount = amount;
@@ -105,7 +112,9 @@ export function applyHpDecrease(battle, ctx, amount, mark) {
   if (battle._hooks.damaged) battle.emit('damaged', { source: hs, target, amount, type: dmg ? dmg.type : 'true', dmg, credit });
   if (target.side === 'ally' && target.skill && dmg && !dmg.noSp && dmg.type !== 'element') battle._skills.onDamaged(target);
   const dead = target.bossPool ? target.bossPool.hp <= 0 : target.hp <= 0;
-  if (dead && target.alive) battle.kill(target, credit);
+  if (dead && target.alive && (!devour || target._lifeSeq === devour.victim)) {
+    battle.kill(target, credit, dealt > 0 ? devour : null);
+  }
   // A native conditional rider follows successful settlement, even if special HP removed zero points.
   if (kind === 'damage' && amount > 0 && ctx.onApplied) battle._safe(() => ctx.onApplied({ ...result }), 'damage.onApplied', source ?? credit ?? target);
   return dealt;
