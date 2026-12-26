@@ -103,7 +103,10 @@ function kitLeaderMisc(key, ab, e, battle) {
         dealt(c, b, e2) {
           if (!(dot.dur > 0)) return;
           b.addBuff(c.target, { key: 'ab:burnDot', duration: dot.dur, refresh: regular ? 'extend' : 'replace', interval: dot.iv, visible: true,
-            onTick: ({ battle, unit }) => battle.dealDamage(e2, unit, { amount: dot.dmg, type: 'arts', canDodge: false, ignoreSelect: true, tags: ['enemyAbility'] }) });
+            onTick: ({ battle, unit }) => regular
+              ? battle.dealDamage({ source: null, target: unit, amount: dot.dmg, type: 'arts', attackType: 'BUFF', applyWay: 'NONE',
+                noSp: true, damageCheckLife: unit._lifeSeq ?? unit.deploySeq, canDodge: false, ignoreSelect: true, tags: ['enemyAbility'] })
+              : battle.dealDamage(e2, unit, { amount: dot.dmg, type: 'arts', canDodge: false, ignoreSelect: true, tags: ['enemyAbility'] }) });
         },
       }, {
         // 被阻挡时会进行自爆 — PRTS “庞贝” 天赋: "被阻挡时，每10秒（受晕眩/无法行动/沉睡/冻结/浮空影响时暂停计时，解除阻挡时重置计时）对

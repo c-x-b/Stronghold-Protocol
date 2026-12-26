@@ -70,3 +70,21 @@ test('a flying ally does not consume one of four attack slots and can be selecte
   assert.ok(runUntil(() => shots.length === 2, 6));
   assert.deepEqual(shots[1], [2, 3, 4, 5]);
 });
+
+test('an attached burn follows a lifted target without the caster or SP gain but can trigger a full skill', () => {
+  const { b, u, step, hit, hits, e } = field();
+  hit();
+  b.kill(e);
+  b.addBuff(u, { key: 'lift', flags: { liftoff: true } });
+  u.skill.setSpTotal(9);
+  step(10);
+  const { source, dmg, amount } = hits[1];
+  assert.equal(source, null);
+  assert.deepEqual([dmg.type, dmg.attackType, dmg.applyWay, dmg.noSp, amount], ['arts', 'BUFF', 'NONE', true, 20]);
+  assert.equal(u.skill.spTotal, 9);
+  b.removeBuff(u, 'lift');
+  u.skill.setSpTotal(10);
+  step(10);
+  assert.equal(u.skill.activations, 1);
+  assert.equal(b.errorCount, 0);
+});
