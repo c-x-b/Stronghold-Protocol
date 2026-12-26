@@ -215,3 +215,84 @@ test('older grenade grants still stun at launch', () => {
     check();
   }
 });
+
+function electric(opts = {}) {
+  const h = field('5_07', opts);
+  let count = 0;
+  h.b.rng = Object.assign(() => { count++; return 0; }, h.b.rng);
+  return { ...h, draws: () => count };
+}
+
+test('the owned electric hammer rolls on output before shields and only later hits gain penetration', () => {
+  const { b, u, enemy, hit, draws, check } = electric();
+  const e = enemy(), penetration = [];
+  b.on('damageOutput', ({ dmg }) => penetration.push([dmg.defIgnorePct, dmg.resIgnorePct]));
+  b.addBuff(e, { key: 'block', shieldHits: 1 });
+  assert.equal(hit(e), 0);
+  assert.equal(draws(), 1);
+  assert.equal(e.findBuff('palsy').stacks, 1);
+  hit(e);
+  assert.equal(draws(), 2);
+  assert.deepEqual(penetration, [[0, 0], [0.3, 0.3]]);
+  b.dealDamage({ source: u, target: e, amount: 1, type: 'true', tags: ['item'] });
+  assert.equal(draws(), 3);
+  hit(e, e.hp + 1);
+  assert.equal(draws(), 4);
+  assert.ok(!e.alive);
+  check();
+});
+
+test('cancelled outputs, the Christine talent and elemental gauge fills do not spend a draw', () => {
+  const { b, u, enemy, draws, hit, check } = electric();
+  const e = enemy();
+  b.on('damageOutput', ({ dmg }) => { dmg.cancel = true; }, { once: true, priority: 100 });
+  hit(e);
+  for (const tag of ['christ:feast', 'christ_t_1[damage]']) {
+    b.dealDamage({ source: u, target: e, amount: 1, type: 'elemental', tags: [tag] });
+  }
+  b.dealDamage(u, e, { amount: 1, type: 'element', element: 'burn' });
+  assert.equal(draws(), 0);
+  assert.ok(!e.findBuff('palsy'));
+  check();
+});
+
+test('an electric loan and an owned grant share one roll, even when ownership ends during output', () => {
+  const { b, u, grant, enemy, hit, draws, check } = electric({ lent: true });
+  const e = enemy();
+  const block = () => {
+    b.addBuff(e, { key: 'block', shieldHits: 1 });
+    assert.equal(hit(e), 0);
+  };
+  block();
+  assert.equal(draws(), 0);
+  const own = installItem(b, u, grant.id);
+  block();
+  assert.equal(draws(), 1);
+  b.on('statusApplied', () => own.dispose(), { once: true });
+  hit(e);
+  assert.equal(draws(), 2);
+  block();
+  assert.equal(draws(), 2);
+  hit(e);
+  assert.equal(draws(), 3);
+  grant.dispose();
+  hit(e);
+  assert.equal(draws(), 3);
+  const again = installItem(b, u, grant.id);
+  hit(e);
+  assert.equal(draws(), 4);
+  again.dispose();
+  check();
+});
+
+test('outside regulation the electric hammer retains its post-damage condition', () => {
+  for (const opts of [{ round: 14 }, { version: 'act3autochess@V3_1' }, { modeId: 'mode_multi_normal' }]) {
+    const { b, enemy, hit, draws } = electric(opts);
+    const e = enemy();
+    b.addBuff(e, { key: 'block', shieldHits: 1 });
+    assert.equal(hit(e), 0);
+    assert.equal(draws(), 0);
+    hit(e);
+    assert.equal(draws(), 1);
+  }
+});

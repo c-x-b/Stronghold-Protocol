@@ -406,14 +406,26 @@ function hammerAcquire(battle, rt, u) {
   // 电流: on damage, palsy_prob × m ⇒ 1 麻痹. Hits against a 麻痹 target ignore def_penetrate / magic_resist_penetrate
   // (not multiplied by m). [ASSUMED] the chance scales like 战栗; the penetration does not. Default steam blackboards
   // have no palsy_prob, so both hooks return before they change a hit.
-  S.on('damaged', (c) => {
-    if (c.source !== u || c.type === 'element' || isHpLoss(c.dmg) || isProc(c.dmg) || !(c.amount > 0)) return;
-    if (!c.target || c.target.side !== 'enemy' || !c.target.alive) return;
+  const rollPalsy = target => {
     const pp = hammerParams(hs, 'palsy');
     if (!pp || pp.palsy_prob == null) return;
     const pm = hammerMul(battle, rt, u, hs, 'palsy');
     if (!(pm > 0)) return;
-    if (chance(battle, Math.min(1, num(pp.palsy_prob) * pm))) battle.applyStatus(c.target, 'palsy', { value: 1, source: u });
+    if (chance(battle, Math.min(1, num(pp.palsy_prob) * pm))) battle.applyStatus(target, 'palsy', { value: 1, source: u });
+  };
+  // An owned electric hammer rolls on output, before absorption or death. Keep a shared
+  // roll when a temporary copy coexists, including disposal from the status callback.
+  const handled = new WeakSet();
+  S.on('damageOutput', ({ source, target, dmg }) => {
+    if (!hs.ownedElectric || source !== u || target?.side !== 'enemy' || dmg.cancel || dmg.type === 'element' || isHpLoss(dmg)) return;
+    handled.add(dmg);
+    if (dmg.tags.includes('christ:feast') || dmg.tags.includes('christ_t_1[damage]')) return;
+    rollPalsy(target);
+  });
+  S.on('damaged', (c) => {
+    if (hs.ownedElectric || handled.has(c.dmg)) return;
+    if (c.source !== u || c.type === 'element' || isHpLoss(c.dmg) || isProc(c.dmg) || !(c.amount > 0)) return;
+    if (c.target?.side === 'enemy' && c.target.alive) rollPalsy(c.target);
   });
   S.on('hit', (c) => {
     if (c.source !== u || !c.target || !c.dmg || c.dmg.type === 'element' || isProc(c.dmg)) return;
@@ -1556,7 +1568,13 @@ export function installItem(battle, u, itemId, { lent = false } = {}) {
       hs.own[h.type]++;
       if (!hs.params[h.type]) hs.params[h.type] = bp(rec, h.bbKey);
       hammerRefresh(battle, rt, u, hs);
-      S.onDispose(() => { hs.own[h.type] = Math.max(0, hs.own[h.type] - 1); hammerRelease(battle, rt, u, hs); });
+      const electric = h.bbKey === 'act3autochess_equip_acarm140_global_buff' && ownedRegular(battle, u, S);
+      if (electric) hs.ownedElectric = (hs.ownedElectric ?? 0) + 1;
+      S.onDispose(() => {
+        if (electric && --hs.ownedElectric === 0) delete hs.ownedElectric;
+        hs.own[h.type] = Math.max(0, hs.own[h.type] - 1);
+        hammerRelease(battle, rt, u, hs);
+      });
     }
     // 规程 终极维式重锤 carries the steam buff and is not eff_acarm079. Default 蒸汽之心 enters through BY_EFFECT
     // below; a second acquire here would count it twice.
