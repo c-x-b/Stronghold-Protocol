@@ -7,7 +7,8 @@
 
 import { regulationWave } from '../../battle/waveTiming.js';
 import { hypot, sin, cos } from '../../detmath.js';
-import { ALLY_COLLIDER_RADIUS, PROJECTILE_SPEEDS, MOVE_SCALE } from '../../constants.js';
+import { swingPlan } from "../../attackClock.js";
+import { ALLY_COLLIDER_RADIUS, PROJECTILE_SPEEDS, MOVE_SCALE, TICK } from '../../constants.js';
 import { canTargetAlly, areaSelectable } from '../../targeting.js';
 import { isHpLoss } from '../../attack.js';
 import { attackWindup } from '../../ai.js';
@@ -632,6 +633,35 @@ function kitDklord(ab) {
 /** 【责罚】's range: PRTS 萨卡兹子裔责罚者 「自身半径1.0范围内存在我方单位时可触发」 (the blackboard holds only `stun`). */
 const PUNISH_RADIUS = 1;
 
+// Both grades use the Skill clip (48 frames, OnAttack at frame 17), not Attack (45 / 16).
+// SelectTargetTiming.AT_BEGINING locks the group. Losing one target does not interrupt
+// the skill, and moving out of range does not change a surviving target's identity.
+function beginPunish(b, e, a, sk, dur) {
+  if (a.n < sk.sp || e.s.flags.silence) return null;
+  const targets = areaAllies(b, e, e.x, e.y, PUNISH_RADIUS);
+  if (!targets.length) return null;
+  const lives = targets.map(u => u._lifeSeq ?? u.deploySeq);
+  const interval = e.s.intervalExact;
+  const { wind, end } = swingPlan({ hit: 17 / 30, dur: 48 / 30 }, interval);
+  const castDurationF = Math.min(interval, 48 / 30), rest = end - wind;
+  // [ASSUMED] Spend the charge at start, even if interrupted. Keep the existing
+  // blocked attack-turn gate, strike-based cooldown and movement at clip end.
+  a.n = 0;
+  castSlot(b, e, sk, castDurationF);
+  return {
+    targets, wind: wind * TICK, endTick: b.tickCount + wind + rest,
+    strike() {
+      const atk = e.s.atk;
+      for (let i = 0; i < targets.length; i++) {
+        const u = targets[i];
+        if (!u.alive || !u.deployed || (u._lifeSeq ?? u.deploySeq) !== lives[i]) continue;
+        hurt(b, e, u, atk, 'phys', { isSkill: true });
+        if (u.alive && (u._lifeSeq ?? u.deploySeq) === lives[i] && dur > 0) b.applyStatus(u, 'stun', { duration: dur, source: e });
+      }
+    },
+  };
+}
+
 /**
  * 萨卡兹子裔责罚者 / 惩戒者. Attack SP (INCREASE_WHEN_ATTACK, spCost 3: nthOf → the 4th attack turn): every strike that lands
  * charges 【责罚】; once charged, its next attack turn casts it instead of striking, when an ally is within PUNISH_RADIUS —
@@ -652,9 +682,14 @@ function kitDfat(ab) {
   return [
     {
       silAware: true,
-      spawn(b, e, a) { a.n = 0; },
+      spawn(b, e, a) {
+        a.n = 0;
+        if (sk?.sp > 0 && regulationWave(b) && e.def.raw === b.data.raw.enemies?.[e.defId]) {
+          e.profile.beginSkillTurn = () => beginPunish(b, e, a, sk, dur);
+        }
+      },
       before(c, b, e, a) {
-        if ((a.n ?? 0) < n - 1 || e.s.flags.silence) return;
+        if (e.profile.beginSkillTurn || (a.n ?? 0) < n - 1 || e.s.flags.silence) return;
         const allies = areaAllies(b, e, e.x, e.y, PUNISH_RADIUS);
         if (!allies.length) return;
         a.n = 0;

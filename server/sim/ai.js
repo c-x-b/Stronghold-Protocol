@@ -1458,6 +1458,15 @@ function enemyAttack(b, e, due) {
   const own = e.profile && typeof e.profile.canTarget === 'function' ? e.profile.canTarget : null;
   if (!e.swing) {
     if (!due) return false;   // the interval runs
+    if (e.profile?.beginSkillTurn) {
+      const turn = b._safe(e.profile.beginSkillTurn, "beginSkillTurn", e);
+      if (turn) {
+        e.swing = { ...turn, at: b.tickCount + waitTicks(turn.wind), seqs: seqsOf(turn.targets) };
+        startClock(e, b.tickCount, e.s.intervalExact, { end: turn.endTick - b.tickCount, full: false });
+        e.atkOpen = false;
+        return true;
+      }
+    }
     // A swing locks the allies it had when it started. Losing every current target does not cut it. (A clip that runs on by itself, `loop`,
     // begins with an enemy's attack: no phase.)
     const found = attackTargets(b, e, radius, reach, own);
@@ -1465,8 +1474,9 @@ function enemyAttack(b, e, due) {
     beginEnemySwing(b, e, found, radius);
   }
   // the wind-up (GitHub #58): an unblocked ranged enemy stands through it (a 「不停止移动」 one walks on)
-  if (b.tickCount < e.swing.at) return !e.blockedBy && radius > 0 && !(e.profile?.attackMoves ?? def.attackMoves);
+  if (b.tickCount < e.swing.at) return e.swing.endTick != null || !e.blockedBy && radius > 0 && !(e.profile?.attackMoves ?? def.attackMoves);
   const sw = e.swing;
+  const skillTurn = sw.endTick != null ? sw : null;
   e.swing = null;
   const original = sw.targets[0];
   const lost = () => sw.blockerLife && (!original.alive || !original.deployed || original._lifeSeq !== sw.blockerLife);
@@ -1503,6 +1513,11 @@ function enemyAttack(b, e, due) {
     // the interrupted attack ends its clip: the old short stand after it (PRTS 异常效果 麻痹: 0.5 s 麻痹震颤 — not modelled)
     if (!e.blockedBy && radius > 0 && !(e.profile?.attackMoves ?? def.attackMoves)) e.atkStandUntil = b.time + ATTACK_PAUSE;
     b.fx('palsy', { x: e.x, y: e.y, id: e.id });
+    return false;
+  }
+  if (skillTurn) {
+    e.atkStandUntil = skillTurn.endTick * TICK;
+    b._safe(skillTurn.strike, 'skillTurn', e);
     return false;
   }
   if (lost()) return finishLostMelee(b, e);
