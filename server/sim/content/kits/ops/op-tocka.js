@@ -303,8 +303,10 @@ export default {
       if (!up(tocka)) return;
       giveSp(tocka, num(t0.sp), 'talent');
       const hs = num(t0.heal_scale);
+      const ground = timedGift(battle, tocka) && !tocka.form;
       const t = battle.injuredAlliesInKeys(tocka.rangeKeySet ?? tocka.rangeKeys, tocka)
-        .filter((a) => isOp(a) && battle.allySelectable(a, tocka)).sort((a, b) => a.hpRatio - b.hpRatio || later(a, b))[0];
+        .filter(a => isOp(a) && (!ground || (!a.isFlying && !a.s.flags.liftoff)) && battle.allySelectable(a, tocka))
+        .sort((a, b) => a.hpRatio - b.hpRatio || later(a, b))[0];
       if (t && hs > 0) battle.heal(tocka, t, tocka.s.atk * hs);
     };
 

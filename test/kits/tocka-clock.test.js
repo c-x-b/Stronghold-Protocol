@@ -273,3 +273,22 @@ test('a departed holder cannot transfer, and legacy S3 keeps its source-exit beh
     assert.equal(b.errorCount, 0);
   }
 });
+
+test('Night checks ground eligibility at healing time, after granting SP even without a patient', () => {
+  for (const mode of ['flying', 'lift', 'landed', 'alone', 'legacy']) {
+    const { b, u, a, next } = field({ round: mode === 'legacy' ? 14 : 11 });
+    u.skill.end('duration');
+    u.skill.setSpTotal(0);
+    next.hp = 1;
+    if (mode !== 'alone') a.hp = a.s.maxHp / 2;
+    const before = a.hp;
+    if (mode === 'flying') next.motion = 'FLY';
+    else b.addBuff(next, { key: 'flight', flags: { liftoff: true } });
+    if (mode === 'landed') b.removeBuff(next, 'flight');
+    b.emit('skillStart', { unit: a });
+    assert.equal(next.hp > 1, mode === 'landed' || mode === 'legacy', mode);
+    assert.equal(a.hp > before, mode === 'lift' || mode === 'flying', mode);
+    assert.equal(u.skill.spTotal, 2);
+    assert.equal(b.errorCount, 0);
+  }
+});
