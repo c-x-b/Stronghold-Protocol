@@ -5,6 +5,7 @@
 //
 // Official numbers are read from the enemy record. Points with no blackboard are marked [ASSUMED].
 
+import { regulationWave } from '../../battle/waveTiming.js';
 import { hypot, sin, cos } from '../../detmath.js';
 import { ALLY_COLLIDER_RADIUS, PROJECTILE_SPEEDS, MOVE_SCALE } from '../../constants.js';
 import { canTargetAlly, areaSelectable } from '../../targeting.js';
