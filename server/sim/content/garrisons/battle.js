@@ -617,8 +617,27 @@ function onstartBuff(battle, it, duration) {
 }
 
 function installReaders(battle, by) {
-  const list = [];
-  for (const key of READERS) for (const it of by.get(key) ?? EMPTY) list.push(it);
+  // attrByBond has only an attach action. A new life reads the active
+  // bonds again, including a zero result. Moves keep the existing instance.
+  const list = [], atDeploy = [];
+  const regular = regulationWave(battle);
+  for (const key of READERS) for (const it of by.get(key) ?? EMPTY) {
+    const u = it.unit;
+    const rec = regular && battle.data.raw.chess?.[u.defId];
+    if (key === 'act1autochess_gar_eff_attrByBond' && rec?.charId && rec.charId === u.def.charId
+      && !u.def.standInFor && !u.def.diyFor && rec.garrisonIds?.includes(it.gid)) atDeploy.push(it);
+    else list.push(it);
+  }
+  if (atDeploy.length) {
+    const m = byUnit(atDeploy);
+    battle.on('deploy', ({ unit, move }) => {
+      if (move || !m.has(unit) || !S.onField(unit)) return;
+      for (const it of m.get(unit)) {
+        const k = stepsOf(battle, it);
+        if (k > 0) battle.addBuff(unit, { key: 'gar:' + it.gid, mods: attrMods(it.bb, k) });
+      }
+    });
+  }
   if (!list.length) return;
   const recompute = () => { for (const it of list) applyReader(battle, it); };
   recompute();
