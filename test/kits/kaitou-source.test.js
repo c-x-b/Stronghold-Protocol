@@ -219,8 +219,8 @@ test('a projectile from an earlier deployment cannot borrow the new deploymentâ€
       commandMarks: [{ id: 10, uid: 1, tag: 'eff_band12' }],
     }] });
     h.step(20);
-    // Keep the S1 bolt in flight across the next successful scan.
-    const e = h.target(true, skillIndex === 0 ? 6 : 5);
+    // Keep the bolt in flight across the next successful scan.
+    const e = h.target(true, 6);
     assert.ok(h.runUntil(() => h.attacks.length > 0, 1));
     assert.deepEqual(h.starts, [21]);
     assert.equal(h.attacks[0][1], skillIndex === 1);
@@ -266,7 +266,7 @@ test('the skill must still be active at impact on either side of its natural end
     assert.equal(h.sk.active, true);
     h.b.kill(first);
     // Condition on the remaining time. The duration clock is independent of the shot source.
-    const threshold = skillIndex === 0 ? stepsLeft / 30 : (stepsLeft + 0.1) / 30;
+    const threshold = stepsLeft / 30;
     assert.ok(h.runUntil(() => h.sk.timeLeft <= threshold, 36));
     const e = h.target();
     assert.ok(h.b.forceAttack(h.u, [e]));

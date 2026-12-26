@@ -9,13 +9,14 @@ import { descOf, extraTargets, kitSkills, posDur } from '../shared/version.js';
 const S1 = 'skchr_kaitou_1';
 const S2 = 'skchr_kaitou_2';
 const S1_MODE = { restart: true, baseTag: 'kaitou:normal', activeTag: 'kaitou:s1' };
+const S2_MODE = { restart: true, volleyTag: 'kaitou:s2' };
 const s1Source = (unit) => `${S1_MODE.activeTag}:${unit._lifeSeq}`;
 function oldShot(unit, tags) {
   return tags.some(t => typeof t === 'string'
     && (t.startsWith(S1_MODE.baseTag + ':') || t.startsWith(S1_MODE.activeTag + ':'))
     && !t.endsWith(':' + unit._lifeSeq));
 }
-const s2Source = (unit) => `kaitou:s2:${unit._lifeSeq}`;
+const s2Source = (unit) => `${S2_MODE.volleyTag}:${unit._lifeSeq}`;
 const BURST = ['burnBurst', 'neuralBurst', 'necrosisBurst', 'apoptosisBurst', 'erosionBurst', 'angerBurst'];
 const inApoptosis = (e) => !!e?.findBuff?.('apoptosisBurst');
 const anyBurst = (e) => BURST.some((k) => e.findBuff(k));
@@ -37,9 +38,7 @@ function kaitou(_bb, chess, def) {
         kind: 'duration', duration: posDur(rec),
         mods: { aspd: num(sbb.attack_speed) },
         targeting: extra > 0 ? { maxTargets: 1 + extra } : undefined,
-        onStart({ unit, skill }) {
-          if (ownS2 && unit.manualChecks && skill.targetingOverride()) skill.spec.attack = { tags: [s2Source(unit)] };
-        },
+        switchAttackMode: ownS2 && S2_MODE,
       };
     }
     return { kind: 'instant' };

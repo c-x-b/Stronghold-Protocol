@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { getVersionData, resetData } from '../../server/data.js';
 import { DataSource } from '../../server/sim/simdata.js';
 import { FIXED_STEP } from '../../server/sim/constants.js';
-import { allyWindup } from '../../server/sim/ai.js';
+import { allyWindup, effectiveProfile } from '../../server/sim/ai.js';
 import { setGameData } from '../../server/sim/content/support/index.js';
 import { makeBattle } from '../helpers/battleHarness.js';
 
@@ -98,8 +98,8 @@ test('a real ordinary bolt converts arts damage only if the listener is attached
 });
 
 test('a normal release before attachment survives, a pending one is cancelled on attachment', () => {
-  for (const start of [1, 2, 3, 4]) {
-    const h = field();
+  for (const skillIndex of [0, 1]) for (const start of [1, 2, 3, 4]) {
+    const h = field({ skillIndex });
     h.u.atkCd = start * h.b.dt; // isolate the requested swing start from empty searches
     h.until(start);
     h.target();
@@ -115,7 +115,7 @@ test('a normal release before attachment survives, a pending one is cancelled on
     h.until(35);
     assert.deepEqual(h.releases, due <= 22 ? [due] : []);
     assert.equal(h.impacts.length, h.releases.length);
-    assert.equal(h.buildup.length, h.releases.length);
+    assert.equal(h.buildup.length, skillIndex ? 0 : h.releases.length);
     h.check();
   }
 });
@@ -201,8 +201,10 @@ test('an actual second cast cannot reuse the previous listener or projectile mod
 });
 
 test('withdrawal, death, stop and a move before attachment respect the original lifetime', () => {
-  for (const action of ['withdraw', 'die', 'stop', 'relocate', 'moveRedeploy', 'recast']) {
-    const h = field();
+  for (const skillIndex of [0, 1]) for (const action of ['withdraw', 'die', 'stop', 'relocate', 'moveRedeploy', 'recast']) {
+    const h = field({ skillIndex });
+    const read = () => skillIndex ? h.u.s.aspd : h.u.s.atk;
+    const base = read(), boosted = skillIndex ? base + 55 : h.boosted;
     const { b, u, sk } = h;
     u.atkCd = 2;
     h.target();
@@ -221,10 +223,10 @@ test('withdrawal, death, stop and a move before attachment respect the original 
     h.step();
     const moved = action === 'relocate' || action === 'moveRedeploy';
     if (moved) assert.equal(u._lifeSeq, life);
-    assert.equal(u.s.atk, moved ? h.boosted : h.base);
+    assert.equal(read(), moved ? boosted : base);
     if (action === 'stop') assert.ok(u.atkCd > 0);
     h.step();
-    assert.equal(u.s.atk, moved || action === 'recast' ? h.boosted : h.base);
+    assert.equal(read(), moved || action === 'recast' ? boosted : base);
     h.check();
   }
 });
@@ -274,14 +276,53 @@ test('ordinary control interrupts a pending attack without detaching S1 or freez
   }
 });
 
-test('other releases, modes, boss rounds and S2 retain their original application step', () => {
-  for (const opts of [{ version: 'act3autochess@V3_1' }, { modeId: 'mode_multi_normal' }, { round: 14 }, { skillIndex: 1 }]) {
-    const h = field(opts);
+test('S2 attaches its speed and two-target attack after the object pass and expires on the fixed clock', () => {
+  for (const grade of grades) {
+    const h = field({ grade, skillIndex: 1 });
+    const { b, u, sk, normal, until } = h;
+    const aspd = u.s.aspd, duration = grade === 'a' ? 30 : 35;
+    const end = grade === 'a' ? 923 : 1073;
+    const mode = () => [u.s.aspd, effectiveProfile(u).maxTargets || 1];
+    const ordinary = [aspd, 1], active = [aspd + (grade === 'a' ? 55 : 75), 2];
+    h.target();
+    h.target();
+    u.atkCd = 2;
+    h.charge();
+    until(21);
+    const seen = [];
+    for (let i = 0; i < 3; i++) {
+      b.addProjectile({ from: u, to: { x: u.x + i + 0.5, y: u.y }, speed: 30, onHit: () => {
+        seen.push([b.tickCount, ...mode(), allyWindup(b, u)]);
+      } });
+    }
+    until(23);
+    assert.deepEqual(h.starts, [[21, h.base, normal, 0]]);
+    assert.deepEqual(seen, [[21, ...ordinary, normal], [22, ...ordinary, normal]]);
+    assert.deepEqual(mode(), active);
+    assert.equal(sk.timeLeft, duration);
+    h.step();
+    assert.deepEqual(seen[2].slice(0, 3), [23, ...active]);
+    assert.equal(sk.timeLeft, duration - FIXED_STEP);
+    assert.equal(u.swing.targets.length, 2);
+    until(end);
+    assert.deepEqual(mode(), active);
+    h.step();
+    assert.deepEqual(h.ends.map(e => e[0]), [end]);
+    assert.deepEqual(mode(), ordinary);
+    h.step();
+    assert.deepEqual(mode(), ordinary);
+    h.check();
+  }
+});
+
+test('other releases, modes, and boss rounds retain their original application step', () => {
+  for (const skillIndex of [0, 1]) for (const opts of [{ version: 'act3autochess@V3_1' }, { modeId: 'mode_multi_normal' }, { round: 14 }]) {
+    const h = field({ ...opts, skillIndex });
     h.target();
     h.charge();
     assert.ok(h.sk.activate('test'));
-    assert.equal(h.u.s.atk, opts.skillIndex ? h.base : h.boosted);
-    if (opts.skillIndex) assert.equal(h.sk.targetingOverride().maxTargets, 2);
+    assert.equal(h.u.s.atk, skillIndex ? h.base : h.boosted);
+    if (skillIndex) assert.equal(h.sk.targetingOverride().maxTargets, 2);
     h.check();
   }
 });

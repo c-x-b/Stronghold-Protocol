@@ -188,7 +188,9 @@ const seqsOf = (targets) => targets.map((t) => t.deploySeq);
 // Preserve the original profile identity for targeting and control checks.
 function projectileTag(u, prof) {
   const sk = u.skill, mode = sk?.spec?.switchAttackMode;
-  if (mode?.baseTag && u.manualChecks && prof === u.profile && prof.projectile === 'bolt') {
+  if (!mode || !u.manualChecks || prof.projectile !== 'bolt') return;
+  if (mode.volleyTag && prof.isSkill && sk.targetingOverride()) return `${mode.volleyTag}:${u._lifeSeq}`;
+  if (mode.baseTag && prof === u.profile) {
     return `${sk.active && !sk._modeChange ? mode.activeTag : mode.baseTag}:${u._lifeSeq}`;
   }
 }
