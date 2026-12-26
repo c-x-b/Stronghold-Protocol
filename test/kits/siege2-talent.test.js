@@ -87,3 +87,59 @@ test('outside regulation immunity still consumes the old first-hit marker', () =
     assert.deepEqual(events, []);
   }
 });
+
+test('Sigh protects Siege herself but only counts other occupants, including lions and shields', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, u } = field({ grade });
+    const { damage_resistance: dr, atk } = u.def.talents[0].bb;
+    const base = u.s.atk;
+    assert.equal(u.s.physTakenMul, 1 - dr);
+    assert.ok(!u.findBuff('siege2:kings'));
+    const lion = b.spawnToken(u, 'token_10040_siege2_vlion', 11, 4, {});
+    assert.equal(lion.s.physTakenMul, 1 - dr);
+    assert.equal(u.s.atk, base * (1 + atk));
+    const shield = b.spawnToken(u, 'token_10032_jesca2_jckshd', 11, 5, {});
+    assert.equal(shield.s.physTakenMul, 1 - dr);
+    assert.equal(u.s.atk, base * (1 + 2 * atk));
+    assert.ok(b.relocate(shield, 11, 7));
+    assert.equal(shield.s.physTakenMul, 1);
+    assert.equal(u.s.atk, base * (1 + atk));
+    b.retreat(lion);
+    assert.equal(u.s.atk, base);
+    assert.ok(!u.findBuff('siege2:kings'));
+    assert.ok(b.moveRedeploy(u, 10, 7));
+    assert.equal(shield.s.physTakenMul, 1 - dr);
+    assert.equal(u.s.atk, base * (1 + atk));
+    assert.ok(b.relocate(shield, 11, 4));
+    assert.equal(u.s.atk, base);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('Sigh switches coverage in the same step on move and loss of a source', () => {
+  const { b, unit, u } = field({ pair: true });
+  const second = unit(2);
+  const ally = b.spawnToken(second, 'token_10040_siege2_vlion', 11, 4, {});
+  const factor = 1 - u.def.talents[0].bb.damage_resistance;
+  assert.equal(ally.s.physTakenMul, factor);
+  assert.ok(b.relocate(second, 11, 7));
+  assert.equal(ally.findBuff('siege2:sigh').source, u);
+  assert.ok(b.relocate(second, 10, 5));
+  b.kill(u);
+  assert.equal(ally.findBuff('siege2:sigh').source, second);
+  assert.equal(ally.s.physTakenMul, factor);
+  assert.ok(b.relocate(second, 11, 7));
+  assert.equal(ally.s.physTakenMul, 1);
+  assert.ok(!second.findBuff('siege2:kings'));
+  assert.equal(b.errorCount, 0);
+});
+
+test('other waves keep the Sigh pulse', () => {
+  for (const opts of [{ version: 'act3autochess@V3_1' }, { round: 14 }]) {
+    const { b, u } = field(opts);
+    const lion = b.spawnToken(u, 'token_10040_siege2_vlion', 11, 4, {});
+    assert.equal(lion.s.physTakenMul, 1);
+    assert.ok(!u.findBuff('siege2:kings'));
+    assert.equal(b.errorCount, 0);
+  }
+});

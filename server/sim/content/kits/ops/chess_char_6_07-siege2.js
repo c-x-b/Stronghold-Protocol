@@ -1,6 +1,7 @@
 // server/sim/content/kits/ops/chess_char_6_07-siege2.js — 维娜·维多利亚 (char_1019_siege2) kit, tier 6.
 // Conventions of the tier-6 kits: ../shared/tier6.js; kit contract and rules: ../README.md.
 
+import { trackTileAura } from '../shared/tileAura.js';
 import { regulationWave } from '../../../battle/waveTiming.js';
 import {
   num, tbb, moduleBb, live, isElite, keyOf, onDefaultSkill, selectedSkill, batOf, skillGridOf, N4, freeTiles, aura,
@@ -104,6 +105,19 @@ function siege2(bb, chess, def) {
       } },
       { install(battle, unit) { // 诸王的叹息
         const dr = num(t0.damage_resistance), atk = num(t0.atk);
+        if (regular(battle, unit)) {
+          trackTileAura(battle, unit, 'siege2:sigh', dr, () => {
+            const others = battle.unitsInGrid(unit, tGrid, { side: 'ally' })
+              .filter(a => a !== unit && a.kind !== 'device' && battle.allySelectable(a, unit));
+            const bonus = atk * others.length;
+            const held = unit.findBuff('siege2:kings');
+            if (bonus && held?.mods.atkPct !== bonus) battle.addBuff(unit, { key: 'siege2:kings', mods: { atkPct: bonus } });
+            else if (!bonus && held) battle.removeBuff(unit, held);
+            // Siege herself receives protection but never supplies an attack stack.
+            return [unit, ...others];
+          }, { physTakenMul: 1 - dr });
+          return;
+        }
         aura(battle, unit, 0.25, () => {
           const allies = battle.unitsInGrid(unit, tGrid, { side: 'ally' }).filter((a) => a.kind !== 'device' && battle.allySelectable(a, unit));
           if (!allies.includes(unit)) allies.push(unit);
