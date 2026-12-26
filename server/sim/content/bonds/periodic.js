@@ -17,6 +17,7 @@ export function watchBond(battle, unit, period, fn, firstDelay = 0) {
     };
   }
   unit._bondPolls.entries.push({ timer, fn });
+  return timer;
 }
 
 // A verified ordinary holder owns its periodic effects for this deployment.
