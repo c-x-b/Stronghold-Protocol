@@ -52,13 +52,21 @@ function amiya3(_bb, chess, def) {
         targeting: { maxTargets: n },
         onStart({ battle, unit, skill }) {
           // The S2Attack clip has begun, after any lead. Its selector runs independently of the later volley.
-          if (regular(battle, unit) && skill.opening) boost(battle, unit, select(battle, unit).length);
+          const o = skill.opening;
+          if (!regular(battle, unit) || !o) return;
+          boost(battle, unit, select(battle, unit).length);
+          // S2Attack selects at the start of its own clip. Keep any supplied
+          // primary once, independent of the preceding ATK stack count.
+          o.aim = 'cast';
+          o.targets = [...new Set([...(o.targets ?? []), ...select(battle, unit)])];
+          o.targetLives = new Map(o.targets.map(t => [t, t.deploySeq]));
         },
-        onOpen({ battle, unit }) {
+        onOpen({ battle, unit, skill, targets }) {
           const scale = num(sbb.atk_scale, 1);
           let hit = 0;
-          for (const e of select(battle, unit)) {
-            if (!e.alive) continue;
+          const lives = skill.opening?.targetLives;
+          for (const e of lives ? targets : select(battle, unit)) {
+            if (!e.alive || (lives && lives.get(e) !== e.deploySeq)) continue;
             const dealt = battle.dealDamage({
               source: unit, target: e, amount: unit.s.atk * scale, type: 'arts',
               isAttack: true, isSkill: true, tags: ['amiya3:open'],

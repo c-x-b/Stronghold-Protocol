@@ -52,11 +52,9 @@ test('opening damage uses the prior stacks even when an enemy leaves or the hit 
   b.kill(leaving);
   const next = spawn();
   assert.ok(runUntil(() => hits.length > 0, 1.5));
-  assert.equal(hits.length, 2);
-  assert.equal(hits.find(c => c.target === guard).amount, 0);
-  const hit = hits.find(c => c.target === next);
-  assert.ok(Math.abs(hit.amount - u.s.atk * 1.55) < 1e-6);
-  assert.ok(next.findBuff('amiya3:s2') && next.findBuff('slow'));
+  assert.deepEqual(hits.map(c => c.target.id), [guard.id]);
+  assert.equal(hits[0].amount, 0);
+  assert.ok(!next.findBuff('amiya3:s2') && !next.findBuff('slow'));
   assert.equal(bonus(), 0.4);
   u.skill.end('test');
   assert.equal(bonus(), 0);
@@ -129,4 +127,42 @@ test('S2 loses its wind-up on stun, earlier modes keep ranged true damage', () =
     assert.equal(b.projectiles.list.length, round === 11 ? 0 : 1);
     assert.equal(b.errorCount, 0);
   }
+});
+
+test('S2Attack locks its full set separately from the five stack cap and never adds a late arrival', () => {
+  for (const count of [0, 1, 6]) {
+    const { u, spawn, start, hits, step, bonus } = field();
+    const initial = Array.from({ length: count }, () => spawn());
+    start();
+    const next = spawn();
+    step(36);
+    assert.equal(bonus(), Math.min(count, 5) * 0.2);
+    assert.deepEqual(hits.map(c => c.target.id), initial.map(t => t.id));
+    assert.ok(hits.every(h => Math.abs(h.amount - u.s.atk * 1.55) < 1e-6));
+    assert.ok(!next.findBuff('amiya3:s2'));
+  }
+});
+
+test('the opening selects after a lead and drops invalid or replaced targets without a refill', () => {
+  const { b, u, spawn, start, step, hits } = field();
+  u.skill.spec = { ...u.skill.spec, windup: 0.15 };
+  const replaced = spawn(), hidden = spawn();
+  start();
+  const valid = spawn();
+  step(7);
+  assert.equal(u.skill.opening.targets.length, 3);
+  replaced.deploySeq++;
+  b.addBuff(hidden, { key: 'gone', flags: { untargetable: true } });
+  spawn();
+  step(36);
+  assert.deepEqual(hits.map(c => c.target.id), [valid.id]);
+  assert.equal(b.errorCount, 0);
+});
+
+test('outside regulation the opening still scans at impact', () => {
+  const { start, spawn, step, hits } = field({ round: 14 });
+  start();
+  const late = spawn();
+  step(36);
+  assert.deepEqual(hits.map(c => c.target.id), [late.id]);
 });
