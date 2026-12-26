@@ -365,7 +365,7 @@ export class SkillRuntime {
     this._openingAspd = talent ? { ...talent, remaining: talent.interval } : null;
     this._openingMode = null;
     this._openingControlled = false;
-    this._interruptedSwing = false;
+    this._attackControlled = false;
     this._attackWaitTick = -1;
     this.active = false;
     this.pending = false;
@@ -672,12 +672,13 @@ export class SkillRuntime {
     if (buff.timeLeft <= 0) this.battle.removeBuff(this.unit, buff);
   }
 
-  // Sample the attack state before the holder's buffs tick. Leaving a control state
-  // takes its own update. A bolt already in flight belongs to neither transition.
-  _tickSwingControl() {
+  // Idle checks control before searching, just as Attack checks before releasing.
+  // Both run before the holder's buffs expire. The first update without control
+  // only returns to Idle, so neither search nor release can run on that update.
+  _tickAttackControl() {
     const u = this.unit;
     const held = u.buffs.find(({ status }) => status === 'stun' || status === 'freeze');
-    if (!this._interruptedSwing) {
+    if (!this._attackControlled) {
       if (!held) return;
       const d = u.def, swing = u.swing;
       if (!this.manual || this.noSkill || this.cast || this.pending || ((this.active || this._modeChange) && !this.inRestartingMode)
@@ -687,7 +688,7 @@ export class SkillRuntime {
       if (u.buffs.some(b => b !== held && (b.flags?.stun || b.flags?.sleep || b.flags?.exile || b.flags?.nightmare))) return;
       cutSwing(u); // preserve the running interval
     }
-    this._interruptedSwing = !!held;
+    this._attackControlled = !!held;
     this._attackWaitTick = this.battle.tickCount;
   }
 
