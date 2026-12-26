@@ -34,7 +34,7 @@ function field({ version = 'act3autochess@V3_1_1', reserve = true, marked = true
   const source = h.spawn('enemy_1046_agent', { pos: [10, 8] });
   const hit = (target = h.unit(1)) => b.dealDamage({ source, target, type: 'true', amount: 1 });
   assert.equal(b.errorCount, 0);
-  return { ...h, u: h.unit(1), hit, losses, deaths };
+  return { ...h, u: h.unit(1), source, hit, losses, deaths };
 }
 
 test('Breakaway ignores each devour loss, then answers the first enemy hit in the same tick', () => {
@@ -47,7 +47,8 @@ test('Breakaway ignores each devour loss, then answers the first enemy hit in th
     assert.deepEqual(deaths, []);
     if (reserve) assert.equal(unit(4).deployed, false);
     hit();
-    assert.equal(deaths.length, 1);
+    assert.equal(deaths.length, reserve ? 1 : 0);
+    if (!reserve) assert.ok(u.alive);
     if (reserve) {
       assert.equal(u.removed, true);
       assert.equal(unit(4).deployed, true);
@@ -82,4 +83,53 @@ test('only marked units answer ordinary hits, and only the verified loss bypasse
   for (const opts of [{ version: 'act3autochess@V3_1' }, { round: 14 }, { modeId: 'mode_multi' }, { kind: 'boss' }]) {
     assert.equal(field(opts).unit(4).deployed, true);
   }
+});
+
+test('a missing or invalid hand reserve preserves a nonlethal hit and the actual killer on lethal damage', () => {
+  for (const reserve of [false, true]) {
+    const { b, unit, u, source, hit, deaths } = field({ reserve, marks: 0, lethal: true });
+    if (reserve) unit(4).removed = true;
+    const hp = u.hp;
+    hit();
+    assert.equal(u.hp, hp - 1);
+    assert.deepEqual(deaths, []);
+    let killer;
+    b.on('death', c => { if (c.unit === u) killer = c.killer; });
+    b.dealDamage(source, u, { amount: u.hp + 1, type: 'true' });
+    assert.equal(deaths.length, 1);
+    assert.equal(killer?.id, source.id);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('a stale hit cannot switch a rebuilt card, and its next real hit uses the reserve just once', () => {
+  const { b, u, unit, hit, deaths } = field({ marks: 0 });
+  b.on('damaged', () => {
+    b.retreat(u);
+    assert.ok(b.redeploy(u, { free: true }));
+  }, { once: true });
+  hit();
+  assert.ok(u.alive && !unit(4).deployed);
+  hit();
+  assert.ok(u.removed && unit(4).deployed);
+  const seq = unit(4).deploySeq;
+  hit(unit(4));
+  assert.equal(unit(4).deploySeq, seq);
+  assert.equal(deaths.length, 2); // retreat and the one intentional knockout
+  assert.equal(b.errorCount, 0);
+});
+
+test('an ineligible hand does not spend the command before a later eligible hit, old rules stay immediate', () => {
+  const { b, u, unit, hit } = field({ marks: 0 });
+  unit(4).deferDeploy = false;
+  hit();
+  assert.ok(u.alive && !unit(4).deployed);
+  b.retreat(u);
+  assert.ok(b.redeploy(u, { free: true }));
+  unit(4).deferDeploy = true;
+  hit();
+  assert.ok(u.removed && unit(4).deployed);
+  const old = field({ round: 14, reserve: false, marks: 0 });
+  old.hit();
+  assert.equal(old.deaths.length, 1);
 });

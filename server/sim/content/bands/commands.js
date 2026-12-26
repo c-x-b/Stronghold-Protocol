@@ -76,13 +76,24 @@ const MARKS = {
     const unit = ps.units.find(u => u.uid === mark.uid && isOp(u));
     const reserve = ps.units.find(u => u.commandReserveFor === mark.uid);
     if (!unit) return;
+    const regular = regulationWave(battle) && !unit.def.diyFor && !unit.def.standInFor;
     let used = false;
+    // A damage callback can rebuild the same card before this late switch runs.
+    if (regular && !reserve) return;
+    const lives = regular ? new WeakMap() : null;
+    if (lives) battle.on('hit', ({ target, dmg }) => {
+      if (!used && target === unit) lives.set(dmg, unit._lifeSeq);
+    }, { priority: 100 });
     battle.on('damaged', c => {
       if (used || c.target !== unit || !(c.amount > 0)) return;
       // A direct skill cost changes HP without triggering damage taken.
       if (c.source === unit && unit.manualChecks && isHpLoss(c.dmg) && c.dmg.tags.includes('hpCost')) return;
       // Devour's FixedValueDamage skips modifier events, including damage taken.
       if (isHpLoss(c.dmg) && c.dmg.tags.includes('bond:egir:devour') && regulationWave(battle)) return;
+      // The input already selected a legal hand card. A failed precheck
+      // stops before marking or killing; actual deployment can still fail later.
+      if (regular && (!onField(unit) || !reserve.deferDeploy || !isOp(reserve) || reserve.removed
+        || reserve.deploySeq || (lives.has(c.dmg) && lives.get(c.dmg) !== unit._lifeSeq))) return;
       used = true;
       if (unit.alive) battle.kill(unit);
       if (!reserve) return;
