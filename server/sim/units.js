@@ -178,7 +178,8 @@ export class Unit {
     // PRTS 游戏数据基础 属性基本公式 A_f = F_t[(A + D_p)(1 + D_t) + F_p]: `atkFinal` / `hpFinal` are the 最终加算 (FINAL_ADDITION) —
     // added after the percentages, inside the Πmul (阿戈尔's devoured base ATK, DESIGN §24.7, and base HP, §37.555)
     const maxHp = Math.max(1, fin(((bHp + a('hpFlat')) * Math.max(0, 1 + a('hpPct')) + a('hpFinal')) * m('hpMul') * cm.hp, bHp));
-    const atk = Math.max(0, fin(((b.atk + a('atkFlat')) * Math.max(0, 1 + a('atkPct')) + a('atkFinal')) * m('atkMul') * cm.atk, fin(b.atk, 0)));
+    const ownAtk = (b.atk + a('atkFlat')) * Math.max(0, 1 + a('atkPct')) * m('atkPreFinalMul');
+    const atk = Math.max(0, fin((ownAtk + a('atkFinal')) * m('atkMul') * cm.atk, fin(b.atk, 0)));
     const def = Math.max(0, fin((b.def + a('defFlat')) * Math.max(0, 1 + a('defPct')) * m('defMul') * cm.def, fin(b.def, 0)));
     const res = clamp(fin((b.res + a('resFlat')) * m('resMul'), fin(b.res, 0)), 0, 100);
     const aspd = clamp(fin((b.aspd + a('aspd')) * m('aspdMul'), 100), ASPD_MIN, ASPD_MAX);

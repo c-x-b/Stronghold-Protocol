@@ -46,6 +46,7 @@
 
 import * as S from '../support/index.js';
 import { mitigate, attackInput } from '../../attack.js';
+import { regulationWave } from '../../battle/waveTiming.js';
 import { frontOf } from '../../dir.js';
 import { REGULATION_INSTALLERS, runChild, inGarrisonRange, grantBondRange } from './regulation.js';
 
@@ -529,7 +530,12 @@ const INSTALLERS = {
   GAIN_BUFF(battle, list) {
     for (const it of list) {
       const mods = {};
-      if (S.num(it.bb.atk, 0) > 0) mods.atkMul = S.num(it.bb.atk);
+      const atk = S.num(it.bb.atk, 0);
+      if (atk > 0) {
+        // Pith's normal trait does not amplify the attack inherited through Aegir.
+        if (it.gid === 'garrison_149_a' && regulationWave(battle)) mods.atkPreFinalMul = atk;
+        else mods.atkMul = atk;
+      }
       if (S.num(it.bb.max_hp, 0) > 0) mods.hpMul = S.num(it.bb.max_hp);
       if (S.num(it.bb.def, 0) > 0) mods.defMul = S.num(it.bb.def);
       S.passiveBuff(battle, it.unit, `gar:${it.gid}`, mods);
