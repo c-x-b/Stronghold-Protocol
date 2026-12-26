@@ -78,7 +78,7 @@ import { canTargetEnemy, enemyStealthed, extendedGrid } from '../../../targeting
 import { normDir, rotateOffset, localOrder, localBefore } from '../../../dir.js';
 import { bodyKeys, bodyInRange } from '../../../body.js';
 import { isHpLoss, reserveTransfer } from '../../../attack.js';
-import { BOSS_ROW_OFFSET } from '../../../constants.js';
+import { BOSS_ROW_OFFSET, FIXED_STEP } from '../../../constants.js';
 import { GEO } from '../../../../../shared/constants.js';
 import {
   num, bondRecord, playerBondRecord, buffParams, bondTier, bondLayers, isMember, isElite, isGroundOp, isRangedOp, onField, playerOps, passiveBuff,
@@ -224,16 +224,26 @@ const RAID_DURATION = new Set([
   'skchr_hodrer_3', 'skchr_demetr_2', 'skchr_nearl2_2', 'skchr_nearl2_3', 'skchr_surtr_2',
 ]);
 
-function installRaidSkill(battle, st) {
+function installRaidTimers(battle, st) {
   const holders = new Set();
   st.raidHolders = holders;
+  st.raidTimers = new Set();
   battle.on('deploy', ({ unit: u, move }) => {
     if (move || !st.members[ID.raid].has(u) || !u.manualChecks || !onField(u)) return;
     holders.delete(u);
+    st.raidTimers.delete(u);
     const skill = u.skill;
     const raw = battle.data.raw.chess?.[u.def.id];
-    if (!skill || !raw || raw.charId !== u.def.charId || u.def.standInFor || u.def.diyFor
-      || !raw.skills?.some(s => s.skillId === skill.id)) return;
+    const record = skill && raw?.skills?.find(s => s.skillId === skill.id);
+    if (!record || raw.charId !== u.def.charId || u.def.standInFor || u.def.diyFor) return;
+    // Raid and [attack] both wait 2 s, then check every 0.5 s on this deployment.
+    // AUTO can also create a separate [trig] on skill start. Leave that path unchanged.
+    if (record.skillType === 'MANUAL' || record.skillType === 'PASSIVE') {
+      st.raidTimers.add(u);
+      if (!u.s.flags.untargetable) watchBond(battle, u, 0.5, (unit, preparing) => {
+        if (!preparing && unit.skill === skill) raidPoll(battle, st, unit);
+      }, 2);
+    }
     // Ethan S1 only attaches EmptyAbility. It never casts.
     const passive = skill.id === 'skchr_ethan_1' && skill.kind === 'passive';
     if (!passive && !(skill.kind === 'duration' && RAID_DURATION.has(skill.id))) return;
@@ -506,22 +516,25 @@ function raidRefreshContact(battle, u) {
   }
 }
 
-function raidPoll(battle, st) {
+function raidPoll(battle, st, holder = null) {
   const bb = st.bb[ID.raid];
   const idle = num(bb.no_attack_duration, isFirstPeriod() ? Infinity : 10);
   // Ordinary and post-revive orders stay separate: one poll can hold a member of each.
   let plain = null, taunted = null;
-  for (const u of st.members[ID.raid]) {
+  for (const u of holder ? [holder] : st.members[ID.raid]) {
     if (!onField(u) || !u.canAct) continue;
     // Maintainer 2026-10-10: one fresh target check after revival when unblocked, even with enemies in attack range.
     // Ordinary later polls retain their original empty-range rule and distance order. A Raid jump cannot arm another check.
     const revived = u.mem.raidReviveSeq === u.deploySeq;
+    if (!holder && !revived && st.raidTimers?.has(u)) continue;
     if (revived) {
       u.mem.raidReviveSeq = 0;
       raidRefreshContact(battle, u);
     }
     if (revived && u.blocking.some((e) => e.alive && e.blockedBy === u)) continue;
-    const since = Math.max(u.lastAttackAt ?? -Infinity, u.deployedAt ?? -Infinity, u.mem[KEY.raid] ?? -Infinity);
+    const opening = holder && u._openingBlock?.deployment === u._lifeSeq && u._openingBlock.updates > 0;
+    const born = opening ? -u._openingBlock.updates * battle.dt : u.deployedAt;
+    const since = Math.max(u.lastAttackAt ?? -Infinity, born ?? -Infinity, u.mem[KEY.raid] ?? -Infinity);
     // 技能就绪: a charged skill, or a passive skill that is on (GitHub #49: skills.js `ready` is false for every passive,
     // so 缄默德克萨斯 / 宴 … only ever jumped on the idle trigger; the reporter's footage of the official game shows
     // 缄默德克萨斯 jumping within her passive's 10 s with no enemy in range). The engine keeps a passive on for the whole
@@ -533,7 +546,10 @@ function raidPoll(battle, st) {
     const sk = u.skill;
     const deploySkillOn = !!(sk && sk.active && (sk.kind === 'passive' || sk.spType === 'none'));
     const ready = !!(sk && !sk.noSkill && ((sk.ready && !(sk.active && sk.isTimed)) || deploySkillOn));
-    const idleOk = battle.time - since >= idle - 1e-9;
+    // [attacked] is a limited buff, not a periodic timer. Its remaining duration
+    // is still positive after 300 fixed steps, including updates in preparation.
+    const idleOk = holder ? Math.round((battle.time - since) / battle.dt) * FIXED_STEP >= idle
+      : battle.time - since >= idle - 1e-9;
     if (!(revived || ready || idleOk)) continue;
     // 「若范围内没有敌人」: a targetable enemy, or a 隐匿 ground one (the owner's decision of 2026-10-08, raidGroundEnemy)
     if (!revived && (battle.enemiesInKeys(u.rangeKeys || [], u, u.profile).length || raidStealthInRange(battle, u))) continue;
@@ -639,7 +655,7 @@ export function install(battle) {
     const raid = states.filter((st) => st.tiers[ID.raid] && st.members[ID.raid].size);
     if (raid.length) {
       if (regulationWave(battle)) for (const st of raid) {
-        if (playerBondRecord(battle, st.pid, ID.raid)?.effectId === 'bondeffect_raid') installRaidSkill(battle, st);
+        if (playerBondRecord(battle, st.pid, ID.raid)?.effectId === 'bondeffect_raid') installRaidTimers(battle, st);
       }
       battle.on('deploy', (c) => {
         const u = c.unit;

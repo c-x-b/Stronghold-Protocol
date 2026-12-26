@@ -150,8 +150,10 @@ export class BattleStatus {
           u.skill._tickAttackControl();
         }
         if (u._bondPolls) {
-          u._bondPolls.advance(false);
-          if (!u.alive || !u.deployed) continue;
+          // A Raid jump replaces the holder. Its new deployment starts updating next tick.
+          const holder = u._bondPolls;
+          holder.advance(false);
+          if (u._bondPolls !== holder || !u.alive || !u.deployed) continue;
         }
         const opening = u.skill?._openingMode || u.skill?._openingControlled || u.skill?._openingAspd;
         if (u.buffs.length || opening) {
