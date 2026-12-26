@@ -46,6 +46,7 @@ import {
   num, itemRecord, itemKeyOf, itemEffectKey, itemIdsWithEffect, isVersionData, gameData, buffsOf, isOp, onField, unitBonds,
   isMember, bondActive, activeBondIds, isGroundOp, frontTile, alliesAround, passiveBuff, fxOn, battleStore, contentInfo, itemsOf, directMods, bodyInRadius,
 } from '../support/index.js';
+import { watchBond } from '../bonds/periodic.js';
 import { regulationWave } from '../../battle/waveTiming.js';
 import { bodyInRange } from '../../body.js';
 import { mitigate, hasHp, periodicDamage, isHpLoss, damageAttackType } from '../../attack.js';
@@ -574,7 +575,7 @@ const BY_BUFF = {
   },
   // 灵巧涡轮手套: after deploy, +attack_speed ASPD per second, cap atk_speed_layer_max. Real HP damage removes the
   // effect for the rest of the current deployment (no rebuild until redeploy; 流失 is not 受到伤害).
-  // A lent copy does not tick: the official child buff is created only when autochess_share_equip_flag is not set.
+  // Only the owned POST_BORN child is modeled here. Shared equipment has a separate attach event.
   act3autochess_equip_acarm132_global_buff(battle, u, p, S) {
     if (S.lent) return;
     const step = num(p.attack_speed);
@@ -586,10 +587,16 @@ const BY_BUFF = {
       if (st.n > 0) S.buff(u, { key, mods: { aspd: step * st.n }, persist: true, allowDead: true, refresh: 'replace' });
       else battle.removeBuff(u, key);
     };
-    S.every(1, () => {
+    const personal = regulationWave(battle) && u.kind === 'op' && !u.form && !u.def.diyFor && !u.def.standInFor;
+    const tick = () => {
+      if (S.disposed || !onField(u) || st.broken || st.n >= cap) return;
+      st.n++;
+      apply();
+    };
+    if (!personal) S.every(1, () => {
       if (!onField(u)) return;
       if (u.deploySeq !== st.seq) { st.seq = u.deploySeq; st.n = 0; st.broken = false; }
-      if (!st.broken && st.n < cap) { st.n++; apply(); }
+      tick();
     });
     S.on('damaged', (c) => {
       if (c.target !== u || !(c.amount > 0) || isHpLoss(c.dmg) || st.broken) return;
@@ -598,7 +605,8 @@ const BY_BUFF = {
       apply();
     });
     S.on('deploy', (c) => {
-      if (c.unit !== u) return;
+      if (c.unit !== u || (personal && c.move)) return;
+      if (personal) watchBond(battle, u, 1, tick, 1);
       st.seq = u.deploySeq;
       st.n = 0;
       st.broken = false;
