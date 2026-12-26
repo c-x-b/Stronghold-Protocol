@@ -506,7 +506,7 @@ export default {
         const sid = unit.skill?.id;
         if (timedGift(battle, unit) && !unit.form) {
           const spec = unit.skill.spec;
-          unit.skill.spec = { ...spec, attack: { ...spec.attack, retargetAtStrike: true } };
+          unit.skill.spec = { ...spec, attack: { ...spec.attack, retargetAtStrike: true, includePrimary: true } };
           unit.profile.regularShot = {
             // S3's parabolic shot uses its horizontal speed on the planar map.
             charId: 'char_4244_tocka', normal: 10, skillId: S3, skill: 6,

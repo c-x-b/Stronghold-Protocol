@@ -183,6 +183,38 @@ test('S3 reselects through loss without exceeding four or firing while stunned',
   }
 });
 
+test('S3 preserves a living primary once after capping the release list', () => {
+  for (const grade of ['a', 'b']) for (const rank of [2, 5]) {
+    const { b, u, spawn, step, shots, check } = active({ grade });
+    const first = spawn(2);
+    step();
+    assert.equal(u.swing.targets[0], first);
+    const others = [2.05, 2.1, 2.15, 2.2].map(d => spawn(d));
+    for (const e of others.slice(0, rank - 1)) b.addBuff(e, { key: 'taunt', mods: { taunt: 2 } });
+    step(u.swing.wind);
+    const expected = rank === 5 ? [...others.slice(0, 3), first] : [others[0], first, others[1], others[2]];
+    assert.deepEqual(shots.list.map(p => p.target.id), expected.map(e => e.id));
+    check();
+  }
+});
+
+test('S3 restores a living primary outside the range but never a lost life', () => {
+  for (const exit of ['outside', 'alone', 'dead', 'replaced']) {
+    const { b, u, spawn, step, shots, check } = active();
+    const first = spawn(2);
+    step();
+    const wind = u.swing.wind;
+    first.x += 8;
+    if (exit === 'dead') b.kill(first);
+    if (exit === 'replaced') first.deploySeq++;
+    const other = exit === 'alone' ? null : spawn(2.1);
+    step(wind);
+    const expected = exit === 'dead' || exit === 'replaced' ? other : first;
+    assert.deepEqual(shots.list.map(p => p.target.id), [expected.id]);
+    check();
+  }
+});
+
 test('placing the trigger arms exactly the first ordinary shot after a dense S3 volley', () => {
   const { b, u, unit, spawn, hits, fly, shoot, check } = active({ units: [
     { uid: 1, row: 10, col: 3, dir: 'RIGHT', chessId: 'chess_char_5_25_a', skillIndex: 2 },
