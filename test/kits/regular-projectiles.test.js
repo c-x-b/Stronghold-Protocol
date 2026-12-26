@@ -185,3 +185,25 @@ test('Greyy Alter S2 checks motion on every pulse before damage or a slow roll',
     check();
   }
 });
+
+test('Haruka only launches the normal arts bolt for a real target and retains it during S2', () => {
+  for (const grade of ['a', 'b']) {
+    const { u, b, shoot, spawn, shots, fly, hits, runUntil, check } = field('6_11', { grade, skillIndex: 1 });
+    u.skill.opReadyAt = Infinity;
+    assert.ok(runUntil(() => u.findBuff('haruka:bubble'), 2));
+    assert.equal(shots.list.length, 0);
+    const e = spawn();
+    shoot(e);
+    assert.equal(shots.list[0].speed, 10);
+    fly(4);
+    u.skill.opReadyAt = 0;
+    assert.ok(u.skill.activate('test', { free: true }));
+    fly(4);
+    assert.equal(hits.length, 0);
+    fly();
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].dmg.type, 'arts');
+    assert.equal(b.errorCount, 0);
+    check();
+  }
+});

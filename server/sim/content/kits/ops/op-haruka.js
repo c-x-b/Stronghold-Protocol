@@ -168,7 +168,8 @@ export default {
     }
 
     return {
-      trait: atkTargets > 1 ? { maxTargets: atkTargets } : null,
+      trait: { regularShot: { charId: 'char_4202_haruka', normal: 10 },
+        ...(atkTargets > 1 && { maxTargets: atkTargets }) },
       skills: {
         // [ASSUMED] her skills' attacks heal: 白铁's 铁钳号 (禁疗, no patient) alone does not open them (skills.js allyTargetsOk)
         [S1]: { kind: 'duration', mods: { aspd: num(b1.attack_speed) }, attack: healAttack(healTargets), allyTargets: false },

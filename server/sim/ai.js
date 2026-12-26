@@ -671,11 +671,12 @@ export function performAttack(b, u, prof, targets, opts = null) {
     const info = { isSkill, index: i, attackId, fortressMelee: !!prof._fortressMelee, energy: i === 0 ? energy : 0 };
     const foe = t.side === 'enemy' || b.isAllyTarget(t);
     const modeSpeed = releaseSpeed && (!shotMode.accepts || shotMode.accepts(u, t)) ? releaseSpeed : undefined;
+    const shotFlight = modeSpeed ? { speed: modeSpeed } : flight;
     if (flight && foe && prof.projectile === 'boomerang') {
       throwBoomerang(b, u, prof, t, info);
-    } else if (flight && foe) {
+    } else if (shotFlight && foe) {
       const regularTrace = opts?.windup > 0 && u.skill?.usesManualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
-          && t.side === 'enemy' && flight.speed === 10 && !!u.skill.spec.regularTrace;
+          && t.side === 'enemy' && shotFlight.speed === 10 && !!u.skill.spec.regularTrace;
       if (opts?.attackPct != null) {
         // [ASSUMED] Keep a shell's roll through flight, using live stats while its original owner remains.
         info.atkSource = { life: u._lifeSeq, atk: u.readAttackWithBonus(opts.attackPct),
@@ -708,7 +709,7 @@ export function performAttack(b, u, prof, targets, opts = null) {
         opts.volley.followups.push(() => followup(b, u, shotProf, to));
       }
       // projectiles land even if the shooter died meanwhile (damage is credited to it)
-      b.addProjectile({ from: u, target: t, ...flight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
+      b.addProjectile({ from: u, target: t, ...shotFlight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
         regularTrace: regularTrace || scatter || !!modeSpeed,
         onHit: (c) => resolveHit(b, u, shotProf, c.target, info, c.x, c.y, scatter ? c.projectile : null) });
     } else if (opts?.volley && prof.followupDelay) {
