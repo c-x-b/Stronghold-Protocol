@@ -1185,6 +1185,7 @@ function moveAttracted(b, e, dt) {
 function openingSpeed(b, e, R, speed, budget) {
   const m = e._openingMotion, point = R.pts[0];
   if (m.tick !== b.tickCount || budget !== TICK || R.legIdx || R.ptIdx || !point ||
+    (e.def.rank === 'ELITE' && (e.form || e.isFlying || e.motion !== e.def.motion || e.s.moveSpeed !== e.base.moveSpeed)) ||
     m.x !== e.x || m.y !== e.y || (m.point && (m.point !== point || m.target !== speed))) {
     e._openingMotion = null;
     return speed;

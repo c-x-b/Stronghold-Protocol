@@ -80,7 +80,7 @@ test('steering force reaches 10 at 1.25 tiles per second and stays capped above 
 });
 
 test('a pause, displacement, speed change or checkpoint ends the straight prefix permanently', () => {
-  for (const key of [walker, 'enemy_1267_nhpbr_2', 'enemy_1197_sfshu']) for (const kind of ['pause', 'push', 'slow', 'wait', 'stun']) {
+  for (const key of [walker, 'enemy_1267_nhpbr_2', 'enemy_1197_sfshu', 'enemy_1254_lypa_2']) for (const kind of ['pause', 'push', 'slow', 'wait', 'stun']) {
     const route = flatRoutes()[0];
     if (kind === 'wait') route.checkpoints.push({ type: 'WAIT', time: 1 / 30 });
     const { b, e } = field({ key, route });
@@ -113,8 +113,8 @@ test('runtime summons, other records and fields keep their previous movement', (
   for (const opts of [{ version: 'act3autochess@V3_1' }, { modeId: 'mode_multi_normal' },
     { key, version: 'act3autochess@V3_1' }, { key, modeId: 'mode_multi_normal' }, { key, round: 14 },
     { key, tag: 'bounty' }, { key, enemyOverrides: { [key]: { stats: { moveSpeed: 1 } } } },
-    { key: 'enemy_1387_winshd' }, { key: 'enemy_1254_lypa_2' }, { key: 'enemy_1169_duphlx_2' },
-    { round: 14 }, { key: 'enemy_1005_yokai' }, { key: 'enemy_1292_duskld' }, { tag: 'bounty' }]) {
+    { key: 'enemy_1191_krgrg_2' }, { key: 'enemy_1254_lypa_2', round: 14 }, { key: 'enemy_1169_duphlx_2' },
+    { round: 14 }, { key: 'enemy_1005_yokai' }, { key: 'enemy_1292_duskld', tag: 'bounty' }, { tag: 'bounty' }]) {
     const { b, e } = field(opts);
     const x = e.x;
     b.step();
@@ -182,4 +182,55 @@ test('normal ground units read the wave multiplier once at the start of a straig
     close(10 - e.x, e.def.moveSpeed * 0.75 * 8 * h * h);
     assert.equal(b.errorCount, 0);
   }
+});
+
+test('verified elite first lives steer only on the opening ground segment with their kit enabled', () => {
+  for (const [id, target] of [
+    ['1254_lypa_2', 0.6], ['1387_winshd', 0.25], ['1362_dfat', 0.35], ['1362_dfat_2', 0.35],
+    ['1118_lidbox_2', 0.8], ['1010_demon', 0.425], ['1010_demon_2', 0.425],
+    ['1191_krgrg', 0.35], ['1292_duskld', 0.25],
+  ]) {
+    const key = 'enemy_' + id;
+    const { b, e } = field({ key, content: 'full' });
+    assert.equal(e.def.rank, 'ELITE');
+    let v = 0, x = 10;
+    for (let n = 1; n <= 30; n++) {
+      v += (target - v) * 8 * h;
+      x -= v * h;
+      b.step();
+      close(e.x, x, 1e-7);
+    }
+    const child = b.spawnEnemy(key, { route: flatRoutes()[0], inTotal: true });
+    assert.equal(child._openingMotion, undefined);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('elite steering does not transfer to a new form or a different initial movement mode', () => {
+  for (const kind of ['mode', 'speed', 'form', 'route']) {
+    const { b, e } = field({ key: 'enemy_1292_duskld', content: 'full' });
+    if (kind === 'mode') e.motion = 'FLY';
+    if (kind === 'speed') b.addBuff(e, { key: 'haste', mods: { moveMul: 1.5 } });
+    if (kind === 'form') e.form = 'revived';
+    if (kind === 'route') {
+      b.step();
+      e.route.pts = null;
+    }
+    const x = e.x;
+    b.step();
+    close(x - e.x, e.s.moveSpeed / 60);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('an elite Ember knocked out before moving cannot start a second acceleration', () => {
+  const { b, e } = field({ key: 'enemy_1292_duskld', content: 'full' });
+  b.kill(e);
+  assert.equal(e.form, 'husk');
+  for (let i = 0; i < 400 && e.form === 'husk'; i++) b.step();
+  assert.equal(e.form, 'revived');
+  const x = e.x;
+  b.step();
+  close(x - e.x, e.s.moveSpeed / 60);
+  assert.equal(b.errorCount, 0);
 });

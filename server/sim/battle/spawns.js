@@ -29,6 +29,12 @@ const STEERING_FROM_REST = new Set([
   'enemy_1361_dthrow', 'enemy_10031_cnvsld',
 ]);
 
+// Only these first-life elite prefabs share the verified ground steering settings.
+const ELITE_STEERING_FROM_REST = new Set([
+  'enemy_1254_lypa_2', 'enemy_1387_winshd', 'enemy_1362_dfat', 'enemy_1362_dfat_2',
+  'enemy_1118_lidbox_2', 'enemy_1010_demon', 'enemy_1010_demon_2', 'enemy_1191_krgrg', 'enemy_1292_duskld',
+]);
+
 // Default MeleeAttack with the same Attack key for duration and playback.
 const EMBER_HITS = new Map([
   ['enemy_1288_duskls', 0.533], ['enemy_1288_duskls_2', 0.533], ['enemy_1292_duskld', 0.467],
@@ -221,7 +227,10 @@ export class BattleSpawns {
         e._attackEntrySpeed = 1.4;
       }
       if (isPlainMelee(def)) e._lockBlockerLife = true;
-      if (opts.bornTicks === 1 && def.rank === 'NORMAL' && def.motion === 'WALK' && STEERING_FROM_REST.has(def.key)) {
+      if (opts.bornTicks === 1 && def.motion === 'WALK' && (
+        (def.rank === 'NORMAL' && STEERING_FROM_REST.has(def.key)) ||
+        (def.rank === 'ELITE' && !opts.def && def.raw.spine === def.key && ELITE_STEERING_FROM_REST.has(def.key))
+      )) {
         e._openingMotion = { tick: e.bornUntilTick + 1, x: e.x, y: e.y, point: null, target: 0, speed: 0 };
       }
     }
