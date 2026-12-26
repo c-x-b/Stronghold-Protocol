@@ -290,6 +290,39 @@ function suntSpCost(u, bb) {
 // =====================================================================================================================
 // 灵巧 aura
 
+// x-4 includes the center and eight neighbors. x-5 omits diagonals.
+// Opening pieces have board positions even before their deployment turn.
+function skillfulRange(battle, st, u) {
+  let diagonal = false;
+  for (const m of st.members[ID.skillful]) {
+    let r, c;
+    if (onField(m)) { r = m.tileR; c = m.tileC; }
+    else if (!m.deploySeq && m.commandReserveFor == null && !m.removed) { r = m.homeR; c = m.homeC; }
+    else if (m.removeReason === 'killed' && battle.isDown(m)) [r, c] = battle.restTile(m);
+    else continue;
+    const dr = Math.abs(r - u.tileR), dc = Math.abs(c - u.tileC);
+    if (dr + dc <= 1) return 'normal';
+    if (dr === 1 && dc === 1) diagonal = true;
+  }
+  return diagonal ? 'diagonal' : null;
+}
+
+function startSkillful(battle, st, u) {
+  if (!st.skillfulRanges || !u.manualChecks || !onField(u) || !u.def.charId || u.def.standInFor || u.def.diyFor || u.commandReserveFor != null) return;
+  const range = skillfulRange(battle, st, u);
+  if (!range) return;
+  st.skillfulRanges.set(u, range);
+  if (u.s.flags.untargetable) return;
+  const bb = st.bb[ID.skillful];
+  watchBond(battle, u, 0.3, () => {
+    if (!st.skillfulRanges.has(u)) return;
+    const lv = L(battle, st, ID.skillful);
+    if (range === 'diagonal' && lv < num(bb.power_bond_stack_cnt, Infinity)) return;
+    const aspd = num(bb.base_attack_speed) + num(bb.attack_speed_per_stack) * lv;
+    if (u.findBuff(KEY.skillful)?.mods.aspd !== aspd) battle.addBuff(u, { key: KEY.skillful, mods: { aspd } });
+  }, 0.3);
+}
+
 function updateAura(battle, st) {
   const mods = st.auraMods;
   if (!mods) return;
@@ -306,6 +339,15 @@ function updateAura(battle, st) {
     for (const [dr, dc] of offs) {
       const a = battle.unitAt(r + dr, c + dc);
       if (a && a.kind === 'op' && a.ownerId === st.pid && onField(a)) next.add(a);
+    }
+  }
+  // No verified reattachment rule for changes of position. Hand changed
+  // coverage back to the existing spatial aura until the next deployment.
+  if (st.skillfulRanges) for (const [u, range] of st.skillfulRanges) {
+    if (onField(u) && range === skillfulRange(battle, st, u)) next.delete(u);
+    else {
+      st.skillfulRanges.delete(u);
+      battle.removeBuff(u, KEY.skillful);
     }
   }
   const cur = st.aura ?? (st.aura = new Set());
@@ -578,7 +620,16 @@ export function install(battle) {
     const aura = states.filter((st) => st.tiers[ID.skillful]);
     const refresh = (pid) => { for (const st of aura) if (pid == null || st.pid === pid) updateAura(battle, st); };
     battle.on('battleStart', () => refresh(null));
-    battle.on('deploy', (c) => { if (c.unit && c.unit.kind === 'op' && byPid[c.unit.ownerId]?.tiers[ID.skillful]) refresh(c.unit.ownerId); });
+    if (regulationWave(battle)) for (const st of aura) {
+      if (playerBondRecord(battle, st.pid, ID.skillful)?.effectId === 'bondeffect_skillful') st.skillfulRanges = new Map();
+    }
+    battle.on('deploy', ({ unit: u, move }) => {
+      if (u?.kind !== 'op') return;
+      const st = byPid[u.ownerId];
+      if (!st?.tiers[ID.skillful]) return;
+      if (!move) startSkillful(battle, st, u);
+      updateAura(battle, st);
+    });
     battle.on('death', (c) => { if (c.unit && c.unit.kind === 'op' && byPid[c.unit.ownerId]?.tiers[ID.skillful]) refresh(c.unit.ownerId); });
     battle.every(AURA_POLL, () => refresh(null));
   }
