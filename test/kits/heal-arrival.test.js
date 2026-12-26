@@ -123,3 +123,80 @@ test('Turdus retains only the stored primary heal after losing the original cast
   assert.equal(a.findBuff('turdus:camou'), null);
   check();
 });
+
+test('Haruka S2 patients trigger their own splash on arrival, including at full HP and on the endless cast', () => {
+  for (const endless of [false, true]) {
+    const { b, u, a, other, heals, shoot, fly, shots, spawn, runUntil, check } = field('6_11', { distance: 2, grade: 'b' });
+    if (endless) {
+      assert.ok(u.skill.activate('test', { free: true }));
+      assert.ok(runUntil(() => u.skill.attackOverride()?.heal, 2));
+      u.skill.end('test');
+    }
+    assert.ok(u.skill.activate('test', { free: true }));
+    assert.ok(runUntil(() => u.skill.attackOverride()?.heal, 2));
+    assert.equal(u.mem.harukaS2Endless, endless);
+    const foe = spawn('enemy_1046_agent', { pos: [10, 5], mods: { hpMul: 100, speedMul: 0 } });
+    const targets = [];
+    b.on('damaged', c => { if (c.dmg.tags.includes('haruka:s2')) targets.push(c.target.id); });
+    a.hp /= 2;
+    other.hp /= 2;
+    shoot();
+    a.hp = a.s.maxHp;
+    assert.deepEqual(shots.list.map(p => [p.target.uid, p.speed]), [[2, 10], [3, 10]]);
+    assert.ok(a.findBuff('haruka:bubble') || other.findBuff('haruka:bubble'));
+    fly(5);
+    assert.deepEqual(heals, []);
+    assert.deepEqual(targets, []);
+    fly();
+    assert.deepEqual(heals.map(h => h[0]), [2]);
+    assert.deepEqual(targets, [foe.id]);
+    fly();
+    assert.deepEqual(heals.map(h => h[0]), [2, 3]);
+    assert.deepEqual(targets, [foe.id, foe.id]);
+    check();
+  }
+});
+
+test('Haruka S2 checks the original patient on arrival and uses current skill eligibility for splash', () => {
+  for (const change of ['move', 'replace', 'noHeal', 'end', 'source']) {
+    const { b, u, a, shoot, fly, shots, spawn, runUntil, check } = field('6_11');
+    const foe = spawn('enemy_1046_agent', { pos: [10, 6], mods: { hpMul: 100, speedMul: 0 } });
+    const initial = foe.hp;
+    assert.ok(u.skill.activate('test', { free: true }));
+    assert.ok(runUntil(() => u.skill.attackOverride()?.heal, 2));
+    shoot(a);
+    if (change === 'move') a.x += 2;
+    if (change === 'noHeal') b.applyStatus(a, 'noHeal', { duration: 1 });
+    if (change === 'end') u.skill.end('test');
+    if (change === 'replace' || change === 'source') {
+      const x = change === 'replace' ? a : u;
+      b.retreat(x);
+      assert.ok(b.redeploy(x));
+    }
+    a.hp /= 2;
+    const hp = a.hp;
+    fly(10);
+    if (change === 'move') {
+      assert.equal(a.hp, hp);
+      assert.equal(shots.list.length, 1);
+      fly(6);
+    }
+    assert.equal(a.hp > hp, !['replace', 'noHeal'].includes(change));
+    assert.equal(foe.hp, initial);
+    check();
+  }
+});
+
+test('Haruka S2 remains immediate outside the regular rules', () => {
+  for (const opts of [{ version: 'act3autochess@V3_1' }, { round: 14 }, { modeId: 'mode_multi_normal' }]) {
+    const { u, a, shoot, shots, runUntil, check } = field('6_11', opts);
+    a.hp /= 2;
+    const hp = a.hp;
+    assert.ok(u.skill.activate('test', { free: true }));
+    assert.ok(runUntil(() => u.skill.attackOverride()?.heal, 2));
+    shoot(a);
+    assert.ok(a.hp > hp);
+    assert.equal(shots.list.length, 0);
+    check();
+  }
+});

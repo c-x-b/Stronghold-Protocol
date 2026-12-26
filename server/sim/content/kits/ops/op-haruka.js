@@ -174,7 +174,15 @@ export default {
         // [ASSUMED] her skills' attacks heal: 白铁's 铁钳号 (禁疗, no patient) alone does not open them (skills.js allyTargetsOk)
         [S1]: { kind: 'duration', mods: { aspd: num(b1.attack_speed) }, attack: healAttack(healTargets), allyTargets: false },
         [S2]: {
-          kind: 'duration', attack: healAttack(healTargets + Math.max(0, Math.floor(num(b2['attack@max_target_heal_add'])))), allyTargets: false,
+          kind: 'duration', allyTargets: false,
+          attack: {
+            ...healAttack(healTargets + Math.max(0, Math.floor(num(b2['attack@max_target_heal_add'])))),
+            regularHeal: {
+              speed: 10,
+              accepts: u => u.manualChecks && u.def.charId === 'char_4202_haruka' && u.skill?.id === S2
+                && !u.form && !u.def.diyFor && !u.def.standInFor,
+            },
+          },
           onStart({ battle, unit }) {
             unit.mem.harukaS2Uses = (unit.mem.harukaS2Uses ?? 0) + 1;
             unit.mem.harukaS2Endless = unit.mem.harukaS2Uses >= 2;
