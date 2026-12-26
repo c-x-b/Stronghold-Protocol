@@ -25,6 +25,12 @@ const fin = (v, d) => (Number.isFinite(v) ? v : d);
 const spRate = (base, add, mul) => Math.max(0, fin((base.spRecovery + (add.spRecoveryFlat ?? 0)) * (mul.spRecoveryMul ?? 1), 0));
 const blockCount = (base, add) => Math.max(0, fin(Math.round(base.blockCnt + (add.blockCnt ?? 0)), 0));
 
+// A bonus for a single shot joins the ordinary ATK percentage pool, before final additions.
+function attackStat(base, add, mul, cm, bonus = 0) {
+  const ownAtk = (base.atk + (add.atkFlat ?? 0)) * Math.max(0, 1 + (add.atkPct ?? 0) + bonus) * (mul.atkPreFinalMul ?? 1);
+  return Math.max(0, fin((ownAtk + (add.atkFinal ?? 0)) * (mul.atkMul ?? 1) * cm.atk, fin(base.atk, 0)));
+}
+
 /**
  * An attack interval in whole frames of the 30 Hz battle (header: 四舍五入 to the nearest frame, at least one). The
  * 1e-7 keeps a half frame computed as x.4999999… in floating point a half (1.3 s at ASPD 120 = 32.5 frames → 33).
@@ -174,6 +180,12 @@ export class Unit {
   get maxHp() { return this.s.maxHp; }
   get atk() { return this.s.atk; }
 
+  readAttackWithBonus(bonus) {
+    if (!bonus) return this.s.atk;
+    const { add, mul } = aggregateMods(this.buffs);
+    return attackStat(this.base, add, mul, this.cultMul || NO_MUL, bonus);
+  }
+
   // A rate notification must not resolve a pending max-HP change by reading this.s.
   readSpStats() {
     const { add, mul, flags } = aggregateMods(this.buffs);
@@ -211,8 +223,7 @@ export class Unit {
     // PRTS 游戏数据基础 属性基本公式 A_f = F_t[(A + D_p)(1 + D_t) + F_p]: `atkFinal` / `hpFinal` are the 最终加算 (FINAL_ADDITION) —
     // added after the percentages, inside the Πmul (阿戈尔's devoured base ATK, DESIGN §24.7, and base HP, §37.555)
     const maxHp = Math.max(1, fin(((bHp + a('hpFlat')) * Math.max(0, 1 + a('hpPct')) + a('hpFinal')) * m('hpMul') * cm.hp, bHp));
-    const ownAtk = (b.atk + a('atkFlat')) * Math.max(0, 1 + a('atkPct')) * m('atkPreFinalMul');
-    const atk = Math.max(0, fin((ownAtk + a('atkFinal')) * m('atkMul') * cm.atk, fin(b.atk, 0)));
+    const atk = attackStat(b, add, mul, cm);
     const def = Math.max(0, fin((b.def + a('defFlat')) * Math.max(0, 1 + a('defPct')) * m('defMul') * cm.def, fin(b.def, 0)));
     const res = clamp(fin((b.res + a('resFlat')) * m('resMul'), fin(b.res, 0)), 0, 100);
     const aspd = clamp(fin((b.aspd + a('aspd')) * m('aspdMul'), 100), ASPD_MIN, ASPD_MAX);

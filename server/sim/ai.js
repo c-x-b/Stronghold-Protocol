@@ -217,7 +217,7 @@ function strikeIfDue(b, u) {
   let targets = known ? c.late === 1 : prof.rangeAoe || prof.allInRange;
   targets = targets ? acquireTargets(b, u, prof) : sw.targets.filter((t, i) => t.deploySeq === sw.seqs[i] && stillLocked(b, u, prof, t));
   if (!targets.length && c?.late === 2) targets = acquireTargets(b, u, prof);
-  if (targets.length) performAttack(b, u, prof, targets, { windup: sw.wind * TICK, clip: c, projectileTag: sw.projectileTag });
+  if (targets.length) performAttack(b, u, prof, targets, { windup: sw.wind * TICK, clip: c, attackPct: sw.attackPct, projectileTag: sw.projectileTag });
   else if (!c?.empty) { leaveAttack(u); u.atkCd = 0; }
   return true;
 }
@@ -328,6 +328,9 @@ export function updateAlly(b, u, _dt, resuming = false) {
     if (b._coroTasks && u.manualChecks) u.swing.coroOrder = ++b._coroTasks.seq;
     const tag = projectileTag(u, prof);
     if (tag) u.swing.projectileTag = tag;
+    // A cancelled swing still consumes its draw. Zero prevents a second roll on impact.
+    const roll = prof.attackPctRoll;
+    if (roll && u.manualChecks && !u.form) u.swing.attackPct = Math.fround(b.rng()) <= roll.threshold ? roll.bonus : 0;
     swingStarts(b, u, targets, shotKind(prof, flightOf(prof, clip)), plan.wind);
   }
 }
@@ -595,7 +598,11 @@ export function performAttack(b, u, prof, targets, opts = null) {
     } else if (flight && foe) {
       const regularTrace = opts?.windup > 0 && u.skill?.usesManualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
           && t.side === 'enemy' && flight.speed === 10 && !!u.skill.spec.regularTrace;
-      if (regularTrace && prof.dmgType === 'arts' && u.skill.spec.switchAttackMode?.cacheBoltAtk) {
+      if (opts?.attackPct != null) {
+        // [ASSUMED] Keep a shell's roll through flight, using live stats while its original owner remains.
+        info.atkSource = { life: u._lifeSeq, atk: u.readAttackWithBonus(opts.attackPct),
+          bonus: opts.attackPct, tag: prof.attackPctRoll.tag };
+      } else if (regularTrace && prof.dmgType === 'arts' && u.skill.spec.switchAttackMode?.cacheBoltAtk) {
         info.atkSource = { life: u._lifeSeq, atk: u.s.atk };
       }
       const shotProf = tag ? { ...prof, tags: [...(prof.tags || []), tag] } : prof;
@@ -660,7 +667,8 @@ export function resolveHit(b, u, prof, target, info, x, y) {
   // A redeployed caster reuses the unit object. Movement and skill expiry
   // keep the original lifetime, so these bolts still read live ATK then.
   const source = info.atkSource;
-  const atk = source && source.life !== u._lifeSeq ? source.atk : u.s.atk;
+  const atk = source && source.life !== u._lifeSeq ? source.atk
+    : source?.bonus ? u.readAttackWithBonus(source.bonus) : u.s.atk;
   const scale = (prof.atkScale ?? 1) * u.s.atkScaleMul;
   let dealtTotal = 0;
   const baseType = prof.dmgType === 'heal' || prof.dmgType === 'none' ? 'phys' : prof.dmgType;
@@ -704,6 +712,7 @@ export function resolveHit(b, u, prof, target, info, x, y) {
     for (let h = 0; h < hits && target.alive; h++) { // loop-cap: hits ≤ PLUGIN_TIMES_MAX
       const d = { amount: atk * scale * mulT * (attachedFunnel ? funnelMul : 1), type: baseType,
         isAttack: !attachedFunnel, isSkill: info.isSkill, tags: attachedFunnel ? [...(prof.tags || []), 'addition', 'funnel'] : (prof.tags || []), attackId };
+      if (source?.tag) d.tags = [...d.tags, source.tag];
       if (split != null) { d.mul = split; if (h > 0) d.noSp = true; }
       dealtMain += b.dealDamage(u, target, d);
     }
@@ -721,7 +730,9 @@ export function resolveHit(b, u, prof, target, info, x, y) {
       if (prof.groundOnly && e.isFlying) continue;
       if (!prof.canHitFly && e.isFlying && !prof.splashHitsFly) continue;
       if (e.s.flags.untargetable) continue;
-      const d = b.dealDamage(u, e, { amount: atk * scale * sc * skillMul, type: baseType, isAttack: true, isSplash: true, isSkill: info.isSkill, attackId });
+      const splash = { amount: atk * scale * sc * skillMul, type: baseType, isAttack: true, isSplash: true, isSkill: info.isSkill, attackId };
+      if (source?.tag) splash.tags = [source.tag];
+      const d = b.dealDamage(u, e, splash);
       dealtTotal += d;
       if (each) each(e, d, 'splash');
     }
