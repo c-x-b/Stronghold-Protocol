@@ -689,8 +689,7 @@ const BY_BUFF = {
     if (!sources.has(S.tag)) sources.set(S.tag, new Map());
     const got = sources.get(S.tag);
     const player = () => battle.getPlayer(u.ownerId);
-    onDamageEnemies(S, u, (_t, c) => {
-      if (isProc(c.dmg)) return;
+    const gain = () => {
       const ps = player();
       if (!ps || !ps.bonds) return;
       for (const id of unitBonds(u)) {
@@ -703,7 +702,13 @@ const BY_BUFF = {
         const actual = battle.addTempLayers(u.ownerId, id, n);
         got.set(id, have + actual);
       }
-    });
+    };
+    if (ownedRegular(battle, u, S)) {
+      // FilterDamageModifer rejects cancelled outputs, before injury and absorption.
+      S.on('damageOutput', ({ source, target, dmg }) => {
+        if (source === u && target?.side === 'enemy' && !dmg.cancel && dmg.type !== 'element' && !isHpLoss(dmg)) gain();
+      });
+    } else onDamageEnemies(S, u, (_t, c) => { if (!isProc(c.dmg)) gain(); });
     // Disposing the scope only unsubscribes future damage triggers. Earned layers belong to the round pool.
   },
   // 伊比利亚骨刺刀: each non-proc damage also deals 1 + double_damage arts hits of atk_scale × ATK. Not bond-gated.

@@ -296,3 +296,71 @@ test('outside regulation the electric hammer retains its post-damage condition',
     assert.equal(draws(), 1);
   }
 });
+
+function supplement({ grade = 'a', lent = false, second = true, ...opts } = {}) {
+  const item = 'chess_item_3_13_e_' + grade;
+  const h = field('3_13', { grade, lent, units: [{ uid: 1, row: 10, col: 3, chessId: 'chess_char_1_06_a',
+    skillIndex: 1, items: lent ? [] : [item] }], bonds: {
+    kjeragShip: { count: 3, active: true, tier: 1, layers: 5 },
+    steadShip: { count: second ? 3 : 0, active: second, tier: second ? 1 : 0, layers: 0 },
+  }, ...opts });
+  const layers = () => ['kjeragShip', 'steadShip'].map(key => h.b.tempLayers(h.u.ownerId, key));
+  return { ...h, layers };
+}
+
+test('Supplement counts each output before injury, including lethal, absorbed and item damage', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, u, enemy, layers, hit, check } = supplement({ grade });
+    const amount = grade === 'a' ? 1 : 2;
+    const e = enemy(), other = enemy(7);
+    const observed = [];
+    b.on('damageBeforeApply', c => { if (c.source === u) observed.push(layers()); });
+    hit(e, e.hp + 1);
+    assert.ok(!e.alive);
+    b.addBuff(other, { key: 'shield', shieldHits: 1 });
+    assert.equal(hit(other), 0);
+    b.dealDamage(u, other, { amount: 1, type: 'true', tags: ['item'] });
+    assert.deepEqual(observed, [1, 2, 3].map(n => [n * amount, n * amount]));
+    for (let i = 0; i < 14; i++) hit(other);
+    assert.deepEqual(layers(), [12 * amount, 12 * amount]);
+    assert.equal(b.getPlayer(u.ownerId).bonds.kjeragShip.layers, 5);
+    check();
+  }
+});
+
+test('Supplement excludes cancellation, gauges, HP loss, source credit alone and inactive bonds', () => {
+  const { b, u, grant, enemy, layers, hit, check } = supplement({ second: false });
+  const e = enemy();
+  b.on('damageOutput', ({ dmg }) => { dmg.cancel = true; }, { once: true, priority: 100 });
+  hit(e);
+  b.dealDamage(u, e, { amount: 1, type: 'element', element: 'burn' });
+  b.dealHPLose({ source: u, target: e, amount: 1, type: 'true' });
+  b.dealDamage(u, e, { amount: 1, type: 'true', sourceless: true });
+  assert.deepEqual(layers(), [0, 0]);
+  hit(e);
+  grant.dispose();
+  hit(e);
+  assert.deepEqual(layers(), [1, 0]);
+  check();
+});
+
+test('a lent Supplement and previous rules still require surviving enemy HP loss', () => {
+  for (const opts of [{ lent: true }, { round: 14 }, { version: 'act3autochess@V3_1' }]) {
+    const { enemy, hit, layers, check } = supplement(opts);
+    const e = enemy();
+    hit(e, e.hp + 1);
+    assert.deepEqual(layers(), [0, 0]);
+    hit(enemy(7));
+    assert.deepEqual(layers(), [1, 1]);
+    check();
+  }
+});
+
+test('Supplement observes two victims of one attack independently', () => {
+  const { b, u, enemy, layers, check } = supplement();
+  for (const target of [enemy(), enemy(7)]) {
+    b.dealDamage(u, target, { amount: 1, type: 'true', isAttack: true, attackId: 10 });
+  }
+  assert.deepEqual(layers(), [2, 2]);
+  check();
+});
