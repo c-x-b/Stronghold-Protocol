@@ -46,8 +46,11 @@
 // Melee, ground-only (data canHitFly false: no anti-air); ground enemies target her normally (no 起飞 / 迷彩 / 隐匿).
 
 import { num, talentBb, skillRec, up, alliesInGridOf } from '../shared/tier1.js';
+import { isHpLoss } from '../../../attack.js';
 import { frontOf } from '../../../dir.js';
 
+const regular = unit => unit.manualChecks && unit.def.charId === 'char_485_pallas'
+  && !unit.def.standInFor && !unit.def.diyFor && !unit.form;
 const S1 = 'skchr_pallas_1';
 const S2 = 'skchr_pallas_2';
 const S3 = 'skchr_pallas_3';
@@ -153,9 +156,16 @@ export default {
         { install(battle, unit) { // 女神的振奋 (+ INS-Y stage 2+: the minos extra heal)
           const value = num(t1.value), extra = num(t1['pallas_e_t_2.value']);
           if (!(value > 0) && !(extra > 0)) return;
+          // pallas_t_2 selects HEAL targets on output. The fixed heal itself ignores healFree only after selection.
+          if (value > 0) battle.on('damageOutput', ({ source, target, dmg }) => {
+            if (source !== unit || !regular(unit) || !up(unit) || target?.side !== 'enemy' || !target.alive
+                || dmg.cancel || dmg.type === 'element' || isHpLoss(dmg)) return;
+            const patients = alliesInGridOf(battle, unit, RANGE_1_1).filter(a => !a.s.flags.healFree);
+            for (const a of patients) battle.heal(unit, a, value, { self: a === unit, ignoreHealFree: true, tags: ['talent'] });
+          }, { owner: unit });
           battle.on('damaged', (c) => {
             if (c.source !== unit || !c.target || c.target.side !== 'enemy' || c.type === 'element' || !up(unit)) return;
-            if (value > 0) {
+            if (value > 0 && !regular(unit)) {
               for (const a of alliesInGridOf(battle, unit, RANGE_1_1)) battle.heal(unit, a, value, { self: a === unit, ignoreHealFree: true, tags: ['talent'] });
             }
             if (extra > 0) {
