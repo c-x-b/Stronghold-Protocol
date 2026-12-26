@@ -91,3 +91,43 @@ test('chorus attack is delayed but its operator attack speed aura retains its ow
   close(a.s.aspd, 100);
   assert.equal(b.errorCount, 0);
 });
+
+test('only a six-member power recipient spends the death summon rolls', () => {
+  const { a, v, b, notes, draws, summon } = field({ count: 6 });
+  b.kill(v, a);
+  assert.equal(notes().length, 0);
+  assert.equal(draws(), 0);
+  b.retreat(a);
+  assert.equal(draws(), 0);
+  assert.ok(b.redeploy(a, { free: true }));
+  b.kill(a);
+  assert.equal(notes().length, 1);
+  assert.equal(draws(), 2);
+  summon();
+  assert.equal(notes().length, 2);
+  assert.equal(draws(), 4);
+  assert.equal(b.errorCount, 0);
+  const lower = field();
+  lower.b.kill(lower.a);
+  assert.equal(lower.draws(), 0);
+});
+
+test('the six-member death summon consumes no roll at cap, and a dead note frees its slot', () => {
+  const { a, b, summon, notes, draws } = field({ count: 6 });
+  for (let i = 0; i < 20; i++) summon();
+  assert.equal(notes().length, 20);
+  assert.equal(draws(), 40);
+  b.kill(a);
+  assert.equal(draws(), 40);
+  b.kill(notes()[0]);
+  summon();
+  assert.equal(draws(), 42);
+  assert.equal(notes().length, 20);
+  assert.equal(b.errorCount, 0);
+});
+
+test('legacy waves still summon for a nonmember ally death', () => {
+  const { b, v, notes } = field({ count: 6, round: 14 });
+  b.kill(v);
+  assert.equal(notes().length, 1);
+});

@@ -995,7 +995,7 @@ function installLethania(battle, pid, effectId, members) {
     && (u.defId === NOTE || u.defId === CHORUS)).length;
   const summonOne = (anchor) => {
     const cap = power ? num(bb.summon_cnt_max_2, 20) : num(bb.summon_cnt_max_1, 10);
-    // [ASSUMED] the cap counts living notes, not every summon ever created.
+    // The summon counter tracks current holders and is released on removal.
     if (aliveNotes() >= cap || !anchor) return;
     const L = S.bondLayers(battle, pid, 'lethaniaShip');
     const p = Math.min(num(bb.summon_prob_max, 1), num(bb.summon_prob_base, 1) + num(bb.summon_prob_per_stack) * L);
@@ -1046,7 +1046,7 @@ function installLethania(battle, pid, effectId, members) {
     // does not emit it yet (nothing sends a unit into a hole), so this listener stays quiet until one exists.
     if (!u || (c.reason !== 'killed' && c.reason !== 'falldown')) return;
     if (u.side === 'enemy') { summonOne(u); return; }
-    if (power && u.side === 'ally' && u.kind === 'op' && u.ownerId === pid) summonOne(u);
+    if (power && u.side === 'ally' && u.kind === 'op' && u.ownerId === pid && (!holders || members.includes(u))) summonOne(u);
   });
 }
 
