@@ -3,8 +3,7 @@
 // talent grid, and the extra attack bonus looks at her current attack range. [ASSUMED] the self tile in
 // that grid means she is one of the 干员 (the words say 周围8格). [ASSUMED] a token is not a 干员.
 // [ASSUMED] 精英及领袖 is an elite-rank enemy, a boss-rank enemy, or a boss tag. [ASSUMED] two of them at
-// the same ATK: the smaller id. [ASSUMED] S1 连续攻击两次 is the same attack's second hit (no times key);
-// both hits use atk_scale.
+// the same ATK: the smaller id. Both S1 events use atk_scale.
 
 import { regulationWave } from '../../../battle/waveTiming.js';
 import { bodyInRange } from '../../../body.js';
@@ -124,9 +123,10 @@ function alga(_bb, chess) {
   return {
     skills, skill,
     install(battle, unit) {
+      const regular = regulationWave(battle) && unit.def.charId === 'char_4245_alga' && unit.skill?.id === S1
+        && !unit.form && !unit.def.diyFor && !unit.def.standInFor;
       if (auraGrid && (baseUp || check)) {
-        if (regulationWave(battle) && unit.def.charId === 'char_4245_alga' && unit.skill?.id === S1
-          && !unit.form && !unit.def.diyFor && !unit.def.standInFor) {
+        if (regular) {
           installCheck(battle, unit, auraGrid, baseUp, check);
         } else installAura(battle, unit, {
           // ranked by the percentage it writes this refresh: two 奥尔佳 keep the stronger (S2 ×talent_scale, the elite check)
@@ -140,9 +140,7 @@ function alga(_bb, chess) {
           },
         });
       }
-      battle.on('beforeAttack', (ctx) => {
-        if (ctx.attacker !== unit) return;
-        const prof = ctx.profile || unit.profile;
+      const preferElite = (targets, prof) => {
         const cands = battle.enemiesInKeys(unit.rangeKeys, unit, prof);
         for (const e of battle.blockedTargets(unit, prof)) if (!cands.includes(e)) cands.push(e);
         let best = null;
@@ -150,7 +148,17 @@ function alga(_bb, chess) {
           if (!isElite(e)) continue;
           if (!best || e.s.atk > best.s.atk + 1e-9 || (Math.abs(e.s.atk - best.s.atk) <= 1e-9 && e.id < best.id)) best = e;
         }
-        if (best) ctx.targets = [best];
+        return best ? [best] : targets;
+      };
+      if (regular) {
+        // Both Skill_1 clips have events at frames 9 and 16. The first is already baked into the skill clip.
+        const spec = unit.skill.spec;
+        const drawAtWindup = targets => preferElite(targets, unit.profile);
+        unit.skill.spec = { ...spec, attack: { ...spec.attack, drawAtWindup, meleeEvents: [16 / 30] } };
+      }
+      battle.on('beforeAttack', (ctx) => {
+        if (ctx.attacker !== unit || ctx.profile?.meleeEvents) return;
+        ctx.targets = preferElite(ctx.targets, ctx.profile || unit.profile);
       }, { owner: unit });
     },
   };

@@ -379,13 +379,14 @@ export function updateAlly(b, u, _dt, resuming = false) {
     const tag = projectileTag(u, prof);
     if (tag) u.swing.projectileTag = tag;
     // A cancelled swing still consumes its draw. Zero prevents a second roll on impact.
+    const events = prof.meleeEvents ?? prof.followupEvents;
     const delay = prof.followupDelay?.(u, prof);
     if (delay > 0 && clip) {
       const wait = waitTicks(delay * clipScale(clip.dur, T, clip.max));
       u.swing.volley = { frames: [u.swing.at + wait], next: 0, followups: [] };
-    } else if (prof.followupEvents && clip && u.manualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
-        && prof.hits === prof.followupEvents.length + 1) {
-      const frames = prof.followupEvents.filter(t => t > 0 && t < clip.dur)
+    } else if (events && clip && u.manualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
+        && prof.hits === events.length + 1) {
+      const frames = events.filter(t => t > 0 && t < clip.dur)
         .map(hit => b.tickCount + swingPlan({ ...clip, hit }, T, !chained).wind);
       u.swing.volley = { frames, next: 0, followups: [] };
     }
@@ -718,7 +719,7 @@ export function performAttack(b, u, prof, targets, opts = null) {
       b.addProjectile({ from: u, target: t, ...shotFlight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
         regularTrace: regularTrace || scatter || !!modeSpeed,
         onHit: (c) => resolveHit(b, u, shotProf, c.target, info, c.x, c.y, scatter ? c.projectile : null) });
-    } else if (opts?.volley && prof.followupDelay) {
+    } else if (opts?.volley && (prof.followupDelay || prof.meleeEvents)) {
       const seq = t.deploySeq;
       const single = { ...prof, hits: 1 };
       opts.volley.followups.push(() => {
