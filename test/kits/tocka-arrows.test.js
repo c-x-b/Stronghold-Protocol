@@ -48,6 +48,57 @@ test('Tocka ordinary and snow arrows travel at ten and trigger their own burst o
   }
 });
 
+test('snow arrows overlap circular and rectangular colliders on arrival, including air targets', () => {
+  for (const grade of ['a', 'b']) {
+    const { u, b, spawn, hits, shoot, fly, check } = field({ grade });
+    const main = spawn(2), edge = spawn(3.55), far = spawn(3.61), hidden = spawn(2.1);
+    const large = spawn(4.45), beyond = spawn(4.55);
+    edge.motion = 'FLY';
+    large.hitArea = beyond.hitArea = { w: 2, h: 1, dx: 0, dy: 0 };
+    b.addBuff(hidden, { key: 'hidden', flags: { untargetable: true } });
+    b.addBuff(u, { key: 'tocka:snow' });
+    shoot(main);
+    fly(7);
+    assert.deepEqual(hits.map(h => h.target.id), [main.id, edge.id, large.id]);
+    for (const e of [main, edge, large]) assert.ok(e.hasBuff('weaken'));
+    for (const e of [hidden, far, beyond]) assert.ok(!e.hasBuff('weaken'));
+    check();
+  }
+});
+
+test('a lethal snow impact snapshots nearby lives before damage and rechecks eligibility', () => {
+  const { u, b, spawn, hits, shoot, fly, check } = field();
+  const main = spawn(2), entered = spawn(4), replaced = spawn(2.2), hidden = spawn(2.3);
+  let child;
+  main.hp = 1;
+  b.on('death', c => {
+    if (c.unit !== main) return;
+    child = spawn(2.1);
+    replaced.deploySeq++;
+    b.addBuff(hidden, { key: 'hidden', flags: { untargetable: true } });
+  });
+  b.addBuff(u, { key: 'tocka:snow' });
+  shoot(main);
+  fly(3);
+  entered.x = main.x + 1;
+  fly(4);
+  assert.ok(child && !main.alive);
+  assert.deepEqual(hits.map(h => h.target.id), [main.id, entered.id]);
+  for (const e of [child, replaced, hidden]) assert.ok(!e.hasBuff('weaken') && !e.hasBuff('tocka:snow:' + u.id));
+  check();
+});
+
+test('legacy Tocka snow splash retains its centre check', () => {
+  const { u, b, spawn, hits, shoot, fly, check } = field({ round: 14 });
+  const main = spawn(2), edge = spawn(3.55);
+  b.addBuff(u, { key: 'tocka:snow' });
+  shoot(main);
+  fly(7);
+  assert.deepEqual(hits.map(h => h.target.id), [main.id]);
+  assert.ok(!edge.hasBuff('weaken'));
+  check();
+});
+
 test('a lost or replaced target and a new shooter life cannot inherit an armed burst', () => {
   for (const change of ['death', 'target', 'source']) {
     const { b, u, spawn, hits, shoot, fly, check } = field();
@@ -411,7 +462,7 @@ test('snow DoT keeps the highest launch value on refresh separately per shooter'
 test('each snow victim receives DoT then weaken before its own physical hit, even on lethal damage', () => {
   for (const grade of ['a', 'b']) {
     const { u, b, spawn, shoot, fly, check } = field({ grade });
-    const main = spawn(2), near = spawn(3.5), far = spawn(3.51), hidden = spawn(2.2);
+    const main = spawn(2), near = spawn(3.51), far = spawn(3.61), hidden = spawn(2.2);
     b.addBuff(hidden, { key: 'untargetable', flags: { untargetable: true } });
     b._buildEnemyIndex();
     main.hp = near.hp = 1;

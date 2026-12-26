@@ -23,7 +23,7 @@
 //   (t1 attack@projectile_range / attack@t2_atk / attack@t2_buff_duration / attack@t2_magic_atk_scale): placing an effect
 //   arms her next attack (`tocka:snow`, a buff: lost
 //   when she leaves the field [ASSUMED]). Every arrow of that attack bursts on its target: the enemies within
-//   attack@projectile_range of it (a 中点判定 like the profession splash [ASSUMED]) take the arrow's damage (its attack
+//   attack@projectile_range of it (by collider for regulation S3, otherwise by centre [ASSUMED]) take the arrow's damage (its attack
 //   scale, physical splash; an S3 attack's stun too [ASSUMED: an attack's on-hit stun reaches its whole area]), and everyone
 //   it hits gets 虚弱 −attack@t2_atk (the catalogue status: 同名效果取最高) for attack@t2_buff_duration s and
 //   t2_magic_atk_scale × ATK as arts damage every second meanwhile (BUFF damage, not dodgeable; first tick at
@@ -89,6 +89,7 @@
 //   [ASSUMED] the effect on the 黄条's frame (the chart's 25 is one frame later, as her S1 buff is one frame after her
 //   skeleton's hit), the first attack as the engine makes it (ally attacks have no wind-up here).
 
+import { enemyStealthed } from '../../../targeting.js';
 import { regulationWave } from '../../../battle/waveTiming.js';
 import { PrecisePeriodicTimer, Q32_ONE } from '../../../periodicTimer.js';
 import { num, talentBb, skillRec, up, giveSp, alliesInGridOf, once } from '../shared/tier1.js';
@@ -407,20 +408,24 @@ export default {
     };
 
     /** 雪的印痕's burst where one arrow of the armed attack landed on `main` (`hc`: resolveHit's per-victim context). */
-    const snowBurst = (battle, unit, main, hc, cachedAtk) => {
+    const snowBurst = (battle, unit, main, hc, cachedAtk, impact) => {
       const s3 = !!hc.isSkill && unit.skill?.id === S3; // an S3 attack: its scale and its stun
       const scale = (s3 ? num(b3['attack@atk_scale'], 1) : 1) * unit.s.atkScaleMul;
       const type = unit.profile?.dmgType === 'arts' ? 'arts' : 'phys';
       const hit = cachedAtk == null && main.alive ? [main] : []; // legacy shots attach to survivors after damage
       if (snowRadius > 0) {
-        for (const e of battle.foesInRadius(main.x, main.y, snowRadius, true)) {
+        const { x, y } = impact ?? main;
+        const targets = impact?.targets ?? battle.foesInRadius(x, y, snowRadius, true);
+        for (let i = 0; i < targets.length; i++) {
+          const e = targets[i];
           if (e === main) continue;
-          if (cachedAtk != null && (!e.alive || !beforeSnowHit(battle, unit, e, cachedAtk))) continue;
+          if (impact && (!e.alive || e.hidden || e.deploySeq !== impact.lives[i] || e.s.flags.untargetable
+            || enemyStealthed(e) || !beforeSnowHit(battle, unit, e, cachedAtk))) continue;
           battle.dealDamage(unit, e, { amount: unit.s.atk * scale, type, isAttack: true, isSplash: true, isSkill: !!hc.isSkill,
             attackId: hc.attackId, tags: ['talent', 'tocka:snow'] });
           if (cachedAtk == null && e.alive) hit.push(e);
         }
-        battle.fx('aoe', { x: main.x, y: main.y, radius: snowRadius, id: unit.id, skill: 'tocka:snow' });
+        battle.fx('aoe', { x, y, radius: snowRadius, id: unit.id, skill: 'tocka:snow' });
       }
       for (const e of hit) {
         weaken(battle, unit, e);
@@ -525,14 +530,20 @@ export default {
               // Only the snow projectile's DoT reads cached_atk. Direct physical hits use live ATK.
               if (mark !== SNOW_READY) return prof;
               const snowAtk = source.s.atk;
+              let impact;
               return {
                 ...prof,
                 beforeProjectileHit(b, u, victim) {
                   if (victim !== target || victim.deploySeq !== seq) return false;
-                  return u._lifeSeq !== life || beforeSnowHit(b, u, victim, snowAtk);
+                  if (u._lifeSeq !== life) return true;
+                  // Find colliders once, before a lethal main hit can spawn more enemies.
+                  const { x, y } = victim;
+                  const targets = b.foesInColliderRadius(x, y, snowRadius);
+                  impact = { x, y, targets, lives: targets.map(e => e.deploySeq) };
+                  return beforeSnowHit(b, u, victim, snowAtk);
                 },
                 onEachHit(b, u, victim, hc) {
-                  if (hc.kind === 'main' && victim.deploySeq === seq && u._lifeSeq === life) snowBurst(b, u, victim, hc, snowAtk);
+                  if (hc.kind === 'main' && impact && u._lifeSeq === life) snowBurst(b, u, victim, hc, snowAtk, impact);
                 },
               };
             },
