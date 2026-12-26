@@ -100,6 +100,75 @@ test('Frostleaf normal and S1 ranged shots apply each hit, module and slow only 
   }
 });
 
+test('Frostleaf ranged S1 attaches its slow once before physical damage, including lethal hits', () => {
+  for (const [grade, value, duration, scale] of [['a', 0.28, 2, 1.2], ['b', 0.35, 2.5, 1.35]]) {
+    const { b, u, spawn, shoot, fly, check } = field('1_13', { grade });
+    const e = spawn(), log = [];
+    e.hp = 1;
+    b.on('statusApplied', c => { if (c.status === 'slow') log.push([c.value, c.duration]); });
+    b.on('hit', c => { if (c.dmg.isAttack) log.push([c.target.hasBuff('slow'), c.dmg.type, c.dmg.amount]); });
+    assert.ok(u.skill.activate('test', { free: true }));
+    shoot(e);
+    fly(8);
+    assert.deepEqual(log, []);
+    fly();
+    assert.equal(log.length, 2);
+    assert.deepEqual(log[0], [value, duration]);
+    assert.deepEqual(log[1].slice(0, 2), [true, 'phys']);
+    assert.ok(Math.abs(log[1][2] - u.s.atk * scale * (u.profile.rangedScale ?? 0.8)) < 1e-5);
+    assert.ok(!e.alive);
+    check();
+  }
+});
+
+test('Frostleaf S1 keeps damage on slow rejection and cannot hit a replacement life', () => {
+  for (const mode of ['reject', 'lost', 'replaced']) {
+    const { b, u, spawn, hits, shoot, fly, check } = field('1_13');
+    const e = spawn();
+    b.on('beforeStatus', c => { if (c.status === 'slow' && mode === 'reject') c.cancel = true; });
+    b.on('statusApplied', c => { if (c.status === 'slow' && mode === 'replaced') e.deploySeq++; });
+    assert.ok(u.skill.activate('test', { free: true }));
+    shoot(e);
+    if (mode === 'lost') e.deploySeq++;
+    fly(10);
+    assert.equal(e.hasBuff('slow'), mode === 'replaced');
+    assert.equal(hits.length, mode === 'reject' ? 1 : 0);
+    check();
+  }
+});
+
+test('two Frostleaf S1 shots refresh the same slow without rechecking melee range on arrival', () => {
+  const { b, u, unit, spawn, shoot, fly, check } = field('1_13', {
+    units: [1, 2].map(uid => ({ uid, row: 9 + uid, col: 3, chessId: 'chess_char_1_13_a', skillIndex: 0 })),
+  });
+  const e = spawn(), second = unit(2), log = [];
+  b.on('statusApplied', c => { if (c.status === 'slow') log.push(c.entered); });
+  b.on('hit', c => { if (c.dmg.isAttack) log.push(c.target.hasBuff('slow')); });
+  assert.ok(u.skill.activate('test', { free: true }));
+  shoot(e);
+  assert.ok(second.skill.activate('test', { free: true }));
+  performAttack(b, second, effectiveProfile(second), [e]);
+  e.x = u.x;
+  fly(10);
+  assert.deepEqual(log, [true, true, false, true]);
+  assert.equal(e.buffs.filter(x => x.key === 'slow').length, 1);
+  check();
+});
+
+test('Frostleaf S1 keeps the post-hit slow for melee and earlier boards', () => {
+  for (const opts of [{}, { version: 'act3autochess@V3_1' }, { round: 14 }]) {
+    const { b, u, spawn, shoot, fly, check } = field('1_13', opts);
+    const e = spawn(Object.keys(opts).length ? 3 : 1), log = [];
+    b.on('statusApplied', c => { if (c.status === 'slow') log.push('slow'); });
+    b.on('hit', c => { if (c.dmg.isAttack) log.push('hit'); });
+    assert.ok(u.skill.activate('test', { free: true }));
+    shoot(e);
+    fly(10);
+    assert.deepEqual(log, ['hit', 'slow']);
+    check();
+  }
+});
+
 test('Frostleaf retains the original branch at close range, against her block or outside regular boards', () => {
   for (const opts of [{}, { round: 14 }, { modeId: 'mode_multi_normal' }, { version: 'act3autochess@V3_1' }]) {
     const { u, spawn, shots, shoot } = field('1_13', opts);

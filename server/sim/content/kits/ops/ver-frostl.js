@@ -52,7 +52,22 @@ function frostl(_bb, chess) {
   });
   return {
     skills, skill,
-    trait: { regularShot: { charId: 'char_193_frostl', normal: 10, skillId: S1, skill: 10, accepts: isLordRanged } },
+    trait: { regularShot: {
+      charId: 'char_193_frostl', normal: 10, skillId: S1, skill: 10, accepts: isLordRanged,
+      bindShot(unit, primary, profile) {
+        if (!profile.isSkill || !profile.skillOnHit || unit.skill?.id !== S1) return profile;
+        // Only the ranged S1 projectile carries the slow into the hit itself.
+        const { skillOnHit, ...shot } = profile;
+        shot.beforeProjectileHit = (battle, source, target) => {
+          if (target !== primary) return true;
+          if (target.s.flags.untargetable) return false;
+          const seq = target.deploySeq;
+          skillOnHit({ battle, unit: source, target });
+          return target.alive && target.deploySeq === seq;
+        };
+        return shot;
+      },
+    } },
     install(battle, unit) {
       if (grid && grid.length) {
         const apply = () => {
