@@ -18,3 +18,26 @@ export function watchBond(battle, unit, period, fn, firstDelay = 0) {
   }
   unit._bondPolls.entries.push({ timer, fn });
 }
+
+// A verified ordinary holder owns its periodic effects for this deployment.
+// Late bench arrivals and borrowed forms continue through their existing paths.
+export function regularHolders(battle, units) {
+  return new Set(units.filter(u => u.kind === 'op' && u.commandReserveFor == null
+    && u.def.charId && !u.def.standInFor && !u.def.diyFor && battle.data.raw.chess?.[u.def.id]?.charId === u.def.charId));
+}
+
+// AutoChessAssignBondStackCntToBB only short-circuits an unchanged nonzero count.
+export function installLayerReaders(battle, units, read, key, mods) {
+  const holders = regularHolders(battle, units);
+  battle.on('deploy', ({ unit, move }) => {
+    if (move || !holders.has(unit) || !unit.alive || !unit.deployed || unit.s.flags.untargetable) return;
+    let previous;
+    watchBond(battle, unit, 0.3, () => {
+      const layers = read();
+      if (previous && previous === layers) return;
+      previous = layers;
+      battle.addBuff(unit, { key, mods: mods(layers) });
+    });
+  });
+  return holders;
+}
