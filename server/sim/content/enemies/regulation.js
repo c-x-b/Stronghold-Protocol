@@ -1389,10 +1389,10 @@ function kitDsdivi(ab) {
  * 炫目刀技厨师 (enemy_10229_agactr_2): PRTS 「使自身周围一定范围内地面敌人的攻击速度和法术抗性提升」 —
  * AuraAttributeUp within `range_radius` (2.5) on all ground enemies including self, ignoring targetability, stackable,
  * not silenceable (format NORMAL): defFlat +`def`, resFlat +`magic_resistance`, aspd +`attack_speed` (PR #1083,
- * DESIGN §37.497). [ASSUMED] the 0.25 s refresh (no blackboard interval; the same as kitAcblk): a cook that leaks or
+ * DESIGN §37.497). [ASSUMED] outside regulation waves, the 0.25 s refresh means a cook that leaks or
  * walks out of range leaves its aura on a neighbour for at most 0.35 s (auraBuff lasts iv + 0.1); its death clears it.
  */
-function kitAgactr(ab) {
+function kitAgactr(ab, enemy, battle) {
   const r = tv(ab, 'AuraAttributeUp.range_radius', 2.5);
   const aspd = tv(ab, 'AuraAttributeUp.attack_speed', 0);
   const resFlat = tv(ab, 'AuraAttributeUp.magic_resistance', 0);
@@ -1402,6 +1402,36 @@ function kitAgactr(ab) {
   if (resFlat) mods.resFlat = resFlat;
   if (defFlat) mods.defFlat = defFlat;
   if (!(r > 0) || !Object.keys(mods).length) return [];
+  if (enemy?.defId === 'enemy_10229_agactr_2' && regulationWave(battle) && enemy.def.raw === battle.data.raw.enemies?.[enemy.defId]) {
+    // AuraAttributeUp removes on leave and detach, and allows the same target to enter again.
+    // [ASSUMED] Resolve motion and eligibility changes at the fixed-step ability update.
+    const key = `reg:agactr:${enemy.id}`;
+    let covered = new Set();
+    const sync = () => {
+      if (!enemy.alive) return;
+      const next = new Set();
+      for (const o of battle.enemiesInRadius(enemy.x, enemy.y, r)) {
+        if (o.isFlying) continue;
+        next.add(o);
+        if (!covered.has(o)) battle.addBuff(o, { key, mods, visible: true });
+      }
+      for (const o of covered) if (!next.has(o)) battle.removeBuff(o, key);
+      covered = next;
+    };
+    return [{
+      spawn() {
+        sync();
+        battle.on('enemySpawn', sync, { owner: enemy });
+        battle.on('death', ({ unit }) => {
+          if (unit === enemy) {
+            for (const o of covered) battle.removeBuff(o, key);
+            covered.clear();
+          } else if (covered.delete(unit)) battle.removeBuff(unit, key);
+        }, { owner: enemy });
+      },
+      tick: sync,
+    }];
+  }
   const iv = 0.25; // [ASSUMED] the refresh: see above
   const apply = (b, e) => {
     const key = `reg:agactr:${e.id}`;
