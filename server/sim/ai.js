@@ -618,7 +618,21 @@ export function performAttack(b, u, prof, targets, opts = null) {
     const t = targets[i];
     b._ev(['atk', u.id, t.id, vis, flightTime(flight, u, t)]);
     if (isHeal) {
-      if (!flight) doHeal(b, u, prof, t, cure);
+      const heal = prof.regularHeal;
+      if (isSkill && heal && u.manualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
+        && u.def.charId === heal.charId && u.skill?.id === heal.skillId) {
+        const life = u._lifeSeq;
+        // [ASSUMED] Use live stats while the caster remains. After withdrawal the bolt still heals
+        // from its launch values, without borrowing a replacement's stats or active skill.
+        const stored = u.s.atk * (prof.atkScale ?? 1) * (prof.healScale ?? 1) * u.s.atkScaleMul * u.s.healingDealtMul;
+        const shot = b.addProjectile({ from: u, target: t, source: u, visual: vis, speed: heal.speed,
+          onHit: ({ target }) => {
+            if (!target) return;
+            if (u.alive && u.deployed && u._lifeSeq === life) doHeal(b, u, prof, target);
+            else b.heal(null, target, stored);
+          } });
+        shot.regularTrace = true;
+      } else if (!flight) doHeal(b, u, prof, t, cure);
       else b.addProjectile({ from: u, target: t, ...flight, visual: vis, source: u, onHit: (c) => { if (c.target) doHeal(b, u, prof, c.target, cure); } });
       continue;
     }

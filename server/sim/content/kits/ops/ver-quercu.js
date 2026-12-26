@@ -24,7 +24,7 @@ function quercu(_bb, chess, def) {
     if (id === S2) return {
       id, kind: 'duration', duration: posDur(rec),
       mods: { aspd: num(sbb.attack_speed) },
-      attack: healAttack(scale),
+      attack: { ...healAttack(scale), regularHeal: { charId: 'char_492_quercu', skillId: S2, speed: 8 } },
       onHit({ target }) { giveSp(target, num(sbb.sp), 'quercu'); },
     };
     return { id, kind: 'instant' };
