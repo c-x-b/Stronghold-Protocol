@@ -88,6 +88,9 @@ test('Tocka S3 releases four independent arrows at six, keeping scale and stun a
   for (const grade of ['a', 'b']) {
     const { b, u, spawn, hits, shots, fly, attacks, check } = active({ grade });
     const victims = [1.28, 1.32, 1.9, 2.45, 2.7].map(d => spawn(d));
+    const order = [];
+    b.on('statusApplied', c => { if (c.status === 'stun') order.push(['stun', c.target.id]); });
+    b.on('hit', c => order.push(['hit', c.target.id, c.target.hasBuff('stun')]), { priority: 100 });
     b._buildEnemyIndex();
     assert.ok(b.forceAttack(u));
     assert.equal(shots.list.length, 4);
@@ -95,6 +98,7 @@ test('Tocka S3 releases four independent arrows at six, keeping scale and stun a
     u.skill.end('test');
     assert.deepEqual(attacks, [true]);
     fly(5);
+    assert.deepEqual(order, []);
     assert.equal(hits.length, 0);
     for (const n of [1, 1, 3, 3]) {
       const before = hits.length;
@@ -103,6 +107,7 @@ test('Tocka S3 releases four independent arrows at six, keeping scale and stun a
       const h = hits.at(-1);
       assert.equal(h.target.id, victims[before].id);
       assert.equal(h.target.findBuff('stun')?.timeLeft, 0.5);
+      assert.deepEqual(order.splice(0), [['stun', h.target.id], ['hit', h.target.id, true]]);
       assert.ok(Math.abs(h.amount - u.s.atk * (grade === 'a' ? 1.75 : 1.9)) < 1e-4);
     }
     assert.equal(shots.list.length, 0);
@@ -233,4 +238,34 @@ test('an already released ordinary snow arrow still bursts after S3 enters its a
   assert.deepEqual(hits.map(h => h.target.id), [e.id, neighbor.id]);
   assert.ok(hits.every(h => !h.dmg.isSkill));
   check();
+});
+
+test('Tocka S3 stuns a lethal victim but still damages immune enemies, never a replaced life', () => {
+  const { b, spawn, shoot, fly, check } = active();
+  const lethal = spawn(1.3), immune = spawn(2), lost = spawn(2.1), swapped = spawn(2.3);
+  lethal.hp = 1;
+  immune.def = { ...immune.def, immune: new Set(['stun']) };
+  const seen = [];
+  b.on('statusApplied', c => { if (c.target === swapped && c.status === 'stun') swapped.deploySeq++; });
+  b.on('hit', c => seen.push([c.target.id, c.target.hasBuff('stun')]));
+  shoot(lethal, immune, lost, swapped);
+  lost.deploySeq++;
+  fly(14);
+  assert.deepEqual(seen, [[lethal.id, true], [immune.id, false]]);
+  assert.ok(!lethal.alive && !lost.hasBuff('stun') && swapped.hasBuff('stun'));
+  check();
+});
+
+test('ordinary arrows never stun and legacy S3 keeps its after-hit stun', () => {
+  for (const [h, stun] of [[field(), false], [active({ round: 14 }), true]]) {
+    const { b, spawn, shoot, fly, check } = h;
+    const e = spawn();
+    const seen = [];
+    b.on('hit', c => seen.push(c.target.hasBuff('stun')));
+    shoot(e);
+    fly(12);
+    assert.deepEqual(seen, [false]);
+    assert.equal(e.hasBuff('stun'), stun);
+    check();
+  }
 });

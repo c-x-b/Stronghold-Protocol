@@ -499,8 +499,18 @@ export default {
             charId: 'char_4244_tocka', normal: 10, skillId: S3, skill: 6,
             // The snow mark belongs to this arrow, even if another one gets there first.
             bindShot(source, target, prof) {
-              const snow = !prof.isSkill && !!source.findBuff(SNOW_READY);
               const life = source._lifeSeq, seq = target.deploySeq;
+              if (prof.isSkill) {
+                // S3 attaches stun to this target on impact, before running its damage action.
+                const { onHitStatus, ...shot } = prof;
+                shot.beforeProjectileHit = (b, u, victim) => {
+                  if (victim !== target || victim.deploySeq !== seq) return false;
+                  b.applyStatus(victim, onHitStatus.key, { duration: onHitStatus.duration, source: u });
+                  return victim.alive && victim.deploySeq === seq;
+                };
+                return shot;
+              }
+              const snow = !!source.findBuff(SNOW_READY);
               return { ...prof, onEachHit(b, u, victim, hc) {
                 if (snow && hc.kind === 'main' && victim.deploySeq === seq && u._lifeSeq === life) snowBurst(b, u, victim, hc);
               } };
