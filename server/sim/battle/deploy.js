@@ -199,6 +199,7 @@ export class BattleDeploy {
 
   _remove(unit, reason, killer = null, permanent = false, dying = false) {
     this._cutAttackStand(unit);
+    if (unit._attackStateSeq != null) delete unit._attackStateSeq;
     if (unit.side === 'ally') leaveAttack(unit);   // an operator's swing under way (ai.js updateAlly) goes with it
     unit.alive = false;
     unit.removeReason = reason;

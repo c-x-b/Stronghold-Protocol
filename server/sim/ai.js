@@ -127,6 +127,7 @@ export function allyWindup(b, u) {
  * attack ability keeps its timer (Ability.InterruptIfNot; PRTS 异常效果 "正在进行的普通攻击将被中断"). Until §37.557 the attack was ready again.
  */
 export function cutSwing(u) {
+  if (u._attackStateSeq != null) delete u._attackStateSeq;
   u._raidAttack?.interrupt();
   leaveAttack(u);
 }
@@ -305,7 +306,13 @@ export function updateAlly(b, u, _dt, resuming = false) {
     const committed = committedAttackTargets(b, u, prof);
     if (committed.length) targets = committed;
   }
-  if (!targets.length) { u.trait.hadTarget = false; storeEnergy(b, u, prof); return; }
+  if (!targets.length) {
+    // For an attack with zero escape time, a failed ready search returns to Idle.
+    if (u._attackStateSeq != null) delete u._attackStateSeq;
+    u.trait.hadTarget = false;
+    storeEnergy(b, u, prof);
+    return;
+  }
   u.trait.hadTarget = true;
   if (sk && sk.onAboutToAttack()) {
     if (sk.cast) return;   // a cast clip replaces this attack (莫菲丝 S1): the unit attacks when the clip has ended
@@ -314,6 +321,8 @@ export function updateAlly(b, u, _dt, resuming = false) {
     targets = acquireTargets(b, u, prof);
     if (!targets.length) { storeEnergy(b, u, prof); return; }   // the cast left none (a range change): still this check
   }
+  // Attack survives its hit and recovery until the ability can search again.
+  if (sk?.spec?.checkAttackState && sk.usesManualChecks && !u.form) u._attackStateSeq = u.deploySeq;
   // the swing starts (抬手): its interval runs from now, and it strikes `wind` ticks later at the targets locked now (strikeIfDue) —
   // PRTS 作战机制 §AOE伤害判定 「在抬手时选取…目标」; a stun before then cuts it (cutSwing)
   const clip = allyClip(b, u), T = prof.attackTime ?? playbackInterval(b, u);

@@ -931,6 +931,12 @@ export class SkillRuntime {
     if (TICK_RULES.has(this.rule)) {
       return this._tickRuleSatisfied() && this.activate(this.rule);
     } else if (this.rule !== 'TAKE_DAMAGE' && this.rule !== 'NEVER') {
+      if (checkDefault && this.usesManualChecks && this.rule === 'DEFAULT' && this.spec.checkAttackState && !u.form) {
+        // The block manager counts live links even when the selector cannot target the enemy.
+        if (u._attackStateSeq === u.deploySeq || u.blocking.some(e => e.alive && e.blockedBy === u)) {
+          return this.activate('DEFAULT');
+        }
+      }
       if (checkDefault) return (this.triggerAllies ? this._allyTriggerSatisfied() : this._defaultCondition()) && this.activate('DEFAULT');
       // DEFAULT (and unknown rules) for units that cannot attack right now: check the initial range every tick;
       // content trigger ranges are checked every tick for everyone (nothing may be in the unit's own range)
