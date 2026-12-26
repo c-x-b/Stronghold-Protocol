@@ -235,7 +235,15 @@ function cageKit() {
  * holding 不可阻挡 — as Battle._checkBlock: the flag (恐惧 / 诱导 carry it), 浮空, 沉睡 (SLEEPING = 无法行动+无敌+不可阻挡, DESIGN
  * §24.9: a sleeper on its tile stays free and is not counted).
  */
-function cageBlock(battle, cage) {
+function cageBlock(battle, cage, rebuild = false) {
+  if (rebuild) {
+    // A forced search clears every old contact before testing the cage itself.
+    battle.removeBuff(cage, 'cage:block');
+    battle.releaseBlocked(cage);
+    if (!up(cage) || cage.s.flags.noBlock || cage.s.flags.sleep) return 0;
+    cage.hp = cage.s.maxHp;
+  }
+  const held = cage.blocking;
   let added = 0;
   for (const e of battle.enemies) {
     if (!e.alive || e.hidden || e.blockedBy || Math.round(e.y) !== cage.tileR || Math.round(e.x) !== cage.tileC) continue;
@@ -246,12 +254,13 @@ function cageBlock(battle, cage) {
     e.moving = false;
     added++;
     if (battle.hasHook('blocked')) battle.emit('blocked', { blocker: cage, enemy: e });
+    if (rebuild && (!up(cage) || cage.blocking !== held)) return 0;
   }
   if (added) {
     let w = 0;
     for (const e of cage.blocking) w += e.blockWeight ?? 1;
     battle.addBuff(cage, { key: 'cage:block', mods: { blockCnt: w }, persist: true, allowDead: true });
-    cage.hp = cage.s.maxHp;
+    if (!rebuild) cage.hp = cage.s.maxHp;
   }
   return added;
 }
@@ -261,7 +270,11 @@ function cageAt(battle, owner, e, refresh) {
   const r = Math.round(e.y), c = Math.round(e.x);
   if (!battle.grid.inRect(r, c)) return null;
   const there = battle.allyUnits.find((t) => t.alive && t.deployed && t.kind === 'token' && t.defId === CAGE && t.tileR === r && t.tileC === c);
-  if (there) { if (refresh) cageBlock(battle, there); return there; }
+  if (there) {
+    if (refresh) cageBlock(battle, there, regulationWave(battle) && owner.def.charId === 'char_1042_phatm2'
+      && !owner.form && !owner.def.standInFor && !owner.def.diyFor && battle.data.raw.chess?.[owner.defId]?.charId === owner.def.charId);
+    return there;
+  }
   if (!battle.grid.isLow(r, c) || battle.unitAt(r, c)) return null;
   const cage = battle.spawnToken(owner, CAGE, r, c, { kit: cageKit() });
   if (!cage) return null;
