@@ -11,7 +11,7 @@
 //                      DEF / power_magic_resist_penetrate RES (defIgnorePct / resIgnorePct); 第一期: both tiers for every
 //                      高台干员 (isRangedOp too, §37.540), members or not
 //   迅捷 swiftShip     member skill end → p = min(1, base_prob + prob_per_stack·L): +normal_sp SP; L ≥ power_bond_stack_cnt:
-//                      every operator's skill end rolls p again for +power_sp (members roll both, research [ASSUMED])
+//                      every operator also qualifies for +power_sp, sharing the same roll in regular V3.1.1
 //   灵巧 skillfulShip  aura: members + operators on their 4 (L ≥ 40: 8) adjacent tiles ASPD +(base + per·L), once per unit;
 //                      killed members keep providing it from their body tile until redeploy; retreat / forcedExit do not
 //   奥术 arcaneShip    member arts damage → target arts taken ×(base + per·L) for weak_duration s; tier 2: ×power_weak_scale
@@ -746,8 +746,23 @@ export function install(battle) {
       const lv = L(battle, st, ID.swift);
       const p = prob(bb, lv);
       let gained = 0;
-      if (st.members[ID.swift].has(u) && battle.rng() < p) gained += u.skill.gainSp(num(bb.normal_sp), 'bond');
-      if (lv >= num(bb.power_bond_stack_cnt, Infinity) && battle.rng() < p) gained += u.skill.gainSp(num(bb.power_sp), 'bond');
+      if (regulationWave(battle) && playerBondRecord(battle, st.pid, ID.swift)?.effectId === 'bondeffect_swift') {
+        const skill = c.skill, deployment = u.deploySeq;
+        if (skill !== u.skill || !u.deployed || !st.ops.includes(u)) return;
+        // One Dice before both eligibility checks, even for a nonmember or a guaranteed success.
+        const f = Math.fround;
+        if (f(battle.rng()) > f(f(p) + f(1e-5))) return;
+        const grant = amount => {
+          if (u.skill === skill && u.alive && u.deployed && u.deploySeq === deployment) {
+            gained += skill.gainSp(num(amount), 'bond', false, { deployment });
+          }
+        };
+        if (st.members[ID.swift].has(u)) grant(bb.normal_sp);
+        if (lv >= num(bb.power_bond_stack_cnt, Infinity)) grant(bb.power_sp);
+      } else {
+        if (st.members[ID.swift].has(u) && battle.rng() < p) gained += u.skill.gainSp(num(bb.normal_sp), 'bond');
+        if (lv >= num(bb.power_bond_stack_cnt, Infinity) && battle.rng() < p) gained += u.skill.gainSp(num(bb.power_sp), 'bond');
+      }
       if (gained > 0) fxOn(battle, 'sp', u, 'bond:swiftShip', 'proc', { n: gained });
     });
   }

@@ -86,8 +86,8 @@ test('the existing Swift listener sees exactly one skill end while the last DEF 
     const done = gold ? 161 : 131;
     step(done);
     const stream = b.rng.clone();
-    // Gravel isn't a Swift member. Only the all-operator roll applies, even at zero SP cost.
-    if (layers === 40) stream();
+    // Gravel isn't a Swift member. The shared roll precedes both grants, even below 40 layers.
+    stream();
     step();
     assert.deepEqual(seen, [[done, false, u.s.def]]);
     assert.equal(b.rng.state(), stream.state());
