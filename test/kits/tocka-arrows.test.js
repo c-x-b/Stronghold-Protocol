@@ -76,3 +76,66 @@ test('other skills, rounds and versions retain speed fourteen', () => {
     check();
   }
 });
+
+function active(opts) {
+  const h = field(opts);
+  assert.ok(h.u.skill.activate('test', { free: true }));
+  assert.ok(h.runUntil(() => h.u.skill.active, 2));
+  return h;
+}
+
+test('Tocka S3 releases four independent arrows at six, keeping scale and stun across skill end', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, u, spawn, hits, shots, fly, attacks, check } = active({ grade });
+    const victims = [1.28, 1.32, 1.9, 2.45, 2.7].map(d => spawn(d));
+    b._buildEnemyIndex();
+    assert.ok(b.forceAttack(u));
+    assert.equal(shots.list.length, 4);
+    assert.ok(shots.list.every(p => p.speed === 6));
+    u.skill.end('test');
+    assert.deepEqual(attacks, [true]);
+    fly(5);
+    assert.equal(hits.length, 0);
+    for (const n of [1, 1, 3, 3]) {
+      const before = hits.length;
+      fly(n);
+      assert.equal(hits.length, before + 1);
+      const h = hits.at(-1);
+      assert.equal(h.target.id, victims[before].id);
+      assert.equal(h.target.findBuff('stun')?.timeLeft, 0.5);
+      assert.ok(Math.abs(h.amount - u.s.atk * (grade === 'a' ? 1.75 : 1.9)) < 1e-4);
+    }
+    assert.equal(shots.list.length, 0);
+    check();
+  }
+});
+
+test('a faster normal arrow cannot take the snow effect from a slower S3 arrow to the same enemy', () => {
+  for (const replace of [false, true]) {
+    const { b, u, spawn, hits, shoot, fly, check } = active();
+    const e = spawn(), neighbor = spawn(3.15);
+    b._buildEnemyIndex();
+    b.addBuff(u, { key: 'tocka:snow' });
+    shoot(e);
+    u.skill.end('test');
+    if (replace) {
+      b.retreat(u);
+      assert.ok(b.redeploy(u, { free: true }));
+    }
+    shoot(e);
+    fly(9);
+    assert.deepEqual(hits.map(h => h.dmg.isSkill), [false]);
+    fly(7);
+    assert.deepEqual(hits.map(h => h.target.id), replace ? [e.id, e.id] : [e.id, e.id, neighbor.id]);
+    check();
+  }
+});
+
+test('Tocka S3 retains the previous arrow speed on other boards', () => {
+  for (const opts of [{ round: 14 }, { modeId: 'mode_multi_normal' }, { version: 'act3autochess@V3_1' }]) {
+    const { spawn, shoot, shots, check } = active(opts);
+    shoot(spawn());
+    assert.equal(shots.list[0].speed, 14);
+    check();
+  }
+});
