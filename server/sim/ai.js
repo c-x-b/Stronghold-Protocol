@@ -126,7 +126,10 @@ export function allyWindup(b, u) {
  * an attack already struck is not played out. Its interval runs on from its start (attackClock.js): the client's interrupted
  * attack ability keeps its timer (Ability.InterruptIfNot; PRTS 异常效果 "正在进行的普通攻击将被中断"). Until §37.557 the attack was ready again.
  */
-export const cutSwing = leaveAttack;
+export function cutSwing(u) {
+  u._raidAttack?.interrupt();
+  leaveAttack(u);
+}
 
 /**
  * 重置普攻: a skill that switches the operator's mode, as it starts and as it ends — the attack ability of the mode it comes to is a new one,
@@ -136,7 +139,7 @@ export const cutSwing = leaveAttack;
  * from its start (莱伊's reload).
  */
 export function restartAttack(b, u) {
-  leaveAttack(u);
+  cutSwing(u);
   u.altCd = 0;
   const anew = +(u.attackAnew?.() ?? 0) || 0;
   u.atkCd = 0;
@@ -161,7 +164,7 @@ function changeBlow(u) {
   const fights = !!(c?.blocked && !c.blocked.same && u.blocking.length);
   if (fights === u.fights) return;
   u.fights = fights;
-  leaveAttack(u);
+  cutSwing(u);
   const other = u.altCd;
   u.altCd = u.atkCd;
   u.atkCd = other;
@@ -314,6 +317,7 @@ export function updateAlly(b, u, _dt, resuming = false) {
   const clip = allyClip(b, u), T = prof.attackTime ?? playbackInterval(b, u);
   const plan = swingPlan(clip, T, !chained, b.tickCount - u.loopAt);
   startClock(u, b.tickCount, T, plan);
+  if (!u.form && plan.end) u._raidAttack?.begin(plan.end);
   if (prof.attackTime == null && T !== u.s.intervalExact) rescaleClock(u, T, u.s.intervalExact);
   u.atkFixed = prof.attackTime != null;   // (its own time: 逻各斯 S2's 0.5 s)
   if (!plan.wind) performAttack(b, u, prof, targets, { clip });   // no attack clip known: the strike as the swing starts (the rule before §37.522)

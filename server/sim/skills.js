@@ -1067,6 +1067,7 @@ export class SkillRuntime {
       // a deployment skill, which starts with the landing.
       const w = typeof this.spec.windup === 'function' ? +this._call('windup', { reason })
         : +(this.spec.windup ?? (this.spec.activateOnDeploy ? 0 : u.def?.skillLeads?.[String(u.def.skill?.index ?? 0)]) ?? 0);
+      if (w > 0) u._raidAttack?.interrupt();
       if (w > 0) this.cast = { hitsAt: [], next: 0, until: b.time + w, windup: true, reason };
       else this._beginTimed();
     } else {

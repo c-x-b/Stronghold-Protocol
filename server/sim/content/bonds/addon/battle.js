@@ -224,6 +224,32 @@ const RAID_DURATION = new Set([
   'skchr_hodrer_3', 'skchr_demetr_2', 'skchr_nearl2_2', 'skchr_nearl2_3', 'skchr_surtr_2',
 ]);
 
+// MeleeAttack clips verified in both the default and carried skill modes.
+// The attack callback sends ON_AFTER_ATTACK even when interrupted. Until
+// then the previous marker still applies, including during the recovery.
+// Forced attacks without an AttackState keep their strike-time fallback.
+const RAID_MELEE = new Set([
+  'skchr_hodrer_3', 'skchr_blemsh_2', 'skchr_blemsh_3', 'skchr_ethan_1',
+  'skchr_ethan_2', 'skchr_sidero_2', 'skchr_surtr_2', 'skchr_nearl2_2',
+]);
+
+function raidAttackClock(battle, unit) {
+  let previous = -Infinity, end = -Infinity;
+  return {
+    begin(frames) {
+      previous = Math.max(Math.min(end, battle.tickCount) * battle.dt, unit.lastAttackAt);
+      end = battle.tickCount + frames;
+    },
+    interrupt() {
+      if (end < battle.tickCount) return;
+      end = battle.tickCount;
+      previous = battle.time;
+    },
+    // A natural OnCastEnd runs after this tick's buff poll.
+    last() { return battle.tickCount <= end ? previous : Math.max(end * battle.dt, unit.lastAttackAt); },
+  };
+}
+
 function installRaidTimers(battle, st) {
   const holders = new Set();
   st.raidHolders = holders;
@@ -232,6 +258,7 @@ function installRaidTimers(battle, st) {
     if (move || !st.members[ID.raid].has(u) || !u.manualChecks || !onField(u)) return;
     holders.delete(u);
     st.raidTimers.delete(u);
+    if (u._raidAttack) delete u._raidAttack;
     const skill = u.skill;
     const raw = battle.data.raw.chess?.[u.def.id];
     const record = skill && raw?.skills?.find(s => s.skillId === skill.id);
@@ -240,6 +267,7 @@ function installRaidTimers(battle, st) {
     // AUTO can also create a separate [trig] on skill start. Leave that path unchanged.
     if (record.skillType === 'MANUAL' || record.skillType === 'PASSIVE') {
       st.raidTimers.add(u);
+      if (RAID_MELEE.has(skill.id) && !u.s.flags.untargetable) u._raidAttack = raidAttackClock(battle, u);
       if (!u.s.flags.untargetable) watchBond(battle, u, 0.5, (unit, preparing) => {
         if (!preparing && unit.skill === skill) raidPoll(battle, st, unit);
       }, 2);
@@ -545,7 +573,8 @@ function raidPoll(battle, st, holder = null) {
     if (revived && u.blocking.some((e) => e.alive && e.blockedBy === u)) continue;
     const opening = holder && u._openingBlock?.deployment === u._lifeSeq && u._openingBlock.updates > 0;
     const born = opening ? -u._openingBlock.updates * battle.dt : u.deployedAt;
-    const since = Math.max(u.lastAttackAt ?? -Infinity, born ?? -Infinity, u.mem[KEY.raid] ?? -Infinity);
+    const last = u._raidAttack?.last() ?? u.lastAttackAt;
+    const since = Math.max(last ?? -Infinity, born ?? -Infinity, u.mem[KEY.raid] ?? -Infinity);
     // 技能就绪: a charged skill, or a passive skill that is on (GitHub #49: skills.js `ready` is false for every passive,
     // so 缄默德克萨斯 / 宴 … only ever jumped on the idle trigger; the reporter's footage of the official game shows
     // 缄默德克萨斯 jumping within her passive's 10 s with no enemy in range). The engine keeps a passive on for the whole
