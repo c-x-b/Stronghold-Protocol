@@ -1,19 +1,31 @@
-// enemy_dead_spawn on regular boards. The client draws each axis in Q32
-// over [-0.5, 0.5], converting the unit draw to single precision first.
-// The interval is exactly one tile, so the Q32 multiply is an identity.
+// Scheduled death summons draw column then row on resumption. The passable
+// tile selection (if required) happens earlier, at the time of the death.
+import { fpRoundHalfEven } from '../../attackTiming.js';
 import { roundHalfEven } from '../../detmath.js';
-import { fpFromFloat, Q32_ONE } from '../../periodicTimer.js';
+import { fpDiv, fpFromFloat, fpMul, Q32_ONE, Q32_STEP } from '../../periodicTimer.js';
+import { spawnChildren } from './helpers.js';
 
-function offset(coord, draw) {
+export function scheduleDeathChild(b, host, key, pos, route, seconds, bound) {
+  const waits = Math.max(1, fpRoundHalfEven(fpDiv(fpFromFloat(seconds), Q32_STEP)));
+  b._scheduleSummon(waits, () => {
+    const landing = deathSpawnPosition(b, pos, route, bound);
+    spawnChildren(b, host, key, 1, { pos: landing, route });
+  });
+}
+
+function offset(coord, draw, radius) {
   const center = Math.trunc(Math.fround(coord) * Q32_ONE);
-  return Math.fround((center + fpFromFloat(draw) - Q32_ONE / 2) / Q32_ONE);
+  const roll = fpFromFloat(draw);
+  const delta = radius === Q32_ONE / 2 ? roll : fpMul(roll, radius * 2);
+  return Math.fround((center + delta - radius) / Q32_ONE);
 }
 
 // The map stores x=column, y=row. Check the destination flow field, independent
 // of the inherited checkpoint cursor. On failure keep both original coordinates.
-export function deathSpawnPosition(b, pos, route) {
-  const x = offset(pos[1], b.rng());
-  const y = offset(pos[0], b.rng());
+export function deathSpawnPosition(b, pos, route, bound = 0.5) {
+  const radius = fpFromFloat(bound);
+  const x = offset(pos[1], b.rng(), radius);
+  const y = offset(pos[0], b.rng(), radius);
   const c = roundHalfEven(x), r = roundHalfEven(y);
   const g = b.grid;
   if (!g.inRect(r, c) || !route.end) return pos;

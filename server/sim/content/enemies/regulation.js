@@ -11,6 +11,7 @@ import { ALLY_COLLIDER_RADIUS, PROJECTILE_SPEEDS, MOVE_SCALE } from '../../const
 import { canTargetAlly, areaSelectable } from '../../targeting.js';
 import { isHpLoss } from '../../attack.js';
 import { attackWindup } from '../../ai.js';
+import { scheduleDeathChild } from './deathSpawnPosition.js';
 import {
   hurt, elem, areaAllies, areaAlliesInTiles, fieldAllies, targetsNear, auraAllies, remainingRoute, stayRoute, spawnChildren, nthOf, canCast, BOOM_RADIUS, auraBuff, watchDeaths,
   unbalancedNow, castSlot, stepToward, setForm, directShotPick,
@@ -484,11 +485,35 @@ function kitDeathrattle(ab) {
   return [{ death(c, b, e) { if (c.reason === 'killed') replaceLater(b, e, key, delay); } }];
 }
 
+// enemy_dthrow_summon[dzoms] uses the nearest WALK tile, unlike the
+// continuous map position of enemy_dead_spawn. Dynamic obstacles are
+// checked later by the route, not by the terrain mask. [ASSUMED] The
+// walking surface is level, so world distance reduces to the board plane.
+function replaceSarkaz(b, e, key, delay) {
+  if (!key) return;
+  if (!regulationWave(b) || e.def.raw !== b.data.raw.enemies?.[e.defId]) {
+    replaceLater(b, e, key, delay);
+    return;
+  }
+  const { r0, r1, c0, c1 } = b.rect;
+  const f = Math.fround;
+  let best = Infinity, pos = null;
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      if (!b.grid.walkable(r, c, true)) continue;
+      const dx = f(c - f(e.x)), dy = f(r - f(e.y));
+      const dist = f(f(dx * dx) + f(dy * dy));
+      if (dist < best) { best = dist; pos = [r, c]; }
+    }
+  }
+  if (pos) scheduleDeathChild(b, e, key, pos, remainingRoute(e), delay, 0.1);
+}
+
 /** Bombardiers use Attack's child key and delay for their death replacement (PRTS talent). */
 function kitDthrowDeath(ab) {
   const key = sv(ab.tS, 'Attack.enemy_key');
   const delay = tv(ab, 'Attack.delay', 1);
-  return [{ death(c, b, e) { if (c.reason === 'killed') replaceLater(b, e, key, delay); } }];
+  return [{ death(c, b, e) { if (c.reason === 'killed') replaceSarkaz(b, e, key, delay); } }];
 }
 
 /**
@@ -646,7 +671,7 @@ function kitDfat(ab) {
       // a strike that landed charges the skill, silenced or not
       attack(c, b, e, a) { if ((a.n ?? 0) < n - 1) a.n = (a.n ?? 0) + 1; },
     },
-    { death(c, b, e) { if (c.reason === 'killed') replaceLater(b, e, key, 0); } },
+    { death(c, b, e) { if (c.reason === 'killed') replaceSarkaz(b, e, key, 0); } },
   ];
 }
 
