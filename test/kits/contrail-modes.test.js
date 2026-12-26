@@ -96,3 +96,62 @@ test('S1 and other boards retain immediate takeoff', () => {
     assert.ok(!u.findBuff('ctrail:transition'));
   }
 });
+
+test('landing ends the skill first, then switches the airborne block and talent at recovery', () => {
+  const { b, u, step, cast, enemy, attacks } = field();
+  const def = u.s.def;
+  const atk = u.s.atk;
+  const ends = [];
+  b.on('skillEnd', c => ends.push(c.reason));
+  cast();
+  step(31);
+  const flyer = enemy(0, true);
+  assert.ok(b._checkBlock(flyer));
+  u.skill.timeLeft = 0.01;
+  step();
+  assert.deepEqual(ends, ['duration']);
+  assert.equal(u.s.atk, atk);
+  const ground = enemy(0);
+  assert.ok(!b._checkBlock(ground));
+  step(30);
+  assert.ok(u.s.flags.liftoff && u.s.flags.blockFly);
+  assert.equal(u.s.def, u.base.def);
+  assert.equal(flyer.blockedBy, u);
+  assert.ok(!ground.blockedBy);
+  assert.equal(u.swing, null);
+  assert.deepEqual(attacks, []);
+  step();
+  assert.ok(!u.s.flags.liftoff && !u.s.flags.blockFly);
+  assert.equal(u.s.def, def);
+  assert.ok(!flyer.blockedBy);
+  assert.ok(ground.blockedBy === u || b._checkBlock(ground));
+  assert.equal(u.swing, null);
+  step();
+  assert.ok(u.swing && !u.swing.prof.isSkill);
+  assert.equal(b.errorCount, 0);
+});
+
+test('landing recovery cannot ground a new S2 or a new life, even across the original finish tick', () => {
+  for (const replace of [false, true]) {
+    const { b, u, step, cast, enemy } = field();
+    cast();
+    step(31);
+    const flyer = enemy(0, true);
+    assert.ok(b._checkBlock(flyer));
+    u.skill.end('interrupt');
+    step(28);
+    if (replace) {
+      b.retreat(u);
+      assert.ok(b.redeploy(u, { free: true }));
+      assert.ok(!u.s.flags.liftoff);
+    }
+    cast();
+    step(4);
+    assert.ok(u.s.flags.liftoff && u.findBuff('ctrail:transition'));
+    assert.equal(flyer.blockedBy, u);
+    step(27);
+    assert.ok(u.s.flags.liftoff && !u.findBuff('ctrail:transition'));
+    assert.equal(flyer.blockedBy, u);
+    assert.equal(b.errorCount, 0);
+  }
+});

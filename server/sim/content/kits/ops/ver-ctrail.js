@@ -23,15 +23,17 @@ function land(battle, unit) { battle.releaseBlocked(unit); }
 const FLIGHT = 'ctrail:flight';
 const TRANSITION = 'ctrail:transition';
 
-// The S2 clock and ATK start immediately. Its separate, targetless takeoff
-// starts on the next holder update and plays the 30-frame clip at normal speed.
-function beginFlight(battle, unit) {
+// The S2 clock and ATK belong to the skill. Each targetless transition
+// starts on the next holder update and plays a 30-frame clip at normal speed.
+function changeFlight(battle, unit, takingOff, groundDef) {
+  battle.removeBuff(unit, TRANSITION);
+  if (!up(unit)) return;
   cutSwing(unit);
   unit.skill._attackWaitTick = battle.tickCount;
   let frame = 0;
   battle.addBuff(unit, { key: TRANSITION, onTick({ buff }) {
     unit.skill._attackWaitTick = battle.tickCount;
-    if (frame === 0 && !unit.findBuff(FLIGHT)) {
+    if (takingOff && frame === 0 && !unit.findBuff(FLIGHT)) {
       battle.removeBuff(unit, 'ctrail:ground');
       battle.addBuff(unit, { key: FLIGHT, flags: LIFTOFF });
       takeOff(battle, unit);
@@ -39,6 +41,12 @@ function beginFlight(battle, unit) {
     if (frame++ < 30) return;
     battle.removeBuff(unit, buff);
     unit.atkCd = 0;
+    // The landing clip still uses the airborne talent and blocking mode.
+    if (!takingOff && up(unit) && !unit.skill.active && unit.findBuff(FLIGHT)) {
+      battle.removeBuff(unit, FLIGHT);
+      if (groundDef) battle.addBuff(unit, { key: 'ctrail:ground', mods: { defPct: groundDef }, tags: ['talent'] });
+      land(battle, unit);
+    }
   } });
 }
 
@@ -92,12 +100,8 @@ function ctrail(_bb, chess) {
       if (regular) {
         const spec = { ...unit.skill.spec };
         delete spec.flags;
-        spec.onStart = () => beginFlight(battle, unit);
-        spec.onEnd = () => {
-          battle.removeBuff(unit, TRANSITION);
-          battle.removeBuff(unit, FLIGHT);
-          land(battle, unit);
-        };
+        spec.onStart = () => changeFlight(battle, unit, true, groundDef);
+        spec.onEnd = () => changeFlight(battle, unit, false, groundDef);
         unit.skill.spec = spec;
       }
       const drop = () => battle.removeBuff(unit, 'trait:skywalker');
@@ -111,8 +115,9 @@ function ctrail(_bb, chess) {
         }, { owner: unit });
       }
       battle.on('beforeAttack', (ctx) => {
-        if (ctx.attacker !== unit || !unit.skill?.active || unit.skill.id !== S2) return;
+        if (ctx.attacker !== unit) return;
         if (regular && unit.findBuff(TRANSITION)) { ctx.targets = []; return; }
+        if (!unit.skill?.active || unit.skill.id !== S2) return;
         const prof = ctx.profile || unit.profile;
         const cands = battle.enemiesInKeys(unit.rangeKeys, unit, prof);
         for (const e of battle.blockedTargets(unit, prof)) if (!cands.includes(e)) cands.push(e);
