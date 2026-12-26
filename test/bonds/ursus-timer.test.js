@@ -73,3 +73,72 @@ test('other boards retain the shared layer refresh', () => {
     close(v.s.atk, 1440);
   }
 });
+
+function blockField(count = 6) {
+  const h = field({ count });
+  const { b, a, spawn } = h;
+  const hits = [], calculated = [];
+  b.on('damageCalculate', c => { if (c.source === a) calculated.push(c); });
+  b.on('damageCalculateTarget', c => { if (c.source === a) hits.push(c); });
+  const block = () => {
+    const e = spawn(4);
+    e.atkCd = 999;
+    b._checkBlock(e);
+    assert.equal(e.blockedBy, a);
+    return e;
+  };
+  return { ...h, block, hits, calculated };
+}
+
+test('six Ursus members give an owner a one-second beat, including time spent preparing', () => {
+  const { a, b, step, hits, calculated, block, add } = blockField();
+  // 73 updates in preparation. The first fight beat is at update 90.
+  step(16);
+  const e = block();
+  add(2);
+  assert.equal(hits.length, 0);
+  step();
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].target, e);
+  assert.deepEqual([hits[0].dmg.type, hits[0].dmg.attackType, hits[0].dmg.applyWay], ['arts', 'BUFF', 'ALL']);
+  close(hits[0].dmg.amount, 0.53 * a.s.atk);
+  assert.equal(calculated.length, 0);
+  assert.equal(b.errorCount, 0);
+});
+
+test('blockers are sampled at the beat, release and redeployment discard stale targets', () => {
+  const { b, a, step, renew, hits, block } = blockField();
+  renew(a);
+  a.atkCd = 999;
+  step(29);
+  const e = block();
+  b._unblock(e);
+  e.x = 9;
+  step();
+  assert.equal(hits.length, 0);
+  b.addBuff(a, { key: 'capacity', mods: { blockCnt: 2 } });
+  const one = block(), two = block();
+  step(29);
+  assert.equal(hits.length, 0);
+  step();
+  assert.deepEqual(hits.map(c => c.target.id), [one.id, two.id]);
+  step(29);
+  renew(a);
+  a.atkCd = 999;
+  two.x = 9;
+  b._checkBlock(one);
+  step(29);
+  assert.equal(hits.length, 2);
+  step();
+  assert.equal(hits.length, 3);
+  assert.equal(b.errorCount, 0);
+});
+
+test('the three-to-five member tier has no block damage', () => {
+  for (const n of [3, 4, 5]) {
+    const { block, hits, step } = blockField(n);
+    block();
+    step(61);
+    assert.equal(hits.length, 0);
+  }
+});

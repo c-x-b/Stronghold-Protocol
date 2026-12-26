@@ -821,12 +821,26 @@ function installUrsus(battle, pid, effectId, members) {
       battle.dealDamage({ source: src, target: u, amount: bleed, type: 'true', noSp: true, tags: ['bond:ursus', 'periodic'] });
     }, { owner: u, immediate: true });
   });
+  const power = L => num(bb.atk_scale_base) + num(bb.atk_scale_per_stack) * L;
+  if (holders) battle.on('deploy', ({ unit, move }) => {
+    if (move || !holders.has(unit) || !S.onField(unit) || unit.s.flags.untargetable) return;
+    // The power's clock starts with its owner, not with each new block.
+    watchBond(battle, unit, 1, m => {
+      if (!m.blocking.length) return;
+      const life = m._lifeSeq, amount = power(read()) * m.s.atk;
+      if (!(amount > 0)) return;
+      for (const e of [...m.blocking]) {
+        if (life !== m._lifeSeq || !S.onField(m)) break;
+        if (e.alive && e.blockedBy === m) battle.dealDamage({ source: m, target: e, amount, type: 'arts',
+          attackType: 'BUFF', applyWay: 'ALL', calculation: 'precomputed', tags: ['bond:ursus', 'periodic'] });
+      }
+    }, 1);
+  });
   battle.every(1, () => {
-    const L = S.bondLayers(battle, pid, 'ursusShip');
-    const scale = num(bb.atk_scale_base) + num(bb.atk_scale_per_stack) * L;
+    const scale = power(read());
     if (!(scale > 0)) return;
     for (const m of members) {
-      if (!S.onField(m) || !m.blocking || !m.blocking.length) continue;
+      if (holders?.has(m) || !S.onField(m) || !m.blocking || !m.blocking.length) continue;
       const amount = scale * num(m.s.atk);
       for (const e of m.blocking) {
         if (!e || !e.alive) continue;
