@@ -905,7 +905,9 @@ export class SkillRuntime {
 
   // Some selected triggers retain their list rule but omit the direct damage channel.
   get alsoChecksDamage() {
-    if (this.rule !== 'SKILL_RANGE' || this.def.trigger?.rule !== this.rule || this.spec.trigger || !this._presetTank) return false;
+    if (this.def.trigger?.rule !== this.rule || this.spec.trigger || !this._presetTank) return false;
+    if (this.rule === 'ACTIVE_RANGE') return this.def.id === 'skchr_udflow_2' && this.unit.def.charId === 'char_4137_udflow';
+    if (this.rule !== 'SKILL_RANGE') return false;
     return this.triggerAllies
       ? this.def.id === 'skchr_shu_3' && this.unit.def.charId === 'char_2025_shu'
       : this.def.id === 'skchr_yu_2' && this.unit.def.charId === 'char_2026_yu';
@@ -943,7 +945,8 @@ export class SkillRuntime {
     if (!this.ready || u.s.flags.silence) return false;
     if ((this.active && this.isTimed) || this.cast) return false;
     // a cast "next attack" still waits for its attack: another charge now would be spent on the same attack
-    const rangeCheck = checkDefault && this.usesDamageRangeCheck;
+    // Underflow S2 uses only the four skill cells, without DEFAULT range extensions or blockers.
+    const rangeCheck = checkDefault && (this.usesDamageRangeCheck || (this.rule === 'ACTIVE_RANGE' && this.alsoChecksDamage));
     if (this.pending || this._opCooling(rangeCheck || this.alsoChecksDamage ? this._rangeReadyAt : this.opReadyAt)) return false;
     // an instant / charge skill with no attack of its own is cast at most once per attack interval of its unit
     // (activate sets nextCastAt; GitHub #298): the casts checked here wait for it — the unit's attacks are not touched

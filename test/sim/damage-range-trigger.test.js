@@ -561,3 +561,40 @@ test('Shu S3 damage observes silence and direct cooldown; other selections and m
   assert.ok(!field([shu], { round: 14 }).sk.alsoChecksDamage);
   assert.ok(!field([['5_05', 0]]).sk.alsoChecksDamage);
 });
+
+const underflow = ['3_10', 1];
+test('Underflow S2 checks the exact skill line, ignoring extra reach and blockers outside it', () => {
+  for (const grade of ['a', 'b']) {
+    const { u, b, sk, enemy, step, starts } = field([underflow], { grade });
+    assert.equal(sk.triggerGrid.length, 4);
+    u.atkCd = 999;
+    b.addBuff(u, { key: 'reach', mods: { rangeExtend: 3 } });
+    enemy([10, 8]);
+    const side = enemy([10, 4]);
+    assert.ok(b._checkBlock(side));
+    side.y += 1;
+    step(22);
+    assert.equal(side.blockedBy, u);
+    assert.equal(sk.activations, 0);
+    b.releaseBlocked(u);
+    assert.equal(side.blockedBy, null);
+    enemy([10, 7]);
+    step(12);
+    assert.deepEqual(starts, [[33, 1, 'SKILL_RANGE']]);
+  }
+});
+
+test('Underflow S2 accepts an off-line hit but only after the direct cooldown', () => {
+  const { b, u, step, enemy, starts, sk } = field([underflow]);
+  const side = enemy([8, 4]);
+  step(89);
+  hit(b, side, u);
+  assert.equal(sk.activations, 0);
+  step();
+  hit(b, side, u);
+  assert.equal(sk._skipChecks, 0);
+  step(7);
+  assert.deepEqual(starts, [[96, 1, 'TAKE_DAMAGE']]);
+  assert.ok(!field([underflow], { round: 14 }).sk.alsoChecksDamage);
+  assert.ok(!field([['3_10', 0]]).sk.alsoChecksDamage);
+});
