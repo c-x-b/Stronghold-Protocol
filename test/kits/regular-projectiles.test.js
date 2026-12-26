@@ -60,3 +60,23 @@ test('Lappland snapshots each ranged shot and keeps the lord melee rule during S
   other.shoot(other.spawn());
   assert.equal(other.shots.list[0].speed, 14);
 });
+
+test('Jessica detaching S2 on the strike step cancels only the pending S2 attack', () => {
+  for (const grade of ['a', 'b']) for (const round of [11, 14]) for (const early of [true, false]) {
+    const { b, u, shots, spawn, hits, attacks, check } = field('4_14', { grade, round, skillIndex: 1 });
+    assert.ok(u.skill.activate('test', { free: true }));
+    for (let i = 0; i < 10; i++) b.step();
+    spawn(2);
+    b.step();
+    assert.equal(u.swing.at, b.tickCount);
+    u.skill.timeLeft = 0.01 + (early ? 0 : b.dt);
+    b.step();
+    const fired = early && round === 11 ? 0 : 1;
+    assert.equal(attacks.length, fired);
+    assert.equal(shots.list.length, fired);
+    if (fired) assert.equal(shots.list[0].speed, 10);
+    for (let i = 0; i < 7; i++) b.step();
+    assert.equal(hits.length, fired);
+    check();
+  }
+});

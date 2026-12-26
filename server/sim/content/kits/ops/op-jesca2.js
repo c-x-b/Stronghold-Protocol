@@ -232,6 +232,11 @@ export default {
       skills: {
         [S1]: { kind: 'toggle', trigger: 'SP_FULL', mods: { atkPct: num(b1.atk), defPct: num(b1.def) } },
         [S2]: {
+          onEnd({ unit }) {
+            // The S2 Attack component interrupts on detach. Do not reset the cycle or recall a fired shot.
+            if (unit.manualChecks && !unit.form && !unit.def.diyFor && !unit.def.standInFor
+              && unit.def.charId === 'char_1034_jesca2' && unit.swing?.prof.isSkill) unit.swing = null;
+          },
           kind: 'duration',
           // 2-5, never grown by 攻击距离 (PRTS 备注)
           targeting: { rangeGrid: s2?.rangeGrid ?? null, noRangeExtend: true },
