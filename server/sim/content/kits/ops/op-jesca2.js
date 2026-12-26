@@ -56,6 +56,8 @@
 //   and is stunned attack@extrabomb.stun s (not when it dodged the hit [ASSUMED]). The skill's end drops a pending shell.
 
 import { num, talentBb, traitBb, moduleOn, skillRec, batMod, up, giveSp, installReveal } from '../shared/tier1.js';
+import { trackTileAura } from '../shared/tileAura.js';
+import { regulationWave } from '../../../battle/waveTiming.js';
 import { offsetTile, dirFromDelta, dirVec } from '../../../dir.js';
 import { isHpLoss } from '../../../attack.js';
 import { hypot } from '../../../detmath.js';
@@ -264,6 +266,15 @@ export default {
           // stands next to her
           const d = num(t0.def);
           if (!(d > 0)) return;
+          if (regulationWave(battle) && unit.def.charId === 'char_1034_jesca2' && !unit.def.diyFor && !unit.def.standInFor) {
+            trackTileAura(battle, unit, DEF_KEY, d, () => {
+              if (!markOf(battle, unit)) return [];
+              const [r, col] = offsetTile(unit.tileR, unit.tileC, 0, -1, unit.dir);
+              const behind = battle.grid.inRect(r, col) && battle.unitAt(r, col);
+              return behind?.side === 'ally' && behind.kind !== 'device' ? [unit, behind] : [unit];
+            }, { defPct: d });
+            return;
+          }
           const aura = () => {
             if (!up(unit) || !markOf(battle, unit)) return;
             const [br, bc] = offsetTile(unit.tileR, unit.tileC, 0, -1, unit.dir);
