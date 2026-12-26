@@ -120,7 +120,13 @@ function kitLeaderMisc(key, ab, e, battle) {
           if (a.held + 1e-9 < (T(ab, 'rangedamage.interval') ?? 10)) return;
           a.held = 0;
           b.fx('explode', { x: e2.x, y: e2.y, r: POMPEII_BLAST_RADIUS, kind: 'selfBlast' });
-          for (const u of areaAllies(b, e2, e2.x, e2.y, POMPEII_BLAST_RADIUS)) if (!u.isFlying) hurt(b, e2, u, T(ab, 'rangedamage.attack@damage') ?? 0, 'arts', { tags: ['splash'] });
+          const amount = T(ab, 'rangedamage.attack@damage') ?? 0;
+          for (const u of areaAllies(b, e2, e2.x, e2.y, POMPEII_BLAST_RADIUS)) {
+            if (u.isFlying || !u.alive) continue;
+            if (regular) b.dealDamage({ source: e2, target: u, amount, type: 'arts', attackType: 'SPLASH',
+              applyWay: 'NONE', isSkill: true, canDodge: false, tags: ['enemyAbility', 'splash'] });
+            else hurt(b, e2, u, amount, 'arts', { tags: ['splash'] });
+          }
         },
       }];
     }

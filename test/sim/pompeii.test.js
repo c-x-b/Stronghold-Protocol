@@ -88,3 +88,24 @@ test('an attached burn follows a lifted target without the caster or SP gain but
   assert.equal(u.skill.activations, 1);
   assert.equal(b.errorCount, 0);
 });
+
+test('the blocked blast is ground arts splash, pauses on stun and resets after a retreat', () => {
+  const { b, e, u, step, hits, runUntil } = field({ distance: 0 });
+  e.atkCd = 999;
+  step(180);
+  assert.equal(e.blockedBy, u);
+  b.retreat(u);
+  step(2);
+  assert.ok(!e.blockedBy);
+  assert.ok(b.redeploy(u, { tile: [10, 6] }));
+  step(200);
+  assert.equal(e.blockedBy, u);
+  b.applyStatus(e, 'stun', { duration: 2 });
+  step(120);
+  assert.equal(hits.length, 0);
+  assert.ok(runUntil(() => hits.length, 2));
+  const { amount, dmg } = hits[0];
+  assert.deepEqual([amount, dmg.attackType, dmg.applyWay, dmg.type, dmg.noSp], [1000, 'SPLASH', 'NONE', 'arts', false]);
+  assert.equal(u.skill.spTotal, 1);
+  assert.ok(e.alive);
+});
