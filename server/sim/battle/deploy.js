@@ -103,6 +103,7 @@ export class BattleDeploy {
     u.tileR = R0; u.tileC = C0;
     u.blocking = [];
     u.deploySeq = ++this._deploySeq;
+    if (u._bondPolls) u._bondPolls = null;
     // Dynamically created operators (e.g. bench switches during battle) join the tail of their player's chess order
     // so ordinary auto-redeploy scans continue to cover them if they later leave the field.
     if (first && this._operationOrder && u.kind === 'op') {

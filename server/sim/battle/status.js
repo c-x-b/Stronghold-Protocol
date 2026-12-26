@@ -149,6 +149,10 @@ export class BattleStatus {
           (u.buffs.length && (u.swing || u.atkCd <= 0 || u.skill.inRestartingMode)))) {
           u.skill._tickAttackControl();
         }
+        if (u._bondPolls) {
+          u._bondPolls.advance(false);
+          if (!u.alive || !u.deployed) continue;
+        }
         const opening = u.skill?._openingMode || u.skill?._openingControlled || u.skill?._openingAspd;
         if (u.buffs.length || opening) {
           const src = u.buffs;

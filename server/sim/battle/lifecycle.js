@@ -58,7 +58,7 @@ function resumeOpening(battle) {
 }
 
 // Existing objects update before the deployment coroutine resumes. Later operators' hooks
-// must not affect earlier ticks. Advance opening attack modes, talents, natural SP and block polling only.
+// must not affect earlier ticks. Advance opening attack modes, talents, natural SP, bond timers and block polling only.
 // Leave the battle clock, other effect durations, attacks, DP and wave actions at their origin.
 function deployOpening(battle, lists) {
   const lanes = lists.map((list) => ({
@@ -66,9 +66,10 @@ function deployOpening(battle, lists) {
     ...deploymentClock(battle.round, list.filter(u => u.commandReserveFor == null).length), index: 0, next: 0,
     queue: [...list.filter((u) => u.kind === 'op'), ...list.filter((u) => u.kind === 'token')],
   }));
-  const recovering = [], modes = [];
+  const recovering = [], modes = [], holders = [];
   const updates = lanes[0]?.updates ?? 0;
   for (let tick = 0; tick <= updates; tick++) {
+    for (const u of holders) u._bondPolls?.advance(true);
     for (const skill of modes) skill._tickOpening(true);
     for (const { u, opening } of recovering) {
       if (u.alive && u.deployed && u.deploySeq === opening.deployment) {
@@ -81,6 +82,7 @@ function deployOpening(battle, lists) {
       const entry = advanceOpeningLane(battle, lane, tick);
       if (!entry) continue;
       const { u } = entry;
+      if (u._bondPolls) holders.push(u);
       if (u.skill?._openingMode || u.skill?._openingAspd) modes.push(u.skill);
       if (u.kind === 'op' && u.skill?.spType === 'time' && !Number.isFinite(u.carry?.sp)) {
         recovering.push(entry);
