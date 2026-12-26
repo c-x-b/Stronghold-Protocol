@@ -785,7 +785,9 @@ function kitAcpara(ab) {
       if (c.reason !== 'killed' || !v || v === e || v.side !== 'enemy' || !key) return;
       if (v.defId === key) return;
       if (hypot(v.x - e.x, v.y - e.y) > radius + 1e-9) return;
-      spawnChildren(b, e, key, 1, { pos: [v.y, v.x], route: remainingRoute(e) });
+      // acpara[core] follows the fallen buff holder's route. Ownership and modifiers stay with the parasite.
+      const host = key === 'enemy_1221_dzomg' && regulationWave(b) ? v : e;
+      spawnChildren(b, e, key, 1, { pos: [v.y, v.x], route: remainingRoute(host) });
     },
   }];
 }
