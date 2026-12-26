@@ -70,6 +70,9 @@ function partnerOf(p) {
 const isProc = (dmg) => !!(dmg && dmg.tags && dmg.tags.indexOf('item') >= 0);
 const procTags = (k) => ['item', `item:${k}`];
 const chance = (battle, p) => p > 0 && (p >= 1 || battle.rng() < p);
+function ownedRegular(battle, u, S) {
+  return !S.lent && regulationWave(battle) && u.kind === 'op' && !u.form && !u.def.diyFor && !u.def.standInFor;
+}
 /** An ally built from an enemy record — PRTS's 敌人类我方单位 (炎佑 enemy_9012_acloon). */
 const ENEMY_RECORD = /^enemy_/;
 /** 'fatal' priorities (see header). */
@@ -446,6 +449,15 @@ function mitigated(amount, type, target, source, dmg) {
   });
 }
 
+// ON_OUTPUT_DAMAGE runs once per victim after calculation, before injury
+// and HP changes. Kill credit alone cannot trigger the carrier's equipment.
+function onEnemyOutput(S, u, fn) {
+  S.on('damageOutput', ({ source, target, dmg }) => {
+    if (source !== u || target?.side !== 'enemy' || dmg.type === 'element' || isHpLoss(dmg)) return;
+    fn(target);
+  });
+}
+
 /** Per enemy target of an attack by `u` (heals excluded). */
 function onAttackEnemies(S, u, fn) {
   S.on('attack', (c) => {
@@ -514,7 +526,9 @@ const BY_BUFF = {
   silence_attachment(battle, u, p, S) {
     const d = num(p.silence);
     if (!(d > 0)) return;
-    onAttackEnemies(S, u, (t) => battle.applyStatus(t, 'silence', { duration: d, source: u }));
+    const silence = t => battle.applyStatus(t, 'silence', { duration: d, source: u });
+    if (ownedRegular(battle, u, S)) onEnemyOutput(S, u, silence);
+    else onAttackEnemies(S, u, silence);
     S.on('damaged', (c) => {
       const a = c.source, t = c.target;
       if (!a || a === u || a.side !== 'ally' || !ENEMY_RECORD.test(a.defId ?? '') || !t || t.side !== 'enemy' || !t.alive || !onField(u)) return;
