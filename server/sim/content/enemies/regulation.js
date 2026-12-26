@@ -75,21 +75,47 @@ function nearestAlly(b, src, from, range, seen) {
   return best;
 }
 
+// Skill event and clip length in authored 30 Hz frames. Lock the playback scale at cast start.
+function skillSwing(b, e, sk, targets, event, clip) {
+  const interval = e.s.intervalExact;
+  const { wind, end } = swingPlan({ hit: event / 30, dur: clip / 30 }, interval);
+  const castDurationF = Math.min(interval, clip / 30), rest = end - wind;
+  castSlot(b, e, sk, castDurationF);
+  return { targets, wind: wind * TICK, endTick: b.tickCount + wind + rest };
+}
+
 // --- CRITIC ----------------------------------------------------------------------------------------------
 
 /** 战线推进者: PRTS 强击 grants one mark on entry and on release. enemy_chghmr_t separately checks the
  * target's shelter buff for AtkScaleUp. The mark and passive are not silenceable, PowerHit is.
- * [ASSUMED] Sample silence and spend the mark at the attack hit hook, keeping the pre-DEF ATK approximation. */
+ * PowerHit takes its input target at start and removes the mark on ON_SPELL_ON.
+ * [ASSUMED] An interruption before that event leaves the mark available. Keep the pre-DEF approximation. */
 function kitChghmr(ab) {
   const sheltr = tv(ab, 'DmgUp.sheltr_atk_scale', 2.5);
   const atk = bb(ab.sk.PowerHit, 'atk', 0.8);
   return [{
     armed: true,
+    spawn(b, e, a) {
+      if (!ab.sk.PowerHit || !regulationWave(b) || e.def.raw !== b.data.raw.enemies?.[e.defId]) return;
+      e.profile.beginSkillTurn = () => {
+        const target = e.blockedBy;
+        if (!target || !a.armed || e.s.flags.silence) return null;
+        return {
+          ...skillSwing(b, e, ab.sk.PowerHit, [target], 57, 83),
+          life: target._lifeSeq ?? target.deploySeq,
+          onSpell(id) { a.armed = false; a.powerId = id; },
+        };
+      };
+    },
     unblocked(c, b, e, a) { a.armed = true; },
     hitOut(c, b, e, a) {
       if (!c.dmg.isAttack) return;
-      if (a.armed && !e.s.flags.silence) {
-        a.armed = false;
+      const selected = e.profile.beginSkillTurn
+        ? a.powerId != null && a.powerId === c.dmg.attackId
+        : a.armed && !e.s.flags.silence;
+      if (selected) {
+        if (e.profile.beginSkillTurn) a.powerId = null;
+        else a.armed = false;
         c.dmg.amount *= 1 + atk;
       }
       if (c.target.findBuff('trap_sheltr_mode_0[effect]')) c.dmg.amount *= sheltr;
@@ -641,15 +667,11 @@ function beginPunish(b, e, a, sk, dur) {
   const targets = areaAllies(b, e, e.x, e.y, PUNISH_RADIUS);
   if (!targets.length) return null;
   const lives = targets.map(u => u._lifeSeq ?? u.deploySeq);
-  const interval = e.s.intervalExact;
-  const { wind, end } = swingPlan({ hit: 17 / 30, dur: 48 / 30 }, interval);
-  const castDurationF = Math.min(interval, 48 / 30), rest = end - wind;
   // [ASSUMED] Spend the charge at start, even if interrupted. Keep the existing
   // blocked attack-turn gate, strike-based cooldown and movement at clip end.
   a.n = 0;
-  castSlot(b, e, sk, castDurationF);
   return {
-    targets, wind: wind * TICK, endTick: b.tickCount + wind + rest,
+    ...skillSwing(b, e, sk, targets, 17, 48),
     strike() {
       const atk = e.s.atk;
       for (let i = 0; i < targets.length; i++) {

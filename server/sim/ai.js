@@ -1485,6 +1485,7 @@ function enemyAttack(b, e, due) {
   // Out of reach is still a hit. Dead, hidden, asleep or (for a ranged shot) stealthed is not.
   const still = (t) => {
     if (!t || !t.alive) return false;
+    if (skillTurn?.life != null && (t !== original || (t._lifeSeq ?? t.deploySeq) !== skillTurn.life)) return false;
     // its blocker is struck whatever its selectability — a crate too (attackTargets: PRTS 作战机制 「阻挡优先级最高」)
     if (e.blockedBy === t && !(radius > 0 && e.profile && e.profile.blockFree)) return !!t.deployed;
     return canTargetAlly(e, t, radius > 0);
@@ -1515,13 +1516,13 @@ function enemyAttack(b, e, due) {
     b.fx('palsy', { x: e.x, y: e.y, id: e.id });
     return false;
   }
-  if (skillTurn) {
+  if (skillTurn?.strike) {
     e.atkStandUntil = skillTurn.endTick * TICK;
     b._safe(skillTurn.strike, 'skillTurn', e);
     return false;
   }
   if (lost()) return finishLostMelee(b, e);
-  if (!targets.length && !sw.clip?.empty) {   // 空A: no interval; one that nobody blocks is back to walking first (foeDue)
+  if (!targets.length && !skillTurn && !sw.clip?.empty) {   // 空A: no interval; one that nobody blocks is back to walking first (foeDue)
     leaveAttack(e);
     e.atkCd = 0;
     if (e.atkOpen) e.atkEnd = b.tickCount;
@@ -1529,7 +1530,7 @@ function enemyAttack(b, e, due) {
   }
   const n = Math.max(1, Math.floor(e.profile?.maxTargets ?? 1) + Math.floor(e.s.maxTargets));
   if (targets.length > n) targets = targets.slice(0, n);
-  if (b._hooks.beforeAttack) {
+  if (b._hooks.beforeAttack && (!skillTurn || targets.length)) {
     // A dead locked ally is still passed through so a volley that does not need a living target (自制投石机)
     // can aim at the last position. Content that clears the list cancels the strike, as before.
     const ctx = { attacker: e, targets: targets.length ? targets : locked, isSkill: false, profile: e.profile };
@@ -1538,9 +1539,15 @@ function enemyAttack(b, e, due) {
     if (lost()) return finishLostMelee(b, e);
     targets = ctx.targets.filter(still);
   }
+  // A PowerHit with no surviving input target still plays out, without spending a fresh mark.
+  if (skillTurn && !targets.length) {
+    e.atkStandUntil = skillTurn.endTick * TICK;
+    return false;
+  }
   e.lastAttackAt = b.time;
   e.stats.attacks++;
   const attackId = ++b._attackSeq;
+  skillTurn?.onSpell?.(attackId);
   const type = dmgType === 'heal' ? 'arts' : dmgType;
   // (a shot is 远程途径 whether the client gives it a projectile or not: flightOf's rule, `sw.clip`)
   const rangedShot = radius > 0 && !(e.blockedBy && targets[0] === e.blockedBy && radius < 1);
@@ -1573,7 +1580,7 @@ function enemyAttack(b, e, due) {
   // before it walks on (until 0.2.0 it walked on at once; community report of 2026-10-07 「哭狗瞬间隐匿没有后摇」). A
   // blocked enemy never walks, so the stand matters only once it is free; a stun / freeze / sleep / 浮空, hiding or a
   // displacement (失衡) ends it (updateEnemy, advanceRoute, Battle.displace)
-  e.atkStandUntil = b.time + attackStand(e, STAND).rest;
+  e.atkStandUntil = skillTurn ? skillTurn.endTick * TICK : b.time + attackStand(e, STAND).rest;
   return false;
 }
 
