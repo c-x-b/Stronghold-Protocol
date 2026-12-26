@@ -54,3 +54,19 @@ test('custom records retain the replacement burn', () => {
   hit();
   assert.notEqual(u.findBuff('ab:burnDot'), burn);
 });
+
+test('a flying ally does not consume one of four attack slots and can be selected on landing', () => {
+  const tiles = [[10, 6], [10, 7], [9, 8], [10, 9], [11, 8]];
+  const { e, b, runUntil, unit } = field({
+    units: tiles.map(([row, col], i) => ({ uid: i + 1, chessId: 'wall', row, col })),
+  });
+  const shots = [];
+  b.on('attack', c => { if (c.attacker === e) shots.push(c.targets.map(t => t.uid).sort()); });
+  unit(5).motion = 'FLY';
+  assert.ok(runUntil(() => shots.length, 6));
+  assert.deepEqual(shots[0], [1, 2, 3, 4]);
+  unit(5).motion = 'WALK';
+  unit(1).motion = 'FLY';
+  assert.ok(runUntil(() => shots.length === 2, 6));
+  assert.deepEqual(shots[1], [2, 3, 4, 5]);
+});

@@ -99,7 +99,7 @@ function kitLeaderMisc(key, ab, e, battle) {
     case 'enemy_1050_lslime': {
       const regular = e.defId === key && regulationWave(battle) && e.def.raw === battle.data.raw.enemies?.[key];
       const dot = { dmg: T(ab, 'dot.damage') ?? 0, iv: T(ab, 'dot.interval') ?? 1, dur: T(ab, 'dot.duration') ?? 0 };
-      return [maxTargets(4), lowHpBuff(T(ab, 'selfbuff.hp_ratio') ?? 0.5, { aspd: T(ab, 'selfbuff.attack_speed') ?? 0 }), {
+      return [maxTargets(4), ...(regular ? [noAirTargets()] : []), lowHpBuff(T(ab, 'selfbuff.hp_ratio') ?? 0.5, { aspd: T(ab, 'selfbuff.attack_speed') ?? 0 }), {
         dealt(c, b, e2) {
           if (!(dot.dur > 0)) return;
           b.addBuff(c.target, { key: 'ab:burnDot', duration: dot.dur, refresh: regular ? 'extend' : 'replace', interval: dot.iv, visible: true,
