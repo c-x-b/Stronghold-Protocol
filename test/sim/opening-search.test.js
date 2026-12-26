@@ -147,3 +147,47 @@ test('each placement has its own first search after 31 Born updates and empty pr
     h.check();
   }
 });
+
+test('only operators with an empty opening range inherit empty preparation polls', () => {
+  for (const col of [6, 10]) {
+    // The second operator has 74 preparation updates. Empty polls would put
+    // its first combat search at t2. A target present at start invalidates that premise.
+    const h = field({
+      units: [
+        { uid: 2, chessId: 'chess_char_1_02_a', row: 9, col: 3 },
+        { uid: 1, chessId: 'chess_char_3_22_a', row: 10, col: 4, dir: 'RIGHT' },
+      ],
+      setup(b) {
+        b.on('battleStart', () => b.spawnEnemy('enemy_1046_agent', {
+          pos: [10, col], mods: { speedMul: 0, atkMul: 0, hpMul: 100 },
+        }));
+      },
+    });
+    assert.equal(h.u._openingBlock.updates, 74);
+    if (col === 10) h.spawn();
+    h.step();
+    if (col === 10) {
+      assert.equal(h.u.swing, null);
+      h.step(2);
+    }
+    assert.equal(h.u.swing.at, col === 6 ? 12 : 14);
+    h.check();
+  }
+});
+
+test('a standing target cannot skip Born when no preparation search was possible', () => {
+  const units = Array.from({ length: 9 }, (_, i) => ({
+    uid: i === 8 ? 1 : i + 2, chessId: 'chess_char_3_22_a',
+    row: 12 - i % 4, col: 3 + Math.floor(i / 4), dir: 'RIGHT',
+  }));
+  const h = field({ units, round: 1, setup(b) {
+    b.on('battleStart', () => b.spawnEnemy('enemy_1046_agent', {
+      pos: [12, 7], mods: { speedMul: 0, atkMul: 0, hpMul: 100 },
+    }));
+  } });
+  h.step(7);
+  assert.equal(h.u.swing, null);
+  h.step();
+  assert.equal(h.u.swing.at, 19);
+  h.check();
+});

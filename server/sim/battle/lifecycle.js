@@ -3,6 +3,7 @@
 // / forced / cleared finishes and the BattleResult.
 // Installed on Battle.prototype by server/sim/Battle.js (a method container: never instantiated; `this` is the battle).
 
+import { bodyInRange } from '../body.js';
 import { FORCED_EXIT, MAX_BATTLE_TIME } from '../constants.js';
 import { initOpeningSearch, noteAttackCommit, updateAlly, updateEnemy } from '../ai.js';
 import { PrecisePeriodicTimer, fpFromFloat } from '../periodicTimer.js';
@@ -174,6 +175,15 @@ export class BattleLifecycle {
       }
     }
     this.emit('battleStart', {});
+    // Preparation polls can only be advanced as empty if there was no target.
+    // Include stage objects installed by battleStart, before the first wave.
+    if (regulation && (this.enemies.length || this._allyTargets?.size)) {
+      for (const u of this.allyUnits) {
+        if (!u._openingSearch || u._openingBlock.updates <= 31) continue;
+        if (this.enemies.some(e => e.alive && !e.hidden && bodyInRange(e, u.rangeKeySet))
+          || this.allyTargetsInKeys(u.rangeKeys, u).length) u._openingSearch = null;
+      }
+    }
     // 联防 restores the previous phase's state after all opening effects have established the new stats. In
     // particular, Egir rebuilds devour attributes without charging carried targets for its opening damage again.
     // Keep fractional HP: a legal survivor below 1% (or below 1 HP after max-HP changes) must not be healed by carry.
