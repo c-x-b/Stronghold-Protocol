@@ -118,13 +118,14 @@ function nearl2(bb, chess, def) {
           if (b && (b === unit || b === unit.mem.sun)) ctx.dmg.type = 'true';
         }, { owner: unit });
       } },
-      { install(battle, unit) { // 不畏苦暗 — the 4 tiles around her, air units too [ASSUMED: no 对空 note on PRTS, like “耀阳”]
+      { install(battle, unit) { // 不畏苦暗 — S2 deployment uses the WALK_ONLY talent selector, separate from the sword
         const last = ensureDeployTracker(battle);
         const sc = num(t0.atk_scale), stun = num(t0.stun);
         const dawn = (times, deploying = false) => {
           const regular = deploying && regulationWave(battle) && sid === 'skchr_nearl2_2'
             && unit.def.charId === 'char_1014_nearl2' && !unit.form && !unit.def.diyFor && !unit.def.standInFor;
-          const foes = battle.unitsInGrid(unit, t0Grid, { side: 'enemy' });
+          const inGrid = battle.unitsInGrid(unit, t0Grid, { side: 'enemy' });
+          const foes = regular ? inGrid.filter(e => !e.isFlying) : inGrid;
           if (foes.length) battle.fx('sunBurst', { x: unit.x, y: unit.y, id: unit.id });
           for (const e of foes) {
             if (regular) {

@@ -69,3 +69,27 @@ test('Dawn retains its old order for S1, other versions and rules', () => {
     assert.ok(e.findBuff('stun'));
   }
 });
+
+test('S2 Dawn checks effective ground motion before applying either hit or stun', () => {
+  const { b, enemy, hits, deploy } = field();
+  const ground = enemy(), flyer = enemy(), raised = enemy(), grounded = enemy();
+  flyer.motion = grounded.motion = 'FLY';
+  b.addBuff(raised, { key: 'rise', flags: { levitate: true } });
+  b.addBuff(grounded, { key: 'bind', flags: { groundbind: true } });
+  assert.ok(raised.isFlying && !grounded.isFlying);
+  deploy();
+  assert.deepEqual(hits.map(h => h.id), [ground.id, ground.id, grounded.id, grounded.id]);
+  assert.ok(!flyer.findBuff('stun') && !raised.findBuff('stun'));
+  assert.ok(ground.findBuff('stun') && grounded.findBuff('stun'));
+});
+
+test('air targets stay eligible for the older Dawn paths', () => {
+  for (const opts of [{ skillIndex: 0 }, { skillIndex: 2 }, { round: 14 }, { version: 'act3autochess@V3_1' }]) {
+    const { enemy, hits, deploy } = field(opts);
+    const e = enemy();
+    e.motion = 'FLY';
+    deploy();
+    assert.deepEqual(hits.map(h => h.id), [e.id, e.id]);
+    assert.ok(e.findBuff('stun'));
+  }
+});
