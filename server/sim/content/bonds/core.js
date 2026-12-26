@@ -49,6 +49,8 @@ import { msg } from '../../../../shared/i18n.js';
 import { bbCap } from '../../../../shared/plugins/officialBounds.js';
 import { textFinite } from '../../../../shared/plugins/textNumber.js';
 import * as reg from './regulation.js';
+import { regulationWave } from '../../battle/waveTiming.js';
+import { watchBond } from './periodic.js';
 
 const num = S.num;
 
@@ -517,18 +519,32 @@ function devour(battle, pid, bb, members, inheritCultivation) {
 }
 
 function installEgir(battle, pid, bb, members, opts = {}) {
-  // HP (every tier): a match-long buff put on the members when the battle is built, so each one is deployed with it
-  // (Battle._deploy: full HP of the raised max HP) and the battle-start devour finds it — the community report's step 1,
-  // 「第一步给所有鱼加盟约的血量」 (DESIGN §25.22.5: an elite 深巡, 2904 HP and DEF 655, loses 5000 − 655 = 4345 to a mark and
-  // stands from 15 layers on, 2904 × 1.50 = 4356). The layers the devour adds raise it one tick later (onLayers; the HP
-  // ratio is kept).
-  const apply = () => {
-    const mods = S.directMods({ hp: num(bb.base_max_hp, 0) + num(bb.max_hp_per_stack, 0) * S.bondLayers(battle, pid, 'egirShip') });
-    for (const u of members) S.passiveBuff(battle, u, 'bond:egir', mods);
-  };
-  apply();
-  onLayers(battle, pid, 'egirShip', apply);
-  S.onLateMember(battle, pid, 'egirShip', members, apply);
+  const hpMods = () => S.directMods({
+    hp: num(bb.base_max_hp, 0) + num(bb.max_hp_per_stack, 0) * S.bondLayers(battle, pid, 'egirShip'),
+  });
+  if (regulationWave(battle) && S.playerBondRecord(battle, pid, 'egirShip')?.effectId === 'bondeffect_egir') {
+    // The holder's first buff update and subsequent 0.3 s pulses read live layers.
+    // Deployment gains during preparation can raise HP before the marks resolve.
+    S.onLateMember(battle, pid, 'egirShip', members);
+    battle.on('deploy', ({ unit, move }) => {
+      if (move || !members.includes(unit) || !S.onField(unit) || unit.s.flags.untargetable) return;
+      watchBond(battle, unit, 0.3, (u) => {
+        const mods = hpMods();
+        const old = u.findBuff('bond:egir')?.mods;
+        if (old && old.hpPct === mods.hpPct && old.hpMul === mods.hpMul) return;
+        battle.addBuff(u, { key: 'bond:egir', mods });
+        void u.s; // Preserve the current ratio before any later preparation damage.
+      });
+    });
+  } else {
+    const apply = () => {
+      const mods = hpMods();
+      for (const u of members) S.passiveBuff(battle, u, 'bond:egir', mods);
+    };
+    apply();
+    onLayers(battle, pid, 'egirShip', apply);
+    S.onLateMember(battle, pid, 'egirShip', members, apply);
+  }
   // 5: "前3名【阿戈尔】干员首次被击倒时立刻复活" — 3 slots (bonds.json max_free_respawn_cnt), one per member at most, on its first
   // knock-out ('killed') of the battle; a member never knocked out takes none (GitHub #105, #140 "没被吃的阿戈尔干员也会占用
   // 复活名额"; the owner's decision of 2026-10-05). Which knock-outs take them — a community report the owner relayed on
