@@ -64,6 +64,54 @@ function kitMealTerminal(ab, enemy, battle) {
   }];
 }
 
+// Blink searches the attacker's 3x3 neighbourhood. The squared distance is
+// measured from the hunter. Reject its own tile *after* picking the minimum.
+function huntTile(b, e, source) {
+  const end = e.route?.legs.find(leg => leg.final);
+  if (!end) return null;
+  const g = b.grid, field = g.flowField(end.r, end.c);
+  const row = Math.round(source.y), col = Math.round(source.x);
+  let best = null, min = Infinity;
+  for (let r = row - 1; r <= row + 1; r++) {
+    for (let c = col - 1; c <= col + 1; c++) {
+      if (!g.groundPassable(r, c) || g.tile(r, c).key === 'tile_end' || field.dist[g.key(r, c)] < 0) continue;
+      const dx = Math.fround(c - e.x), dy = Math.fround(r - e.y);
+      const d = Math.fround(Math.fround(dx * dx) + Math.fround(dy * dy));
+      if (d >= min) continue; // [ASSUMED] keep the first row-major candidate on ties.
+      best = [r, c];
+      min = d;
+    }
+  }
+  return best && best[0] === Math.round(e.y) && best[1] === Math.round(e.x) ? null : best;
+}
+
+function kitWindHunter(ab, enemy, battle) {
+  const sk = ab.sk.Blink;
+  if (!sk || !regulationWave(battle) || enemy.defId !== 'enemy_2135_shkrbt'
+    || enemy.def.raw !== battle.data.raw.enemies?.[enemy.defId]) return [];
+  let ready = battle.tickCount + Math.round(sk.icd / TICK);
+  return [{
+    taken({ source, dmg }, b, e) {
+      if (!source?.alive || source.side !== 'ally' || isHpLoss(dmg) || e.blockedBy || e.hp <= 0
+        || b.tickCount < ready || !canCast(e, true, b) || !huntTile(b, e, source)) return;
+      ready = b.tickCount + Math.round(bb(sk, 'cooldown', sk.cd) / TICK);
+      e.swing = false;
+      e.swingTargets = null;
+      e.atkStandUntil = -Infinity;
+      e.atkCd = 0;
+      castSlot(b, e, sk);
+      const pos = huntTile(b, e, source);
+      if (!pos) return;
+      const fx = e.x, fy = e.y;
+      [e.y, e.x] = pos;
+      e.route.pts = null;
+      e.route.ptIdx = 0;
+      b.fx('blink', { x: e.x, y: e.y, id: e.id, fx, fy });
+      b._checkBlock(e);
+    },
+  }];
+}
+
 function spEvery(sk, fire, sil = false) {
   if (!sk || !(sk.sp > 0)) return null;
   return {
@@ -1896,6 +1944,7 @@ const same = (kit) => kit;
 
 export const REGULATION_KITS = Object.freeze({
   enemy_10077_mpbarr: kitMealTerminal,
+  enemy_2135_shkrbt: kitWindHunter,
   enemy_1406_chghmr: kitChghmr,
   enemy_1375_ltnclr: kitLtnclr,
   enemy_1375_ltnclr_2: same(kitLtnclr),

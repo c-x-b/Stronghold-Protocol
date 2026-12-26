@@ -120,3 +120,83 @@ test('Spawn waits out silence and ordinary attacks, a blocker leaving cannot can
   old.h.step(130);
   assert.ok(!old.h.enemy(cart));
 });
+
+const hunter = 'enemy_2135_shkrbt';
+function hit(b, e, source) {
+  b.dealDamage({ source, target: e, amount: 50, type: 'true' });
+}
+
+test('the hunter seeks the nearest reachable tile around the source, cancelling its own wind-up', () => {
+  const { b, e, u } = lane(hunter, { tiles: [[9, 6], [9, 5]] });
+  hit(b, e, null);
+  b.dealHPLose({ source: u, target: e, amount: 10 });
+  assert.equal(e.x, 2);
+  e.swing = true;
+  e.swingTargets = [u];
+  e.atkCd = 1;
+  hit(b, e, u);
+  assert.deepEqual([e.y, e.x], [9, 5]);
+  assert.ok(!e.swing && !e.swingTargets && !e.atkCd);
+  assert.equal(e.route.pts, null);
+  assert.equal(e.blockedBy?.uid, 2);
+  assert.equal(b.errorCount, 0);
+});
+
+test('Blink rejects the winning same tile and retries immediately, then cools down for 30 seconds', () => {
+  const { h, b, e, u } = lane(hunter, { tiles: [[9, 6], [9, 10]] });
+  const far = h.unit(2);
+  e.x = 5;
+  hit(b, e, u);
+  assert.equal(e.x, 5);
+  e.x = 2;
+  hit(b, e, u);
+  hit(b, e, far);
+  assert.equal(e.x, 5);
+  h.step(899);
+  hit(b, e, far);
+  assert.equal(e.x, 5);
+  h.step();
+  hit(b, e, far);
+  assert.equal(e.x, 9);
+});
+
+test('Blink cannot select exits, disconnected squares or a second ring', () => {
+  const { b, e, u } = lane(hunter, { tiles: [[10, 6]] });
+  e.y = 10;
+  const g = b.grid;
+  g.tiles[g.key(10, 5)] = { ...g.tile(10, 5), key: 'tile_end' };
+  for (let r = 9; r <= 11; r++) for (let c = 5; c <= 7; c++) {
+    if (r !== 10 || c !== 5) g.setObstacle(r, c, true);
+  }
+  hit(b, e, u);
+  assert.equal(e.x, 2);
+  for (const r of [9, 11]) g.setObstacle(r, 5, false);
+  hit(b, e, u);
+  assert.deepEqual([e.y, e.x], [9, 5]);
+});
+
+test('Blink reads current blocking and displacement even on the same step, with no cross-mode changes', () => {
+  for (const round of [11, 14]) {
+    const { h, b, e, u } = lane(hunter, { round, pos: [9, 5], tiles: [[9, 9], [9, 5]] });
+    b._checkBlock(e);
+    assert.equal(e.blockedBy?.uid, 2);
+    hit(b, e, u);
+    assert.equal(e.x, 5);
+    b.retreat(h.unit(2));
+    b._unbalance(e, 0.1);
+    hit(b, e, u);
+    assert.equal(e.x, 5);
+    h.step(4);
+    hit(b, e, u);
+    assert.equal(e.x, round === 11 ? 8 : 5);
+  }
+});
+
+test('releasing the blocker before the damage callback permits Blink on that same step', () => {
+  const { b, e, u, h } = lane(hunter, { pos: [9, 5], tiles: [[9, 9], [9, 5]] });
+  b._checkBlock(e);
+  assert.equal(e.blockedBy?.uid, 2);
+  b.retreat(h.unit(2));
+  hit(b, e, u);
+  assert.equal(e.x, 8);
+});
