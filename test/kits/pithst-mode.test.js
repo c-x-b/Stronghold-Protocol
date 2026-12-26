@@ -281,7 +281,7 @@ test('a target lost on the release tick fizzles before the first flight hook', (
 });
 
 test('forced and independent bolts also wait until the next update', () => {
-  const { b, u, step, targets: [target], at, moves } = aimed({ col: 6 });
+  const { b, u, step, targets: [target], moves } = aimed({ col: 6 });
   const custom = b.addProjectile({ from: u, source: u, target, visual: 'bolt', speed: 1 });
   assert.equal(b.forceAttack(u, [target]), true);
   step();

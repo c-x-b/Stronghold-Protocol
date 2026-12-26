@@ -266,11 +266,11 @@ test('content-resolved shots, alternate selectors and wave overrides retain nati
   }
 });
 
-test('non-default abilities, runtime spawns and other fields retain their original swing', () => {
+test('non-default abilities, runtime spawns and other fields drop targets from earlier deployments', () => {
   for (const opts of [{ foe: 'enemy_1116_liprr' }, { foe: 'enemy_1043_zomsbr' }, { runtime: true },
     { modeId: 'mode_multi_normal' }, { modeId: 'mode_single_abyss' }, { kind: 'unite' }, { round: 14 },
     { config: { version: { id: 'act3autochess@V3_1' } } }]) {
-    const f = lane(opts), { b, h, u, hits, due } = f;
+    const f = lane(opts), { b, h, hits, due } = f;
     leave(f, far);
     h.step(due - b.tickCount + 1);
     assert.deepEqual(hits, []);
