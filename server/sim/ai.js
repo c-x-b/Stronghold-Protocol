@@ -587,6 +587,11 @@ export function performAttack(b, u, prof, targets, opts = null) {
   }
   const flight = flightOf(prof, opts && opts.clip !== undefined ? opts.clip : allyClip(b, u));
   const vis = shotKind(prof, flight);
+  const shotMode = prof.regularShot;
+  const releaseSpeed = shotMode && u.manualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
+    && u.def.charId === shotMode.charId && !prof._fortressMelee
+    ? (isSkill ? (u.skill?.id === shotMode.skillId ? shotMode.skill : undefined) : shotMode.normal)
+    : undefined;
   // 秘术师: the stored energies leave with this attack, at its main target (professions.js installMystic)
   const energy = !isHeal && prof.releaseEnergy ? prof.releaseEnergy(b, u) : 0;
   // what a heal tells the kits when it lands: it is the attack it left with (流明 S1's "next heal" is over by then)
@@ -602,6 +607,7 @@ export function performAttack(b, u, prof, targets, opts = null) {
     // Target acquisition mutates the fortress profile. Keep this shot's mode while its shell is in flight.
     const info = { isSkill, index: i, attackId, fortressMelee: !!prof._fortressMelee, energy: i === 0 ? energy : 0 };
     const foe = t.side === 'enemy' || b.isAllyTarget(t);
+    const modeSpeed = releaseSpeed && (!shotMode.accepts || shotMode.accepts(u, t)) ? releaseSpeed : undefined;
     if (flight && foe && prof.projectile === 'boomerang') {
       throwBoomerang(b, u, prof, t, info);
     } else if (flight && foe) {
@@ -618,7 +624,7 @@ export function performAttack(b, u, prof, targets, opts = null) {
       const shotProf = tag ? { ...prof, tags: [...(prof.tags || []), tag] } : prof;
       // projectiles land even if the shooter died meanwhile (damage is credited to it)
       b.addProjectile({ from: u, target: t, ...flight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
-        regularTrace: regularTrace || scatter,
+        regularTrace: regularTrace || scatter || !!modeSpeed,
         onHit: (c) => resolveHit(b, u, shotProf, c.target, info, c.x, c.y, scatter ? c.projectile : null) });
     } else {
       resolveHit(b, u, prof, t, info, t.x, t.y);

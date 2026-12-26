@@ -1,0 +1,62 @@
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { getVersionData, resetData } from '../../server/data.js';
+import { DataSource } from '../../server/sim/simdata.js';
+import { effectiveProfile, performAttack } from '../../server/sim/ai.js';
+import { setGameData } from '../../server/sim/content/support/index.js';
+import { makeBattle } from '../helpers/battleHarness.js';
+
+after(() => { setGameData(null); resetData(); });
+
+function field(id, { grade = 'a', skillIndex = 0, version = 'act3autochess@V3_1_1', items = [], ...opts } = {}) {
+  const raw = getVersionData(version);
+  setGameData(raw);
+  const h = makeBattle({
+    data: new DataSource(raw), modeId: 'mode_multi_abyss', round: 11, autoFinish: false, hooks: [],
+    units: [{ uid: 1, row: 10, col: 3, chessId: 'chess_char_' + id + '_' + grade, skillIndex, items }], ...opts,
+  });
+  const { b } = h;
+  b.start();
+  const u = h.unit(1);
+  const spawn = (distance = 3.05) => h.spawn('enemy_1046_agent',
+    { pos: [10, 3 + distance], mods: { hpMul: 1000, speedMul: 0, defMul: 0 } });
+  const hits = [], attacks = [];
+  b.on('damaged', ({ source, target, amount, dmg }) => { if (source === u) hits.push({ target, amount, dmg }); });
+  b.on('attack', ({ attacker, isSkill }) => { if (attacker === u) attacks.push(isSkill); });
+  const shoot = (...targets) => performAttack(b, u, effectiveProfile(u), targets);
+  const fly = (n = 1) => { for (let i = 0; i < n; i++) { b.tickCount++; b.projectiles.update(b.dt); } };
+  return { ...h, u, spawn, hits, attacks, shoot, fly, shots: b.projectiles,
+    check() { assert.equal(b.errorCount, 0); h.invariants(); } };
+}
+
+test('Lappland snapshots each ranged shot and keeps the lord melee rule during S2', () => {
+  for (const grade of ['a', 'b']) {
+    const { u, spawn, hits, shoot, shots, fly, check } = field('1_18', { grade, skillIndex: 1 });
+    const e = spawn(), stale = spawn();
+    shoot(e);
+    assert.ok(u.skill.activate('test', { free: true }));
+    shoot(e, stale);
+    u.skill.stop();
+    stale.deploySeq++;
+    assert.deepEqual(shots.list.map(p => p.speed), [10, 6, 6]);
+    fly(8);
+    assert.equal(hits.length, 0);
+    fly();
+    const normal = hits.length;
+    assert.ok(normal > 0);
+    fly(6);
+    assert.ok(hits.length > normal);
+    assert.ok(hits.every(h => h.target === e));
+    check();
+  }
+  const { u, spawn, shoot, shots } = field('1_18', { skillIndex: 1 });
+  const blocked = spawn();
+  blocked.blockedBy = u;
+  shoot(blocked);
+  assert.ok(u.skill.activate('test', { free: true }));
+  shoot(spawn(0), spawn());
+  assert.deepEqual(shots.list.map(p => p.speed), [14, 14, 6]);
+  const other = field('1_18');
+  other.shoot(other.spawn());
+  assert.equal(other.shots.list[0].speed, 14);
+});

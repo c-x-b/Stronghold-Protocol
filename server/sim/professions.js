@@ -41,10 +41,10 @@
 // Behaviour per subprofession is documented in docs/SIM.md §Professions. Front / side tests use the unit's direction
 // (`dir`, sim/dir.js): offsets are compared in its facing-RIGHT frame.
 
-import { toLocal, frontOf } from './dir.js';
+import { toLocal } from './dir.js';
 import { isHpLoss } from './attack.js';
 import { absoluteRangeKeys } from './targeting.js';
-import { bodyKeys, bodyInRange, bodyInRangeTile } from './body.js';
+import { bodyKeys, bodyInRange, isLordRanged } from './body.js';
 import { COLS, CHAIN_RADIUS } from './constants.js';
 import { textCount, textFinite } from '../../shared/plugins/textNumber.js';
 
@@ -580,11 +580,7 @@ export const SUB = Object.freeze({
   instructor: P({ dmgMul: (battle, unit, target) => (target.blockedBy === unit ? 1 : (unit.profile.unblockedScale ?? 1.2)) }),
   librator: P({ noAttackUnlessSkill: true, install: installLibrator }),
   lord: P({ canHitFly: true,
-    dmgMul: (battle, unit, target) => {
-      if (target.blockedBy === unit) return 1;
-      const [fr, fc] = frontOf(unit.tileR, unit.tileC, unit.dir);
-      return bodyInRangeTile(target, unit.tileR, unit.tileC) || bodyInRangeTile(target, fr, fc) ? 1 : (unit.profile.rangedScale ?? 0.8);
-    } }),
+    dmgMul: (battle, unit, target) => isLordRanged(unit, target) ? (unit.profile.rangedScale ?? 0.8) : 1 }),
   musha: P({ noHeal: true, install: installMushaHeal }),
   reaper: P({ noHeal: true, allInRange: true, install: installReaperHeal }),
   sword: P({ hits: 2 }),
