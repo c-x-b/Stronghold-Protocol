@@ -4,6 +4,7 @@ import { getVersionData, resetData } from '../../server/data.js';
 import { DataSource } from '../../server/sim/simdata.js';
 import { setGameData } from '../../server/sim/content/support/index.js';
 import { makeBattle } from '../helpers/battleHarness.js';
+import { canTargetEnemy } from '../../server/sim/targeting.js';
 
 after(() => { setGameData(null); resetData(); });
 
@@ -116,6 +117,38 @@ test('other rounds, modes and versions keep the existing doll stats', () => {
     const doll = cast();
     assert.equal(doll.s.atk, doll.base.atk);
     assert.ok(!doll.findBuff(buff));
+    check();
+  }
+});
+
+test('both origami bursts select only current ground units, independently of ordinary substitute attacks', () => {
+  for (const substitute of [false, true]) {
+    const { b, u, spawn, cast, step, check } = field();
+    const target = () => spawn('enemy_1046_agent', { pos: [10, 5], mods: { speedMul: 0, hpMul: 100 } });
+    const ground = target(), air = target(), floating = target(), grounded = target(), invalid = target();
+    air.motion = grounded.motion = 'FLY';
+    b.applyStatus(floating, 'levitate', { duration: 1 });
+    b.applyStatus(grounded, 'groundbind', { duration: 1 });
+    b.addBuff(invalid, { key: 'hidden', flags: { untargetable: true } });
+    const hits = [];
+    b.on('damaged', ({ target: e, dmg }) => { if (dmg.type === 'arts') hits.push(e.id); });
+    if (substitute) b.dealDamage(null, u, { type: 'true', amount: 1e7 });
+    else cast();
+    step(substitute ? 1 : 7);
+    assert.deepEqual(hits, [ground.id, grounded.id]);
+    if (substitute) assert.ok(canTargetEnemy(u, air, u.profile));
+    check();
+  }
+});
+
+test('an all-air group takes no burst on the current board only', () => {
+  for (const [round, count] of [[8, 0], [14, 1]]) {
+    const { spawn, cast, hits, step, check } = field({ round });
+    const air = spawn('enemy_1046_agent', { pos: [10, 5], mods: { speedMul: 0, hpMul: 100 } });
+    air.motion = 'FLY';
+    cast();
+    step(7);
+    assert.equal(hits.filter(h => h[0] === 'arts').length, count);
     check();
   }
 });
