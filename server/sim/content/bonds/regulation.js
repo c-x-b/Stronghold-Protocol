@@ -954,9 +954,13 @@ function installIberia(battle, pid, effectId, members) {
 function installLethania(battle, pid, effectId, members) {
   const bb = bbOf('lethaniaShip', effectId, K.lethania);
   const power = reached(battle, pid, 'lethaniaShip', bb.power_bond_char_cnt);
+  const read = () => S.bondLayers(battle, pid, 'lethaniaShip');
+  const stats = L => S.directMods({ atk: num(bb.atk_base) + num(bb.atk_per_stack) * L });
+  const holders = regulationWave(battle) && S.playerBondRecord(battle, pid, 'lethaniaShip')?.effectId === effectId
+    ? installLayerReaders(battle, members, read, 'bond:lethania', stats, { checkDiff: false }) : null;
   const apply = () => {
-    const mods = S.directMods({ atk: num(bb.atk_base) + num(bb.atk_per_stack) * S.bondLayers(battle, pid, 'lethaniaShip') });
-    for (const u of members) S.passiveBuff(battle, u, 'bond:lethania', mods);
+    const mods = stats(read());
+    for (const u of members) if (!holders?.has(u)) S.passiveBuff(battle, u, 'bond:lethania', mods);
     for (const u of battle.allyUnits) {
       if (u.ownerId === pid && u.kind === 'token' && (u.defId === NOTE || u.defId === CHORUS)) {
         S.passiveBuff(battle, u, 'bond:lethania', mods);
