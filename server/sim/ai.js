@@ -800,7 +800,8 @@ export function resolveHit(b, u, prof, target, info, x, y, projectile = null) {
       b._safe(() => fn({ battle: b, unit: u, skill: u.skill, bb: u.skill.bb, target: victim, ...hc }), 'skill.attack.onEachHit', u);
     }
   } : null;
-  if (target && target.alive) {
+  if (target && target.alive && (!prof.beforeProjectileHit || prof.beforeProjectileHit(b, u, target))) {
+    if (prof.beforeMainHit) b._safe(() => prof.beforeMainHit(b, u, target), 'profile.beforeMainHit', u);
     let mulT = skillMul;
     if (prof.dmgMul) { const m = typeof prof.dmgMul === 'function' ? prof.dmgMul(b, u, target) : prof.dmgMul; if (Number.isFinite(m)) mulT *= m; }
     const funnelMul = prof.funnelMul ? prof.funnelMul(b, u, target) : 1;

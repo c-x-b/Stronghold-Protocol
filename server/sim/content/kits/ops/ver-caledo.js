@@ -11,6 +11,7 @@
 // 工匠的素养: during an element burst, hp_ratio_1 of max HP per second; a 狂躁 (anger) burst uses hp_ratio_2.
 // Talent max_hp 0 is not a stat. S2 stays TAKE_DAMAGE from the record (PLAYING.md: 重装 manuals auto on damage).
 
+import { regulationWave } from '../../../battle/waveTiming.js';
 import { num, talentBb, traitBb, up } from '../shared/tier1.js';
 import { kitSkills, posDur } from '../shared/version.js';
 
@@ -18,6 +19,12 @@ const S1 = 'skchr_caledo_1';
 const S2 = 'skchr_caledo_2';
 const MIRROR = 'caledo:mirror';
 const CRAFT = 'caledo:craft';
+
+function regularS2(battle, unit) {
+  const d = unit.def;
+  return regulationWave(battle) && unit.skill?.id === S2 && d.charId === 'char_4169_caledo'
+    && (d.id === 'chess_char_1_20_a' || d.id === 'chess_char_1_20_b') && !unit.form && !d.standInFor && !d.diyFor;
+}
 
 function mirrorCut(unit, resist, ep) {
   return (ev) => {
@@ -93,6 +100,15 @@ function caledo(_bb, chess, def) {
   return {
     skills, skill,
     install(battle, unit) {
+      if (regularS2(battle, unit)) {
+        // Skill_2_Loop adds caledo_s_2[damage] on each main victim before the melee hit, including a lethal hit.
+        const sk = unit.skill;
+        const ratio = num(sk.bb['attack@ep_damage_ratio']);
+        sk.spec = { ...sk.spec, attack: {
+          hitAllBlocked: true,
+          beforeMainHit(b, u, target) { angerOnMain(b, u, target, 'main', ratio); },
+        } };
+      }
       if (epScale > 1) {
         battle.on('elementHit', (ctx) => {
           if (ctx.source === unit && ctx.dmg?.type === 'element' && ctx.target?.side === 'enemy' && unit.blocking.length) {
