@@ -43,3 +43,80 @@ test('other modes retain the scout damaged hook', () => {
   b.dealHPLose({ source: u, target: e, amount: 10 });
   assert.ok(u.findBuff('ab:exposed'));
 });
+
+const terminal = 'enemy_10077_mpbarr', cart = 'enemy_10073_mpcar';
+test('Spawn occupies 75 steps and only begins its five second cooldown at cast exit', () => {
+  const { h, b, e } = lane(terminal);
+  const casting = () => !!e.findBuff('ab:channel');
+  h.step(90 - b.tickCount);
+  assert.equal(casting(), false);
+  h.step();
+  assert.ok(casting());
+  h.step(27);
+  assert.ok(!h.enemy(cart));
+  h.step();
+  assert.ok(h.enemy(cart));
+  h.step(165 - b.tickCount);
+  assert.ok(casting());
+  h.step();
+  assert.equal(casting(), false);
+  h.step(149);
+  assert.equal(casting(), false);
+  h.step();
+  assert.ok(casting());
+  h.step(28);
+  assert.equal(h.enemies().filter(x => x.defId === cart).length, 2);
+  assert.equal(b.errorCount, 0);
+});
+
+test('Spawn inherits move checkpoints only, keeps the wave open, and never transfers the bounty', () => {
+  const { h, b, e } = lane(terminal, { autoFinish: true });
+  e.mods = { speedMul: 0, bountyId: 123, bountyCoins: 10 };
+  e.route.legs = [{ t: 'wait', time: 99 }, { t: 'move', r: 10, c: 3 }, { t: 'disappear' },
+    { t: 'appear', r: 8, c: 4 }, { t: 'move', r: 9, c: 10, final: true }];
+  h.step(119 - b.tickCount);
+  const child = h.enemy(cart);
+  assert.deepEqual([child.y, child.x], [Math.fround(e.y - 0.05), e.x]);
+  assert.deepEqual(child.route.legs.map(l => [l.t, l.r, l.c]), [['move', 10, 3], ['move', 9, 10]]);
+  assert.equal(e.route.legs.length, 5);
+  assert.ok(!child.mods.bountyId && !child.mods.bountyCoins);
+  b.kill(e);
+  h.step();
+  assert.ok(!b.finished && child.alive);
+  b.kill(child);
+  h.step();
+  assert.ok(b.finished);
+});
+
+test('a dead terminal cannot finish a pending zero-delay summon, stun cancels before the event', () => {
+  for (const at of [117, 118]) {
+    const { h, b, e } = lane(terminal);
+    h.step(at - b.tickCount);
+    b.kill(e);
+    h.step(3);
+    assert.ok(!h.enemy(cart));
+  }
+  const { h, b, e } = lane(terminal);
+  h.step(117 - b.tickCount);
+  b.applyStatus(e, 'stun', { duration: 1 });
+  h.step(10);
+  assert.ok(!e.findBuff('ab:channel') && !h.enemy(cart));
+});
+
+test('Spawn waits out silence and ordinary attacks, a blocker leaving cannot cancel it', () => {
+  const { h, b, e, u } = lane(terminal);
+  b.applyStatus(e, 'silence', { duration: 4 });
+  h.step(95);
+  assert.ok(!e.findBuff('ab:channel'));
+  e.x = u.x;
+  b._checkBlock(e);
+  assert.ok(h.runUntil(() => e.swing, 1));
+  assert.ok(h.runUntil(() => e.findBuff('ab:channel'), 3));
+  assert.ok(!e.swing);
+  b.retreat(u);
+  h.step(28);
+  assert.ok(h.enemy(cart));
+  const old = lane(terminal, { round: 14 });
+  old.h.step(130);
+  assert.ok(!old.h.enemy(cart));
+});

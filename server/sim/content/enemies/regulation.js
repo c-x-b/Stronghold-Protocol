@@ -32,6 +32,38 @@ const sv = (map, key) => {
 };
 const bb = (sk, key, d) => num(sk && sk.bb ? sk.bb[key] : undefined, d);
 
+// Spawn is a separate 75-frame action with an event on frame 27. Only its
+// opening check is silenceable [ASSUMED]; control still interrupts a live cast.
+function kitMealTerminal(ab, enemy, battle) {
+  const sk = ab.sk.Spawn, key = sv(sk?.bs, 'enemy_key');
+  if (!key || !regulationWave(battle) || enemy.defId !== 'enemy_10077_mpbarr'
+    || enemy.def.raw !== battle.data.raw.enemies?.[enemy.defId]) return [];
+  let ready = battle.tickCount + Math.round(sk.icd / TICK), start = null;
+  return [{
+    tick(b, e) {
+      const now = b.tickCount;
+      if (start == null) {
+        if (now < ready || now <= e.bornUntilTick || !canCast(e, true, b) || e.s.flags.fear
+          || e.swing || b.time + 1e-9 < e.atkStandUntil) return;
+        start = now;
+        b.addBuff(e, { key: 'ab:channel', flags: { disarm: true } });
+        castSlot(b, e, sk, 2.5);
+      } else if (!canCast(e, false, b) || e.s.flags.fear || now - start >= 75) {
+        b.removeBuff(e, 'ab:channel');
+        start = null;
+        ready = now + Math.round(sk.cd / TICK);
+      } else if (now - start === 27) {
+        const route = remainingRoute(e);
+        if (route.steps) route.steps = route.steps.filter(cp => cp.t === 'move');
+        const pos = [Math.fround(e.y - 0.05), e.x];
+        b._scheduleSummon(1, () => {
+          if (e.alive) spawnChildren(b, e, key, 1, { pos, route });
+        });
+      }
+    },
+  }];
+}
+
 function spEvery(sk, fire, sil = false) {
   if (!sk || !(sk.sp > 0)) return null;
   return {
@@ -1863,6 +1895,7 @@ function kitLtndru(ab) {
 const same = (kit) => kit;
 
 export const REGULATION_KITS = Object.freeze({
+  enemy_10077_mpbarr: kitMealTerminal,
   enemy_1406_chghmr: kitChghmr,
   enemy_1375_ltnclr: kitLtnclr,
   enemy_1375_ltnclr_2: same(kitLtnclr),
