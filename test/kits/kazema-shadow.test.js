@@ -200,3 +200,65 @@ test('removing a doll or its marker cannot trigger its old expiry after the next
     check();
   }
 });
+
+test('both Kazemaru switches clear partial or full SP and restart a full recovery period', () => {
+  for (const gold of [false, true]) {
+    const { b, u, step, check } = field({ gold });
+    const sk = u.skill, timer = sk._naturalSp;
+    sk.setSpTotal(gold ? sk.spCost : 4);
+    assert.equal(sk.charges, gold ? 1 : 0);
+    timer.remaining = timer.period / 30;
+    b.dealHPLose({ source: u, target: u, amount: 1e5 });
+    assert.equal(u.form, 'doll');
+    assert.equal(sk.spTotal, 0);
+    assert.equal(sk.spProgress, 0);
+    step(32);
+    assert.equal(sk.spTotal, 0);
+    sk.setSpTotal(4);
+    timer.remaining = timer.period / 30;
+    b.removeBuff(u, 'trait:substitute');
+    assert.equal(u.form, null);
+    assert.equal(sk.spTotal, 0);
+    assert.equal(sk.spProgress, 0);
+    step(30);
+    assert.ok(u.s.flags.noSp);
+    step(29);
+    assert.equal(sk.spTotal, 0);
+    step();
+    assert.equal(sk.spTotal, 1);
+    check();
+  }
+});
+
+test('a paper doll does not reset the caster, but interrupting the caster before switching does', () => {
+  const { b, u, step, cast, check } = field();
+  const sk = u.skill;
+  const doll = cast();
+  const left = sk.spProgress;
+  assert.ok(left > 0);
+  b.kill(doll);
+  assert.equal(sk.spProgress, left);
+  assert.ok(sk.active);
+  b.on('skillEnd', ({ unit }) => { if (unit === u) sk.setSpTotal(4); });
+  b.dealHPLose({ source: u, target: u, amount: 1e5 });
+  assert.equal(u.form, 'doll');
+  assert.ok(!sk.active);
+  assert.equal(sk.spTotal, 0);
+  assert.equal(sk.spProgress, 0);
+  step(32);
+  sk.setSpTotal(4);
+  b.dealHPLose({ source: u, target: u, amount: 1e5 });
+  assert.equal(u.alive, false);
+  assert.equal(sk.spTotal, 4);
+  check();
+});
+
+test('legacy switches keep the saved SP', () => {
+  for (const opts of [{ version: 'act3autochess@V3_1' }, { round: 14 }, { modeId: 'mode_single_18' }]) {
+    const { u, b } = field(opts);
+    u.skill.setSpTotal(4);
+    b.dealHPLose({ source: u, target: u, amount: 1e5 });
+    assert.equal(u.form, 'doll');
+    assert.equal(u.skill.spTotal, 4);
+  }
+});

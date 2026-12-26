@@ -233,7 +233,15 @@ const installDollkeeper = (battle, unit) => {
   // devour mark on her) used to leave her the 替身's 20 s at 1 HP (community report #2)
   const startSwitch = () => {
     const sk = unit.skill;
+    const life = unit._lifeSeq;
     if (sk && sk.active && sk.kind !== 'passive') sk.end('substitute');
+    if (regulationWave(battle) && unit.def.charId === 'char_4016_kazema' && !unit.def.diyFor && !unit.def.standInFor
+      && sk && !sk.noSkill && sk.kind !== 'passive' && unit.alive && unit.deployed && unit._lifeSeq === life) {
+      // Both switches modify the existing bar, then reset the recovery period.
+      // Keep setSpTotal's modification gates; a switch does not award initial SP.
+      sk.setSpTotal(0);
+      if (sk._naturalSp) sk._naturalSp.remaining = sk._naturalSp.period;
+    }
     for (const b of unit.buffs.slice()) if (b.status) battle.removeBuff(unit, b);
     unit.trait.dollSwitching = true;
     const done = () => { unit.trait.dollSwitching = false; };
