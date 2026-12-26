@@ -88,3 +88,57 @@ test('older Siege S3 retains the extra tile selector', () => {
     assert.deepEqual(new Set(targets()), new Set([a.id, other.id]));
   }
 });
+
+function windup(opts = {}) {
+  const h = field(opts);
+  const { b, u, enemy, runUntil } = h;
+  const first = enemy(5);
+  const attacks = [];
+  b.on('attack', c => { if (c.attacker === u) attacks.push(c.targets.map(t => t.id)); });
+  assert.ok(runUntil(() => u.swing?.prof.isSkill, 1));
+  assert.deepEqual(u.swing.targets.map(t => t.id), [first.id]);
+  return { ...h, first, attacks, wind: u.swing.wind };
+}
+
+test('S3 adds a new ally-blocked target on release but keeps its legal primary inside the cap', () => {
+  for (const late of [1, 2]) {
+    const { b, u, first, attacks, enemy, wind, step } = windup();
+    const newcomer = enemy();
+    assert.ok(b._checkBlock(newcomer));
+    if (late === 2) {
+      b.addBuff(newcomer, { key: 'top', mods: { taunt: 10 } });
+      b.addBuff(enemy(5), { key: 'second', mods: { taunt: 5 } });
+    }
+    step(wind);
+    assert.equal(attacks.length, 1);
+    assert.deepEqual(new Set(attacks[0]), new Set([first.id, newcomer.id]));
+    assert.ok(u.skill.active);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('a blocker lost during windup cannot preserve its old target; stun and skill end cut the strike', () => {
+  for (const stop of ['blocker', 'stun', 'end']) {
+    const { b, u, step, enemy, runUntil } = field();
+    const old = enemy();
+    assert.ok(b._checkBlock(old));
+    const attacks = [];
+    b.on('attack', c => { if (c.attacker === u) attacks.push(c.targets.map(t => t.id)); });
+    assert.ok(runUntil(() => !!u.swing, 1));
+    const wind = u.swing.wind;
+    const fresh = enemy(5);
+    if (stop === 'blocker') b.kill(old.blockedBy);
+    if (stop === 'stun') b.applyStatus(u, 'stun', { duration: 1 });
+    if (stop === 'end') u.skill.stop();
+    step(wind);
+    assert.deepEqual(attacks, stop === 'blocker' ? [[fresh.id]] : []);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('the old S3 still releases against the original swing list', () => {
+  const { first, attacks, wind, enemy, step } = windup({ round: 14 });
+  enemy(5);
+  step(wind);
+  assert.deepEqual(attacks, [[first.id]]);
+});

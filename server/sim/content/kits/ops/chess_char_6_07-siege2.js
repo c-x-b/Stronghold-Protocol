@@ -1,6 +1,7 @@
 // server/sim/content/kits/ops/chess_char_6_07-siege2.js — 维娜·维多利亚 (char_1019_siege2) kit, tier 6.
 // Conventions of the tier-6 kits: ../shared/tier6.js; kit contract and rules: ../README.md.
 
+import { cutSwing } from '../../../ai.js';
 import { trackTileAura } from '../shared/tileAura.js';
 import { regulationWave } from '../../../battle/waveTiming.js';
 import {
@@ -83,6 +84,7 @@ function siege2(bb, chess, def) {
         unit.mem.vlions = lions;
       },
       onEnd({ battle, unit }) {
+        if (unit.swing?.prof?.blockedAllyGrid) cutSwing(unit);
         const lions = unit.mem.vlions || [];
         unit.mem.vlions = null;
         for (const lion of lions) if (lion.alive) battle.retreat(lion, { reason: 'expired', permanent: true });
@@ -95,7 +97,8 @@ function siege2(bb, chess, def) {
         if (!isDef) return;
         if (sid === 'skchr_siege2_3' && regular(battle, unit) && !unit.form) {
           const spec = unit.skill.spec;
-          unit.skill.spec = { ...spec, attack: { ...spec.attack, blockedAllyGrid: tGrid, groundOnly: true } };
+          unit.skill.spec = { ...spec, attack: { ...spec.attack, blockedAllyGrid: tGrid, groundOnly: true,
+            retargetAtStrike: true, includePrimary: true } };
           return;
         }
         battle.on('tick', () => { // (engine extra range keys: kept across range rebuilds, cleared at the skill end)
