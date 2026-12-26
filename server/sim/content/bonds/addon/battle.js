@@ -835,20 +835,29 @@ export function install(battle) {
   // roll]) nor on the 联防 forced exit (FORCED_EXIT: the battle's setup, not a 撤退 — §19.3). A 傀儡师 switch (hook
   // `dollSwap`, to the 替身 and back) rolls too; she stays on the field, so a hit only zeroes her NEXT deployment: the
   // next time she leaves the field (knocked out, withdrawn) she is back at once and free (`u.mem.indomFreeDeploy`)
-  // [ASSUMED: one such deployment at a time, spent by her next deployment whatever brings it]. Tier 2 (+sp SP to every
-  // operator on the field) stays a knock-out effect: its own line ("地面干员被击倒时使场上所有干员技力+5") was not corrected.
+  // [ASSUMED: one such deployment at a time, spent by her next deployment whatever brings it]. The regular tier-two SP grant belongs to the
+  // main buff finishing, independently of the lowland redeploy roll.
   // Both lines take a 地面干员 = a melee-position operator on any tile (support isGroundOp: 歌蕾蒂娅 on a 高台 counts, a
   // ranged operator on a melee tile does not — community report 「不屈盟约效果高台干员也错误的吃到了」, 0.1.3).
   if (has(ID.indom)) {
     const INDOM_EXITS = new Set(['killed', 'retreat', 'merchant']);
     const stOf = (u) => { const st = isGroundOp(u) ? byPid[u.ownerId] : null; return st && st.tiers[ID.indom] ? st : null; };
+    const mainFinish = (st) => regulationWave(battle) && playerBondRecord(battle, st.pid, ID.indom)?.effectId === 'bondeffect_indom';
+    // Finish the old owner before an immediate command redeploy. Silent removal never rolls lowland.
+    battle.on('death', ({ unit, reason }) => {
+      if (!INDOM_EXITS.has(reason) && reason !== 'silentWithdraw') return;
+      const st = stOf(unit);
+      if (!st || st.tiers[ID.indom] < 2 || !mainFinish(st)) return;
+      const sp = num(st.bb[ID.indom].sp);
+      if (sp > 0) for (const o of st.ops) if (o !== unit && onField(o) && o.skill) o.skill.gainSp(sp, 'bond');
+    }, { priority: 13 });
     battle.on('death', (c) => {
       const u = c.unit;
       const banked = !!(u && u.mem && u.mem.indomFreeDeploy);
       if (!INDOM_EXITS.has(c.reason) || !(stOf(u) || (banked && u.kind === 'op'))) return;
       const st = stOf(u);
       const bb = st ? st.bb[ID.indom] : null;
-      if (st && c.reason === 'killed' && st.tiers[ID.indom] >= 2) {
+      if (st && c.reason === 'killed' && st.tiers[ID.indom] >= 2 && !mainFinish(st)) {
         const sp = num(bb.sp);
         if (sp > 0) for (const o of st.ops) if (onField(o) && o.skill) o.skill.gainSp(sp, 'bond');
       }

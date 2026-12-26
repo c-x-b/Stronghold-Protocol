@@ -153,3 +153,39 @@ test('a real knockout inside the rebuild deployment spends exactly one charge', 
   assert.ok(!u.alive);
   assert.equal(b.errorCount, 0);
 });
+
+test('Indomitable finishes before the rebuild, excludes the owner and grants once to a same-card ally', () => {
+  const { b, u, twin, step } = field({ bonds: { indomShip: { count: 3, layers: 225, active: true, tier: 2 } } });
+  const calls = [];
+  for (const op of [u, twin]) {
+    const orig = op.skill.gainSp.bind(op.skill);
+    op.skill.gainSp = (n, from) => {
+      if (from === 'bond') calls.push([op.uid, n, u.alive]);
+      return orig(n, from);
+    };
+  }
+  b.rng = () => 0;
+  step(14);
+  assert.ok(b.relocate(u, 11, 5));
+  assert.deepEqual(calls, []);
+  twin.skill.sp = 0;
+  step(2);
+  assert.deepEqual(calls, [[2, 5, false]]);
+  assert.ok(twin.skill.sp >= 5);
+  assert.ok(u.alive && !u.mem.indomPending);
+  b.kill(u);
+  assert.ok(u.alive);
+  b.retreat(u);
+  assert.deepEqual(calls, Array(3).fill([2, 5, false]));
+  assert.equal(b.errorCount, 0);
+});
+
+test('an opening withdrawal cannot grant the tier-two SP bonus at tier one or outside regular waves', () => {
+  for (const [tier, round] of [[1, 9], [2, 14]]) {
+    const { b, twin, step } = field({ round, bonds: { indomShip: { count: tier + 1, layers: 225, active: true, tier } } });
+    twin.skill.sp = 0;
+    step(16);
+    assert.ok(twin.skill.sp < 5);
+    assert.equal(b.errorCount, 0);
+  }
+});
