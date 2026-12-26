@@ -1570,10 +1570,14 @@ function enemyAttack(b, e, due) {
     if (deferred) continue;
     // a shot that flies as a projectile is 远程途径 (DamageInfo `isProjectile`; PRTS 作战机制 "有弹道的攻击固定为10，无弹道的攻击
     // 固定为01"): what only 近战途径 damage triggers skips it (薇薇安娜's 散华 护盾, kits/ops/op-vvana.js)
+    const shot = !e.blockedBy && e.profile?.unblockedShot;
     const hit = (tt, isProjectile = false) => {
       if (!tt || !tt.alive || !e.alive && !rangedShot) return;
       const atk = skillTurn?.atkPct ? e.readAttackWithBonus(skillTurn.atkPct) : e.s.atk;
-      b.dealDamage(e, tt, { amount: atk * (e.profile?.atkScale ?? 1), type, isAttack: true, attackId, isProjectile });
+      b.dealDamage(e, tt, {
+        amount: atk * (e.profile?.atkScale ?? 1), type, isAttack: true, attackId, isProjectile,
+        ...(isProjectile && shot ? { tags: shot.tags } : {}),
+      });
     };
     if (flight) b.addProjectile({ from: e, target: t, ...flight, visual: 'enemy', source: e, onHit: (p) => hit(p.target, true) });
     else hit(t);
