@@ -169,3 +169,28 @@ test('S3 replaces the last pick even outside the block range, but never restores
     assert.equal(b.errorCount, 0);
   }
 });
+
+test('Siege S3 excludes invulnerable enemies only from the allied block extension', () => {
+  const { b, u, enemy, targets, step, runUntil } = field();
+  const a = enemy(), other = enemy();
+  const lion = b.allyUnits.find(t => t.ownerUnit === u && t.tileC === 3 && t.tileR === 10);
+  b.addBuff(lion, { key: 'two', mods: { blockCnt: 1 } });
+  assert.ok(b._checkBlock(a) && b._checkBlock(other));
+  b.addBuff(a, { key: 'immune', flags: { invulnerable: true } });
+  const near = enemy(5);
+  b.addBuff(near, { key: 'immune', flags: { invulnerable: true } });
+  assert.deepEqual(new Set(targets()), new Set([other.id, near.id]));
+  b.removeBuff(a, 'immune');
+  b.addBuff(a, { key: 'top', mods: { taunt: 10 } });
+  assert.ok(runUntil(() => !!u.swing, 1));
+  assert.equal(u.swing.targets[0], a);
+  b.addBuff(a, { key: 'immune', flags: { invulnerable: true } });
+  const hp = a.hp;
+  const hits = [];
+  b.on('attack', c => { if (c.attacker === u) hits.push(c.targets.map(t => t.id)); });
+  step(u.swing.wind);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].at(-1), a.id);
+  assert.equal(a.hp, hp);
+  assert.equal(b.errorCount, 0);
+});
