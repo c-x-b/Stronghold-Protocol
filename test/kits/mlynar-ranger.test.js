@@ -234,3 +234,74 @@ test('a Kazimierz ally triggering the mark during recovery cannot add a BigAttac
   check(2, 0, 2.5);
   assert.ok(u.skill.active);
 });
+
+test('normal Mlynar grows on personal seconds, retaining fractional time across pulses', () => {
+  const { u, step, b } = field();
+  let last = 0;
+  for (const [update, layers] of [[29, 0], [30, 1], [31, 1], [300, 10], [330, 10], [331, 11], [1231, 40]]) {
+    step(update - last);
+    close(u.trait.ramp, layers / 20);
+    close(u.s.atk, u.base.atk * (1 + layers / 20));
+    last = update;
+  }
+  assert.equal(b.errorCount, 0);
+});
+
+test('preparation participates, a move keeps the timer, and a fresh life restarts it', () => {
+  const initial = field({ fresh: false });
+  assert.equal(initial.u._openingBlock.updates, 73);
+  close(initial.u.trait.ramp, 0.1);
+  const { b, u, step, renew } = field();
+  step(29);
+  assert.ok(b.moveRedeploy(u, 11, 4));
+  step();
+  close(u.trait.ramp, 0.05);
+  assert.ok(b.moveRedeploy(u, 10, 4));
+  step(30);
+  close(u.trait.ramp, 0.1);
+  step(29);
+  renew();
+  step(29);
+  close(u.trait.ramp, 0);
+  step();
+  close(u.trait.ramp, 0.05);
+});
+
+test('skipping a pulse in S3 preserves the next growth phase', () => {
+  const { u, step } = field();
+  step(18);
+  assert.ok(u.skill.activate('test', { free: true }));
+  step(11);
+  assert.ok(u.skill.active);
+  step(2);
+  close(u.trait.ramp, 0);
+  u.skill.end('test');
+  step(28);
+  close(u.trait.ramp, 0);
+  step();
+  close(u.trait.ramp, 0.05);
+});
+
+test('gold still starts at +100% and other rulesets do not grow during preparation', () => {
+  for (const options of [{ grade: 'b' }, { round: 14 }, { modeId: 'mode_multi_normal' }, { version: 'act3autochess@V3_1' }]) {
+    const { u } = field({ fresh: false, ...options });
+    close(u.trait.ramp, options.grade ? 1 : 0);
+  }
+});
+
+test('S2 can still retain the accumulated ramp after a kill', () => {
+  const { u, step, b, foe } = field({ units: [{ uid: 1, chessId: 'chess_char_4_13_a', skillIndex: 1, row: 10, col: 4 }] });
+  step(60);
+  close(u.trait.ramp, 0.1);
+  assert.ok(u.skill.activate('test', { free: true }));
+  step(20);
+  assert.ok(u.skill.active);
+  const e = foe(0, 1);
+  e.hp = 1;
+  b.forceAttack(u, [e]);
+  assert.ok(!e.alive);
+  u.skill.end('test');
+  close(u.trait.ramp, 0.1);
+  step(10);
+  close(u.trait.ramp, 0.15);
+});

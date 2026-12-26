@@ -41,6 +41,8 @@
 // Behaviour per subprofession is documented in docs/SIM.md §Professions. Front / side tests use the unit's direction
 // (`dir`, sim/dir.js): offsets are compared in its facing-RIGHT frame.
 
+import { regulationWave } from './battle/waveTiming.js';
+import { watchBond } from './content/bonds/periodic.js';
 import { toLocal } from './dir.js';
 import { isHpLoss } from './attack.js';
 import { absoluteRangeKeys } from './targeting.js';
@@ -311,17 +313,27 @@ const installLibrator = (battle, unit) => {
     if (unit.skill?.active) battle.removeBuff(unit, 'trait:libratorBlock');
     else { battle.addBuff(unit, { key: 'trait:libratorBlock', mods: { blockCnt: -99 } }); battle.releaseBlocked(unit); }
   };
+  const personal = regulationWave(battle) && unit.defId === 'chess_char_4_13_a'
+    && unit.def.charId === 'char_4064_mlynar' && !unit.def.standInFor && !unit.def.diyFor;
   unit.trait.ramp = 0;
-  battle.every(1, () => {
+  const grow = () => {
     if (!unit.alive || !unit.deployed || unit.skill?.active) return;
     unit.trait.ramp = Math.min(rampMax, unit.trait.ramp + rampMax / rampTime);
     battle.addBuff(unit, { key: 'trait:libratorRamp', mods: { atkPct: unit.trait.ramp } });
-  }, { owner: unit });
+  };
+  if (!personal) battle.every(1, grow, { owner: unit });
   const applyRamp = () => {
     if (unit.trait.ramp > 0) battle.addBuff(unit, { key: 'trait:libratorRamp', mods: { atkPct: unit.trait.ramp } });
     else battle.removeBuff(unit, 'trait:libratorRamp');
   };
-  battle.on('deploy', (ctx) => { if (ctx.unit === unit) { unit.trait.ramp = rampInit; applyRamp(); applyBlock(); } }, { owner: unit });
+  battle.on('deploy', ({ unit: u, move }) => {
+    if (u !== unit || (personal && move)) return;
+    unit.trait.ramp = rampInit;
+    applyRamp();
+    applyBlock();
+    // Its one-second phase advances through preparation and skipped skill pulses.
+    if (personal) watchBond(battle, unit, 1, grow, 1);
+  }, { owner: unit });
   battle.on('skillStart', (ctx) => { if (ctx.unit === unit) applyBlock(); }, { owner: unit });
   battle.on('skillEnd', (ctx) => {
     if (ctx.unit !== unit) return;

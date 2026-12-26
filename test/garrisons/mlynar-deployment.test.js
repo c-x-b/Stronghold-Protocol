@@ -67,7 +67,8 @@ test('cultivated base is already rounded when the flat bonus is added, while Kaz
     units: [{ uid: 1, chessId: 'chess_char_4_13_a', row: 10, col: 5, cultivate: 3 }],
   });
   assert.equal(u.base.atk, 359);
-  close(u.s.atk, (359 + 70) * 1.2);
+  close(u.trait.ramp, 0.10); // Two personal one-second pulses during preparation.
+  close(u.s.atk, (359 + 70) * (1 + 0.2 + 0.10));
   b.spawnOperator('p1', 'chess_char_1_02_a', 10, 6, { uid: 2 });
   step(2);
   close(u.findBuff('bond:kazimierz').mods.atkPct, 0.4);
