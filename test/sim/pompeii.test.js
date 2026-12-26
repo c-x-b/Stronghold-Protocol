@@ -109,3 +109,13 @@ test('the blocked blast is ground arts splash, pauses on stun and resets after a
   assert.equal(u.skill.spTotal, 1);
   assert.ok(e.alive);
 });
+
+test('half HP haste includes the tolerant boundary and can switch off and on again', () => {
+  const { e, step } = field();
+  assert.equal(e.s.maxHp, 40000);
+  for (const [hp, aspd] of [[20001, 100], [20000, 140], [19999, 140], [20001, 100], [20000.3, 140], [20000.5, 100]]) {
+    e.hp = hp;
+    step(2);
+    assert.equal(e.s.aspd, aspd);
+  }
+});

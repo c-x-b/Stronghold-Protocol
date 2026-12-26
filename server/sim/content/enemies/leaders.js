@@ -4,6 +4,7 @@
 import { TICK, ROWS, COLS } from '../../constants.js';
 import { aggroCmp, areaSelectable } from '../../targeting.js';
 import { periodicDamage } from '../../attack.js';
+import { Q32_ONE, Q32_EPSILON } from '../../periodicTimer.js';
 import { regulationWave } from '../../battle/waveTiming.js';
 import {
   nthOf, T, hurt, alliesInTiles, targetsNear, allTargets, areaAllies, areaAlliesInTiles, auraAllies, targetAndArea,
@@ -99,7 +100,17 @@ function kitLeaderMisc(key, ab, e, battle) {
     case 'enemy_1050_lslime': {
       const regular = e.defId === key && regulationWave(battle) && e.def.raw === battle.data.raw.enemies?.[key];
       const dot = { dmg: T(ab, 'dot.damage') ?? 0, iv: T(ab, 'dot.interval') ?? 1, dur: T(ab, 'dot.duration') ?? 0 };
-      return [maxTargets(4), ...(regular ? [noAirTargets()] : []), lowHpBuff(T(ab, 'selfbuff.hp_ratio') ?? 0.5, { aspd: T(ab, 'selfbuff.attack_speed') ?? 0 }), {
+      const threshold = T(ab, 'selfbuff.hp_ratio') ?? 0.5;
+      const mods = { aspd: T(ab, 'selfbuff.attack_speed') ?? 0 };
+      const haste = regular ? {
+        tick(b, owner) {
+          const active = owner.hpRatio < threshold + Q32_EPSILON / Q32_ONE;
+          if (active === !!owner.findBuff('ab:lowhp')) return;
+          if (active) b.addBuff(owner, { key: 'ab:lowhp', mods, visible: true });
+          else b.removeBuff(owner, 'ab:lowhp');
+        },
+      } : lowHpBuff(threshold, mods);
+      return [maxTargets(4), ...(regular ? [noAirTargets()] : []), haste, {
         dealt(c, b, e2) {
           if (!(dot.dur > 0)) return;
           b.addBuff(c.target, { key: 'ab:burnDot', duration: dot.dur, refresh: regular ? 'extend' : 'replace', interval: dot.iv, visible: true,
