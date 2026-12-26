@@ -5,6 +5,7 @@
 
 import { batMod, isMainHit, num, statBuff, talentBb, talentGrid, traitBb, up } from '../shared/tier1.js';
 import { chargeKind, kitSkills, posDur } from '../shared/version.js';
+import { isLordRanged } from '../../../body.js';
 
 const S1 = 'skchr_frostl_1';
 const S2 = 'skchr_frostl_2';
@@ -51,6 +52,7 @@ function frostl(_bb, chess) {
   });
   return {
     skills, skill,
+    trait: { regularShot: { charId: 'char_193_frostl', normal: 10, skillId: S1, skill: 10, accepts: isLordRanged } },
     install(battle, unit) {
       if (grid && grid.length) {
         const apply = () => {

@@ -80,3 +80,35 @@ test('Jessica detaching S2 on the strike step cancels only the pending S2 attack
     check();
   }
 });
+
+test('Frostleaf normal and S1 ranged shots apply each hit, module and slow only on arrival', () => {
+  for (const grade of ['a', 'b']) for (const skill of [false, true]) {
+    const { u, spawn, hits, attacks, shoot, shots, fly, check } = field('1_13', { grade });
+    const e = spawn();
+    if (skill) assert.ok(u.skill.activate('test', { free: true }));
+    shoot(e);
+    assert.deepEqual(attacks, [skill]);
+    assert.equal(shots.list[0].speed, 10);
+    fly(8);
+    assert.equal(hits.length, 0);
+    assert.ok(!e.findBuff('slow'));
+    fly();
+    assert.equal(hits.filter(h => h.dmg.isAttack).length, 1);
+    assert.equal(hits.filter(h => h.dmg.tags.includes('frostl:module')).length, grade === 'a' ? 0 : 1);
+    assert.equal(!!e.findBuff('slow'), skill);
+    check();
+  }
+});
+
+test('Frostleaf retains the original branch at close range, against her block or outside regular boards', () => {
+  for (const opts of [{}, { round: 14 }, { modeId: 'mode_multi_normal' }, { version: 'act3autochess@V3_1' }]) {
+    const { u, spawn, shots, shoot } = field('1_13', opts);
+    const held = spawn();
+    held.blockedBy = u;
+    shoot(held);
+    held.blockedBy = null;
+    shoot(spawn(1));
+    if (Object.keys(opts).length) shoot(spawn());
+    assert.ok(shots.list.every(p => p.speed === 14 && !p.regularTrace));
+  }
+});
