@@ -1143,9 +1143,12 @@ const BY_EFFECT = {
     if (!p) return;
     const pr = num(p.prob), d = num(p.cold);
     if (!(pr > 0 && d > 0)) return;
-    const roll = t => { if (chance(battle, pr)) battle.applyStatus(t, 'cold', { duration: d, source: u }); };
-    if (ownedRegular(battle, u, S)) onEnemyOutput(S, u, roll);
-    else onDamageEnemies(S, u, roll);
+    const cold = t => battle.applyStatus(t, 'cold', { duration: d, source: u });
+    if (ownedRegular(battle, u, S)) {
+      // This template's Dice compares single-precision values inclusively.
+      const f = Math.fround, eps = f(1e-5), threshold = f(f(pr) + eps);
+      if (f(pr) > eps) onEnemyOutput(S, u, t => { if (f(battle.rng()) <= threshold) cold(t); });
+    } else onDamageEnemies(S, u, t => { if (chance(battle, pr)) cold(t); });
   },
   // 双模机械臂 (chess_item_5_03_e): physical/arts damage becomes 弱点伤害 (whichever type the target resists less)
   eff_acarm067(battle, u, rec, S) {

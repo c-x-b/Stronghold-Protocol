@@ -148,3 +148,17 @@ test('other rulesets and lent ice keep the HP damage gate', () => {
     check();
   }
 });
+
+test('ice Dice includes its float upper bound without extending the legacy roll', () => {
+  const f = Math.fround;
+  for (const [grade, p] of [['a', 0.12], ['b', 0.20]]) {
+    const upper = f(f(p) + f(1e-5));
+    for (const round of [8, 14]) {
+      const { enemy, hit, draws, check } = ice({ grade, round }, [p, upper, upper + 0.00001]);
+      const results = [enemy(), enemy(), enemy()].map(e => { hit(e); return !!e.findBuff('cold'); });
+      assert.deepEqual(results, round === 8 ? [true, true, false] : [false, false, false]);
+      assert.equal(draws(), 3);
+      check();
+    }
+  }
+});
