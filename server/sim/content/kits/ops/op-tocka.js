@@ -27,8 +27,8 @@
 //   scale, physical splash; an S3 attack's stun too [ASSUMED: an attack's on-hit stun reaches its whole area]), and everyone
 //   it hits gets 虚弱 −attack@t2_atk (the catalogue status: 同名效果取最高) for attack@t2_buff_duration s and
 //   t2_magic_atk_scale × ATK as arts damage every second meanwhile (BUFF damage, not dodgeable; first tick at
-//   1 s, ticking on after she leaves, one per 冻河 [ASSUMED]); an arrow that fizzles spends it [ASSUMED]. The attack is
-//   chosen at launch: in the regulation S3 loadout only ordinary attacks read and consume the mark.
+//   1 s, ticking on after she leaves, one per 冻河 [ASSUMED]); an arrow that fizzles spends it [ASSUMED]. For regulation S3,
+//   only ordinary attacks check the mark at swing start and consume it on release.
 //   The four S3 arrows use a separate attack without the snow burst or any interaction with the mark.
 //   Other attacks queue a shot record (`mem.tockaShots`, one FIFO per enemy as
 //   黑键's stored energies, op-ebnhlz.js), shifted when that arrow lands (profile onEachHit).
@@ -475,11 +475,10 @@ export default {
       },
       talents: [
         { install(battle, unit) { // 雪的印痕: the armed attack's shots are queued at launch, burst when they land (trait)
-          battle.on('attack', ({ attacker, targets, isSkill }) => {
-            if (attacker !== unit || !targets.length || (isSkill && unit.profile.regularShot?.bindShot)) return;
+          battle.on('attack', ({ attacker, targets }) => {
+            if (attacker !== unit || !targets.length || unit.profile.regularShot?.bindShot) return;
             const snow = !!unit.findBuff(SNOW_READY);
             if (snow) battle.removeBuff(unit, SNOW_READY);
-            if (unit.profile.regularShot?.bindShot) return;
             const q = unit.mem.tockaShots ?? (unit.mem.tockaShots = new Map());
             for (const t of targets) {
               if (!q.has(t.id)) q.set(t.id, []);
@@ -509,9 +508,9 @@ export default {
           unit.skill.spec = { ...spec, attack: { ...spec.attack, retargetAtStrike: true, includePrimary: true } };
           unit.profile.regularShot = {
             // S3's parabolic shot uses its horizontal speed on the planar map.
-            charId: 'char_4244_tocka', normal: 10, skillId: S3, skill: 6,
+            charId: 'char_4244_tocka', normal: 10, skillId: S3, skill: 6, ordinaryMark: SNOW_READY,
             // The snow mark belongs to this arrow, even if another one gets there first.
-            bindShot(source, target, prof) {
+            bindShot(source, target, prof, mark) {
               const life = source._lifeSeq, seq = target.deploySeq;
               if (prof.isSkill) {
                 // S3 attaches stun to this target on impact, before running its damage action.
@@ -524,7 +523,7 @@ export default {
                 return shot;
               }
               // Only the snow projectile's DoT reads cached_atk. Direct physical hits use live ATK.
-              if (!source.findBuff(SNOW_READY)) return prof;
+              if (mark !== SNOW_READY) return prof;
               const snowAtk = source.s.atk;
               return {
                 ...prof,

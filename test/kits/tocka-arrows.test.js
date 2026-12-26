@@ -241,6 +241,64 @@ test('placing the trigger arms exactly the first ordinary shot after a dense S3 
   check();
 });
 
+test('a snow mark arriving during windup arms the next swing only', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, u, spawn, step, hits, fly, shots, check } = field({ grade });
+    const first = spawn(2), other = spawn(2.2);
+    u.skill.opReadyAt = Infinity;
+    for (let i = 0; i < 3; i++) {
+      u.atkCd = 0;
+      step();
+      assert.equal(u.swing.targets[0], first);
+      if (i === 0) b.addBuff(u, { key: 'tocka:snow' });
+      assert.equal(u.hasBuff('tocka:snow'), i < 2);
+      step(u.swing.wind);
+      assert.equal(shots.list.length, 1);
+      assert.equal(u.hasBuff('tocka:snow'), i === 0);
+      fly(7);
+      assert.deepEqual(hits.splice(0).map(h => h.target.id), i === 1 ? [first.id, other.id] : [first.id]);
+    }
+    check();
+  }
+});
+
+test('an immediate ordinary shot selects its mode before attack hooks and never spends a later mark', () => {
+  const { b, u, spawn, shoot, hits, fly, check } = field();
+  const first = spawn(2), other = spawn(2.2);
+  b._buildEnemyIndex();
+  b.on('beforeAttack', () => { if (!u.hasBuff('tocka:snow')) b.addBuff(u, { key: 'tocka:snow' }); });
+  shoot(first);
+  assert.ok(u.hasBuff('tocka:snow'));
+  fly(7);
+  assert.deepEqual(hits.splice(0).map(h => h.target.id), [first.id]);
+  shoot(first);
+  assert.ok(!u.hasBuff('tocka:snow'));
+  b.addBuff(u, { key: 'tocka:snow' });
+  fly(7);
+  assert.deepEqual(hits.map(h => h.target.id), [first.id, other.id]);
+  assert.ok(u.hasBuff('tocka:snow'));
+  check();
+});
+
+test('a lost target or new deployment cannot carry an armed swing through release', () => {
+  for (const replace of [false, true]) {
+    const { b, u, spawn, step, shots, check } = field();
+    b.addBuff(u, { key: 'tocka:snow' });
+    const e = spawn(2);
+    step();
+    const wind = u.swing.wind;
+    if (replace) {
+      b.retreat(u);
+      assert.ok(b.redeploy(u, { free: true }));
+      u.atkCd = 999;
+    } else b.kill(e);
+    step(wind);
+    assert.equal(shots.list.length, 0);
+    assert.equal(u.hasBuff('tocka:snow'), !replace);
+    check();
+  }
+});
+
 test('an interrupted ordinary windup keeps the snow mark until a projectile is launched', () => {
   const { b, u, spawn, step, shots, check } = field();
   b.addBuff(u, { key: 'tocka:snow' });
