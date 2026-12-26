@@ -93,6 +93,11 @@ function siege2(bb, chess, def) {
       { install(battle, unit) { // S3: enemies blocked by allies inside the talent area become targetable
         let sig = '';
         if (!isDef) return;
+        if (sid === 'skchr_siege2_3' && regular(battle, unit) && !unit.form) {
+          const spec = unit.skill.spec;
+          unit.skill.spec = { ...spec, attack: { ...spec.attack, blockedAllyGrid: tGrid, groundOnly: true } };
+          return;
+        }
         battle.on('tick', () => { // (engine extra range keys: kept across range rebuilds, cleared at the skill end)
           if (!live(unit) || !unit.skill?.active) { sig = ''; return; }
           const keys = [];
