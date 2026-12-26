@@ -631,7 +631,8 @@ export function performAttack(b, u, prof, targets, opts = null) {
     u.mem.engaged = true;
     b._ev(['engage', u.id]);
   }
-  const flight = flightOf(prof, opts && opts.clip !== undefined ? opts.clip : allyClip(b, u));
+  const attached = prof.attachShot?.(u);
+  const flight = attached ? { life: TICK } : flightOf(prof, opts && opts.clip !== undefined ? opts.clip : allyClip(b, u));
   const vis = shotKind(prof, flight);
   const shotMode = prof.regularShot;
   const releaseSpeed = shotMode && u.manualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
@@ -681,7 +682,7 @@ export function performAttack(b, u, prof, targets, opts = null) {
         info.atkSource = { life: u._lifeSeq, atk: u.s.atk };
       }
       const scatter = u.manualChecks && !u.form && u.skill?.id === "skchr_archet_1" && isSkill && !u.def.diyFor && !u.def.standInFor;
-      if (opts?.volley && flight.speed) {
+      if (opts?.volley && prof.followupEvents && flight.speed) {
         // One attack and one existing talent roll per target. Its later arrows
         // revalidate the original target without another search or attack hook.
         const seq = t.deploySeq;
@@ -698,7 +699,7 @@ export function performAttack(b, u, prof, targets, opts = null) {
         release();
         continue;
       }
-      const shotProf = tag ? { ...prof, tags: [...(prof.tags || []), tag] } : prof;
+      const shotProf = tag ? { ...prof, tags: [...(prof.tags || []), tag] } : attached ? { ...prof } : prof;
       // projectiles land even if the shooter died meanwhile (damage is credited to it)
       b.addProjectile({ from: u, target: t, ...flight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
         regularTrace: regularTrace || scatter || !!modeSpeed,
