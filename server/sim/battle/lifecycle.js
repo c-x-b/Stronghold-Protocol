@@ -4,7 +4,7 @@
 // Installed on Battle.prototype by server/sim/Battle.js (a method container: never instantiated; `this` is the battle).
 
 import { FORCED_EXIT, MAX_BATTLE_TIME } from '../constants.js';
-import { noteAttackCommit, updateAlly, updateEnemy } from '../ai.js';
+import { initOpeningSearch, noteAttackCommit, updateAlly, updateEnemy } from '../ai.js';
 import { PrecisePeriodicTimer, fpFromFloat } from '../periodicTimer.js';
 import { deploymentClock, regulationWave } from './waveTiming.js';
 
@@ -51,7 +51,10 @@ function deployOpening(battle, lists) {
         if (!battle._safe(() => battle._deploy(u, { initial: true, opening }), 'initialDeploy', u)) continue;
         // The first object update after deployment is poll 1. Count the preparation updates
         // even without a skill or a target. A replacement has a different deploySeq.
-        if (u.kind === 'op') u._openingBlock = { deployment: opening.deployment, updates: updates - tick };
+        if (u.kind === 'op') {
+          u._openingBlock = { deployment: opening.deployment, updates: updates - tick };
+          initOpeningSearch(u, opening.deployment);
+        }
         if (u.skill?._openingMode || u.skill?._openingAspd) modes.push(u.skill);
         if (u.kind === 'op' && u.skill?.spType === 'time' && !Number.isFinite(u.carry?.sp)) {
           recovering.push({ u, opening });

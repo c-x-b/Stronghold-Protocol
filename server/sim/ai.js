@@ -217,6 +217,30 @@ function strikeIfDue(b, u) {
   return true;
 }
 
+// Original ranged operators with the default single-target selector and Start clip.
+// Discard the opening selector at the first lock or a departure from the default mode.
+const OPENING_RANGED = new Set(['primcaster', 'underminer', 'ritualist']);
+
+export function initOpeningSearch(u, deployment) {
+  const d = u.def;
+  if (u.deploySeq !== deployment || !u.skill?.manual || u.skill.noSkill || d.standInFor || d.diyFor
+    || !OPENING_RANGED.has(d.subProf) || d.raw?.attackAnim?.clip !== 'Attack') return;
+  u._openingSearch = { deployment };
+}
+
+function openingSearch(u) {
+  const search = u._openingSearch;
+  if (!search) return null;
+  const sk = u.skill;
+  if (!u.profile || u.profile.noAttack || u.profile.canAttack || u.profile.heal || u.profile.allInRange || u.profile.rangeAoe
+    || u._leftOpeningTile || targetCount(u, u.profile) !== 1 || search.deployment !== u.deploySeq || u.form || u.swing || u.blocking.length
+    || !sk || sk.active || sk.cast || sk.pending || sk._modeChange || effectiveProfile(u) !== u.profile) {
+    u._openingSearch = null;
+    return null;
+  }
+  return search;
+}
+
 export function updateAlly(b, u, _dt, resuming = false) {
   if (!resuming && u.blocking.length) enforceBlockCapacity(b, u);
   if (!resuming) changeBlow(u);
@@ -248,7 +272,14 @@ export function updateAlly(b, u, _dt, resuming = false) {
   if (!due) return;
   // (a 秘术师's `canAttack` is its own target rule: false = no valid target — 深靛's bound enemies, 维伊's marked ones)
   if (prof.canAttack && !prof.canAttack(b, u)) { if (prof.storeEnergy) { u.trait.hadTarget = false; storeEnergy(b, u, prof); } return; }
-  let targets = acquireTargets(b, u, prof);
+  // An earlier operator has already searched. Even an empty result must survive
+  // this tick's enemy movement. A dead target cannot be replaced on this pass.
+  const opening = openingSearch(u);
+  let targets = opening ? committedAttackTargets(b, u, prof) : acquireTargets(b, u, prof);
+  if (opening) {
+    if (!targets.length) return;
+    u._openingSearch = null;
+  }
   // A DEFAULT charged heal can replace this attack with an eligible ally even when no enemy exists.
   // Run after cooldown/control checks so silence, disarm and the exact attack cadence still apply (#406).
   if (!targets.length && sk?.triggerAllies && sk.onAboutToAttack()) {
@@ -334,7 +365,7 @@ export function noteAttackCommit(b, _dt) {
   b._attackCommit = null;
   const allies = b.allyUnits;
   if (!allies || !allies.length) return;
-  let map = null;
+  let map = null, indexed = false;
   const meleeState = { fortressMelee: false };
   for (let i = 0; i < allies.length; i++) {
     const u = allies[i];
@@ -343,6 +374,15 @@ export function noteAttackCommit(b, _dt) {
     if (u.s.flags.disarm) continue;
     if (u.swing) continue;   // its swing locked its targets already
     if (!attackDue(u, b.tickCount)) continue;
+    const search = openingSearch(u);
+    if (search) {
+      // Runtime spawns and repositioning since the last enemy pass can change the buckets.
+      if (!indexed) { b._buildEnemyIndex(); indexed = true; }
+      if (b.rangeChanged(u)) b._refreshRange(u);
+      const targets = acquireTargets(b, u, u.profile, meleeState);
+      if (targets.length) (map ??= new Map()).set(u.id, targets);
+      continue;
+    }
     // ready since an earlier tick and its last search (after that tick's enemy moves, the positions seen now) found
     // nobody: nothing to keep, and no second search per idle ally per tick
     if (u.atkCd <= 0 && u.trait && u.trait.hadTarget === false) continue;

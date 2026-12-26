@@ -1,0 +1,116 @@
+import { COLS } from '../../server/sim/constants.js';
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { getVersionData, resetData } from '../../server/data.js';
+import { DataSource } from '../../server/sim/simdata.js';
+import { setGameData } from '../../server/sim/content/support/index.js';
+import { makeBattle } from '../helpers/battleHarness.js';
+
+after(() => { setGameData(null); resetData(); });
+
+function field({ id = '3_22_a', skillIndex = 0, version = 'act3autochess@V3_1_1', ...opts } = {}) {
+  const raw = getVersionData(version);
+  setGameData(raw);
+  const h = makeBattle({
+    data: new DataSource(raw), modeId: 'mode_multi_abyss', round: 6, autoFinish: false, hooks: [],
+    units: [{ uid: 1, chessId: 'chess_char_' + id, row: 10, col: 4, skillIndex, dir: 'RIGHT' }],
+    ...opts,
+  });
+  const { b } = h;
+  b.start();
+  const u = h.unit(1), checks = [], hits = [], shots = [];
+  const find = b.enemiesInKeys;
+  b.enemiesInKeys = function(keys, unit, profile) {
+    const targets = find.call(this, keys, unit, profile);
+    if (unit === u && keys === u.rangeKeys && profile === u.profile) checks.push(b.tickCount);
+    return targets;
+  };
+  b.on('attack', ({ attacker }) => { if (attacker === u) shots.push(b.tickCount); });
+  b.on('damaged', ({ source }) => { if (source === u) hits.push(b.tickCount); });
+  const spawn = (x = 6, end = 2, speedMul = 0) => h.spawn('enemy_1046_agent', {
+    pos: [10, x], route: { start: [10, x], end: [10, end], motion: 'WALK', checkpoints: [] },
+    mods: { hpMul: 100, atkMul: 0, speedMul },
+  });
+  const check = () => { h.invariants(); assert.equal(b.errorCount, 0); };
+  return { ...h, u, checks, shots, hits, spawn, check };
+}
+
+test('the opening lock reads the position before a later enemy moves in or out', () => {
+  for (const entering of [true, false]) {
+    const h = field();
+    const { u, b } = h;
+    const edge = Math.max(...u.rangeKeys.filter(k => Math.floor(k / COLS) === 10).map(k => k % COLS)) + 0.6;
+    const e = h.spawn(edge + (entering ? 0.001 : -0.001), entering ? 2 : 11, 2);
+    assert.ok(u.deploySeq < e.deploySeq);
+    h.step();
+    assert.equal(e.x < edge, entering);
+    assert.deepEqual(h.checks, [0]);
+    if (entering) {
+      assert.equal(u.swing, null);
+      h.step();
+    }
+    assert.equal(u.swing.targets[0], e);
+    assert.equal(u.swing.at, b.tickCount - 1 + 12);
+    h.check();
+  }
+});
+
+test('a stationary target is locked, released and hit on separate updates', () => {
+  const h = field();
+  const e = h.spawn();
+  h.step();
+  assert.deepEqual(h.checks, [0]);
+  assert.equal(h.u.swing.targets[0], e);
+  assert.equal(h.u.swing.at, 12);
+  h.step(12);
+  assert.deepEqual(h.shots, [12]);
+  assert.deepEqual(h.hits, []);
+  h.step(6);
+  assert.deepEqual([...new Set(h.hits)], [18]);
+  h.check();
+});
+
+test('other versions, modes and later deployments still check after movement', () => {
+  for (const opts of [{ version: 'act3autochess@V3_1' }, { round: 14 }, { modeId: 'mode_multi_normal' }, {}]) {
+    const h = field(opts);
+    const { u, b } = h;
+    if (!Object.keys(opts).length) {
+      b.retreat(u);
+      assert.ok(b.redeploy(u));
+    }
+    const edge = Math.max(...u.rangeKeys.filter(k => Math.floor(k / COLS) === 10).map(k => k % COLS)) + 0.6;
+    const e = h.spawn(edge + 0.001, 2, 2);
+    h.step();
+    assert.ok(e.x < edge);
+    assert.equal(u.swing.targets[0], e);
+    h.check();
+  }
+});
+
+test('only default single-target ranged profiles keep the opening selector until the first lock', () => {
+  const raw = getVersionData('act3autochess@V3_1_1');
+  let count = 0;
+  for (const base of ['2_01', '2_09', '3_09', '3_22', '4_09', '6_02', '6_09', '6_10']) {
+    for (const grade of ['a', 'b']) {
+      const id = base + '_' + grade;
+      for (const skill of raw.chess['chess_char_' + id].skills) {
+        const h = field({ id, skillIndex: skill.index });
+        if (skill.skillType !== 'MANUAL' || base === '3_09') {
+          h.step();
+          assert.ok(!h.u._openingSearch);
+          h.check();
+          continue;
+        }
+        const e = h.spawn(5);
+        assert.equal(h.u._openingSearch.deployment, h.u.deploySeq);
+        h.step();
+        assert.deepEqual(h.checks, [0], id);
+        assert.equal(h.u.swing.targets[0], e);
+        assert.equal(h.u._openingSearch, null);
+        h.check();
+        count++;
+      }
+    }
+  }
+  assert.equal(count, 28);
+});
