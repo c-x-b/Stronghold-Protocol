@@ -180,6 +180,7 @@ export class BattleStatus {
           (u.buffs.length && (u.swing || u.atkCd <= 0 || u.skill.inRestartingMode)))) {
           u.skill._tickAttackControl();
         }
+        const solo = u._lateSolo;
         if (u._bondPolls) {
           // A Raid jump replaces the holder. Its new deployment starts updating next tick.
           const holder = u._bondPolls;
@@ -233,6 +234,11 @@ export class BattleStatus {
               }
             }
           }
+        }
+        if (solo && solo === u._lateSolo) {
+          const life = u._lifeSeq;
+          this._safe(solo, 'lateSolo', u);
+          if (!u.alive || !u.deployed || u._lifeSeq !== life) continue;
         }
         if (late && late.targets.has(u)) {
           const life = u._lifeSeq;

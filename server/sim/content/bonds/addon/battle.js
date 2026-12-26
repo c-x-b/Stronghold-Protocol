@@ -671,6 +671,9 @@ export function install(battle) {
   const byPid = Object.create(null);
   for (const st of states) {
     byPid[st.pid] = st;
+    if (st.tiers[ID.solo] && regulationWave(battle) && playerBondRecord(battle, st.pid, ID.solo)?.effectId === 'bondeffect_solo') {
+      st.soloHolders = regularHolders(battle, [...st.members[ID.solo]]);
+    }
     if (st.tiers[ID.sunt] >= 2 && regulationWave(battle) && playerBondRecord(battle, st.pid, ID.sunt)?.effectId === 'bondeffect_sunt') {
       // The attack bonus applies at enable. Only the opening holders read the cost on mode change.
       st.suntHolders = regularHolders(battle, st.ops.filter(u => isElite(u) && !u.form && !hasItemKey(u, 'chess_item_4_11_e')));
@@ -810,7 +813,15 @@ export function install(battle) {
       if (!st) return;
       if (u.kind === 'op' && st.tiers[ID.solo] && st.members[ID.solo].has(u) && u.skill) {
         const n = num(st.bb[ID.solo].sp);
-        if (n > 0) u.skill.gainSp(n, 'init');
+        if (n > 0 && !c.move && st.soloHolders?.has(u) && u.manualChecks) {
+          // Event 32 follows the holder's first buff update. The attack and
+          // HP modifiers already applied when the main effect was enabled.
+          const life = u._lifeSeq;
+          u._lateSolo = () => {
+            delete u._lateSolo;
+            if (onField(u) && u._lifeSeq === life) u.skill.gainSp(n, 'init', false, { deployment: u.deploySeq });
+          };
+        } else if (n > 0) u.skill.gainSp(n, 'init');
       }
       if (u.kind === 'token' && (st.tiers[ID.sunt] ?? 0) >= 2 && isElite(u.ownerUnit)) suntSpCost(u, st.bb[ID.sunt]);
     });

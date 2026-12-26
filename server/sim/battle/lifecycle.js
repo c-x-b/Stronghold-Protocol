@@ -69,7 +69,11 @@ function deployOpening(battle, lists) {
   const recovering = [], modes = [], holders = [];
   const updates = lanes[0]?.updates ?? 0;
   for (let tick = 0; tick <= updates; tick++) {
-    for (const u of holders) u._bondPolls?.advance(true);
+    for (const u of holders) {
+      const solo = u._lateSolo;
+      u._bondPolls?.advance(true);
+      if (solo && solo === u._lateSolo) battle._safe(solo, 'lateSolo', u);
+    }
     for (const skill of modes) skill._tickOpening(true);
     for (const { u, opening } of recovering) {
       if (u.alive && u.deployed && u.deploySeq === opening.deployment) {
@@ -82,7 +86,7 @@ function deployOpening(battle, lists) {
       const entry = advanceOpeningLane(battle, lane, tick);
       if (!entry) continue;
       const { u } = entry;
-      if (u._bondPolls) holders.push(u);
+      if (u._bondPolls || u._lateSolo) holders.push(u);
       if (u.skill?._openingMode || u.skill?._openingAspd) modes.push(u.skill);
       if (u.kind === 'op' && u.skill?.spType === 'time' && !Number.isFinite(u.carry?.sp)) {
         recovering.push(entry);
