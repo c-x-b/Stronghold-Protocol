@@ -228,6 +228,7 @@ export default {
           // This grenade attaches its stun to each victim before running its damage action.
           const { skillOnEachHit, ...shot } = profile;
           shot.colliderSplash = true;
+          shot.normalProjectile = true;
           shot.beforeProjectileHit = (battle, source, target) => {
             if (target.s.flags.untargetable || (target.s.flags.stealth && enemyStealthed(target))) return false;
             const seq = target.deploySeq;
