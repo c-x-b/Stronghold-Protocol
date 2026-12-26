@@ -44,9 +44,13 @@ function field({ grade = 'a', skillIndex = 1, version = 'act3autochess@V3_1_1', 
 test('neither Kaitou skill can add elemental damage to ordinary shots already in flight', () => {
   for (const grade of ['a', 'b']) for (const skillIndex of [0, 1]) for (const start of [2, 3, 4, 5, 6]) {
     const h = field({ grade, skillIndex });
+    // Hold the selector until the desired release boundary, independent of empty polls.
+    h.u.atkCd = (start + 1) * h.b.dt;
     h.step(start);
     h.target();
-    h.step(25 - start);
+    h.step();
+    assert.equal(h.u.swing.at, start + 19);
+    h.step(24 - start);
     h.sk.gainSp(h.sk.spCost, 'test');
     h.step(7);
     // Vary arrival around the cast at 27 and the following mode switch.
