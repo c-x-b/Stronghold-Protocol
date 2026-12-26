@@ -7,8 +7,8 @@ import { makeBattle } from '../helpers/battleHarness.js';
 
 after(() => { setGameData(null); resetData(); });
 
-function field({ pair = false, grade = 'a', ...opts } = {}) {
-  const raw = getVersionData('act3autochess@V3_1_1');
+function field({ pair = false, grade = 'a', version = 'act3autochess@V3_1_1', ...opts } = {}) {
+  const raw = getVersionData(version);
   setGameData(raw);
   const caster = 'chess_char_5_25_' + grade;
   const units = [caster, 'chess_char_3_23_a', 'chess_char_3_23_a'].map((chessId, i) =>
@@ -142,6 +142,76 @@ test('an S3 transfer excludes its own holder, not a redeployed neighbor, and can
     if (redeploy) assert.ok(b.redeploy(last, { free: true }));
     assert.ok(first.skill.activate('test', { free: true }));
     assert.deepEqual(held(), redeploy ? [3] : []);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+const gift = (holder, source) => holder.findBuff('tocka:s3:atk:' + source.id);
+function bonus(holder, source, expected) {
+  const amount = gift(holder, source)?.mods.atkPct;
+  assert.ok(Math.abs(amount - expected) < 1e-9, `uid ${holder.uid}: ${amount} vs ${expected}`);
+}
+
+test('each S3 gift decays on updates 331 through 451 even after S3 ends', () => {
+  for (const [grade, initial, dec] of [['a', 0.7, 0.047], ['b', 0.9, 0.06]]) {
+    const { u, a, b, next, step } = field({ grade });
+    for (const ally of [next, u]) b.addBuff(ally, { key: 'freezeBar', flags: { noSp: true } });
+    step(29);
+    assert.ok(a.skill.activate('test', { free: true }));
+    u.skill.end('interrupt');
+    let elapsed = 0;
+    for (const [tick, drops] of [[1, 0], [30, 1], [300, 10], [330, 10], [331, 11],
+      [360, 11], [361, 12], [391, 13], [421, 14], [450, 14]]) {
+      step(tick - elapsed);
+      elapsed = tick;
+      for (const target of [a, u]) bonus(target, u, initial - dec * drops);
+    }
+    step();
+    for (const target of [a, u]) assert.equal(gift(target, u), null);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('a same-tick transfer restarts only the replaced gifts, without stacking', () => {
+  const { u, a, b, next, step } = field();
+  b.emit('skillStart', { unit: a, skill: a.skill });
+  step(29);
+  const old = gift(a, u);
+  b.emit('skillStart', { unit: next, skill: next.skill });
+  b.emit('skillStart', { unit: a, skill: a.skill });
+  assert.ok(old && old !== gift(a, u));
+  step();
+  for (const target of [a, u, next]) {
+    bonus(target, u, 0.7);
+    assert.equal(target.buffs.filter(bf => bf.key === old.key).length, 1);
+  }
+  step(29);
+  for (const target of [a, u, next]) bonus(target, u, 0.653);
+  assert.equal(b.errorCount, 0);
+});
+
+test('two casters grant independent bonuses and a new life cannot inherit the old holder clock', () => {
+  const { b, a, u, step, unit } = field({ pair: true });
+  const other = unit(4);
+  assert.ok(a.skill.activate('test', { free: true }));
+  step(29);
+  for (const source of [u, other]) bonus(a, source, 0.7);
+  b.retreat(a);
+  assert.ok(b.redeploy(a, { free: true }));
+  step();
+  for (const source of [u, other]) {
+    assert.equal(gift(a, source), null);
+    bonus(source, source, 0.653);
+  }
+  assert.equal(b.errorCount, 0);
+});
+
+test('the old timer still drops the eleventh increment on update 330 outside regulation', () => {
+  for (const opts of [{ round: 14 }, { modeId: 'mode_multi_normal' }, { version: 'act3autochess@V3_1' }]) {
+    const { u, a, b, step } = field(opts);
+    assert.ok(a.skill.activate('test', { free: true }));
+    step(330);
+    bonus(a, u, 0.183);
     assert.equal(b.errorCount, 0);
   }
 });

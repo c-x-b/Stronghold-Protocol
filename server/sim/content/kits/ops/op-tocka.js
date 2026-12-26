@@ -235,12 +235,17 @@ function barrier(battle, holder, amount, dur, source) {
   battle.fx('shield', { x: holder.x, y: holder.y, id: holder.id });
 }
 
-/** S3's ATK +init on `u`, falling by `dec` every second to 0 (tocka_s3[bonus] triggerInterval 1). A new one restarts it [ASSUMED]. */
+/** S3's ATK +init on `u`, falling by `dec` every second to 0 (tocka_s3[bonus] triggerInterval 1). A new grant from this source restarts it. */
 function decayingAtk(battle, u, key, init, dec, dur, source) {
   if (!(init > 0) || !(dur > 0)) return;
+  // The two bonus buffs each have a fresh timer, independent of the transferred SP trigger.
+  const timer = timedGift(battle, source) && !source.form && battle.data.raw.chess?.[source.defId]?.charId === source.def.charId
+    ? new PrecisePeriodicTimer(Q32_ONE) : null;
   battle.addBuff(u, {
-    key, duration: dur, mods: { atkPct: init }, interval: 1, source, data: { v: init }, tags: ['skill'],
+    key, duration: dur, mods: { atkPct: init }, source, data: { v: init }, tags: ['skill'],
+    ...(timer ? {} : { interval: 1 }),
     onTick: ({ unit, buff }) => {
+      if (timer && !timer.advance()) return;
       buff.data.v = Math.max(0, buff.data.v - dec);
       buff.mods = { atkPct: buff.data.v };
       unit.markDirty();
