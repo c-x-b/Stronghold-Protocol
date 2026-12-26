@@ -718,7 +718,7 @@ export function performAttack(b, u, prof, targets, opts = null) {
       // projectiles land even if the shooter died meanwhile (damage is credited to it)
       b.addProjectile({ from: u, target: t, ...shotFlight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
         regularTrace: regularTrace || scatter || !!modeSpeed,
-        onHit: (c) => resolveHit(b, u, shotProf, c.target, info, c.x, c.y, scatter ? c.projectile : null) });
+        onHit: (c) => resolveHit(b, u, shotProf, c.target, info, c.x, c.y, scatter || modeSpeed ? c.projectile : null) });
     } else if (opts?.volley && (prof.followupDelay || prof.meleeEvents)) {
       const seq = t.deploySeq;
       const single = { ...prof, hits: 1 };
@@ -779,6 +779,8 @@ function throwBoomerang(b, u, prof, t, info) {
 }
 
 /** Apply one attack hit (called on impact for projectiles). `target` may be null (splash on a dead target's spot). */
+const NORMAL_PROJECTILE = Object.freeze({ isProjectile: true, applyWay: "RANGED", attackType: "NORMAL" });
+
 export function resolveHit(b, u, prof, target, info, x, y, projectile = null) {
   // A redeployed caster reuses the unit object. Movement and skill expiry
   // keep the original lifetime, so these bolts still read live ATK then.
@@ -800,6 +802,10 @@ export function resolveHit(b, u, prof, target, info, x, y, projectile = null) {
       b._safe(() => fn({ battle: b, unit: u, skill: u.skill, bb: u.skill.bb, target: victim, ...hc }), 'skill.attack.onEachHit', u);
     }
   } : null;
+  // Snapshot the overlaps before even the first status can move or replace a victim.
+  const area = prof.colliderSplash ? b.foesInColliderRadius(target?.x ?? x, target?.y ?? y, prof.splashRadius) : null;
+  const lives = area?.map(e => e.deploySeq);
+  const normalProjectile = projectile && prof.normalProjectile;
   if (target && target.alive && (!prof.beforeProjectileHit || prof.beforeProjectileHit(b, u, target))) {
     if (prof.beforeMainHit) b._safe(() => prof.beforeMainHit(b, u, target), 'profile.beforeMainHit', u);
     let mulT = skillMul;
@@ -829,6 +835,7 @@ export function resolveHit(b, u, prof, target, info, x, y, projectile = null) {
     for (let h = 0; h < hits && target.alive; h++) { // loop-cap: hits ≤ PLUGIN_TIMES_MAX
       const d = { amount: atk * scale * mulT * (attachedFunnel ? funnelMul : 1), type: baseType,
         isAttack: !attachedFunnel, isSkill: info.isSkill, tags: attachedFunnel ? [...(prof.tags || []), 'addition', 'funnel'] : (prof.tags || []), attackId };
+      if (normalProjectile) Object.assign(d, NORMAL_PROJECTILE);
       if (source?.tag) d.tags = [...d.tags, source.tag];
       if (split != null) { d.mul = split; if (h > 0) d.noSp = true; }
       dealtMain += b.dealDamage(u, target, d);
@@ -842,12 +849,16 @@ export function resolveHit(b, u, prof, target, info, x, y, projectile = null) {
   if (prof.splashRadius > 0 && (!info.fortressMelee || prof.fortressMeleeSplash)) {
     const r = prof.splashRadius;
     const sc = prof.splashScale ?? 1;
-    for (const e of b.foesInRadius(x, y, r, true)) {
+    const victims = area ?? b.foesInRadius(x, y, r, true);
+    for (let i = 0; i < victims.length; i++) {
+      const e = victims[i];
+      if (lives && (!e.alive || e.hidden || !e.deployed || e.deploySeq !== lives[i])) continue;
       if (e === target) continue;
       if (prof.groundOnly && e.isFlying) continue;
       if (!prof.canHitFly && e.isFlying && !prof.splashHitsFly) continue;
       if (e.s.flags.untargetable) continue;
-      const splash = { amount: atk * scale * sc * skillMul, type: baseType, isAttack: true, isSplash: true, isSkill: info.isSkill, attackId };
+      if (prof.beforeProjectileHit && !prof.beforeProjectileHit(b, u, e)) continue;
+      const splash = { amount: atk * scale * sc * skillMul, type: baseType, isAttack: true, ...(normalProjectile ? NORMAL_PROJECTILE : { isSplash: true }), isSkill: info.isSkill, attackId };
       if (source?.tag) splash.tags = [source.tag];
       const d = b.dealDamage(u, e, splash);
       dealtTotal += d;
