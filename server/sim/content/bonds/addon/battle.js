@@ -336,7 +336,7 @@ function applyStatic(battle, st) {
     for (const u of st.ops) {
       if (!isElite(u)) continue;
       passiveBuff(battle, u, KEY.sunt, mods);
-      if (t[ID.sunt] >= 2) suntSpCost(u, bb, st.suntHolders?.has(u));
+      if (t[ID.sunt] >= 2 && !st.suntHolders?.has(u)) suntSpCost(u, bb);
     }
   }
 }
@@ -672,7 +672,11 @@ export function install(battle) {
   for (const st of states) {
     byPid[st.pid] = st;
     if (st.tiers[ID.sunt] >= 2 && regulationWave(battle) && playerBondRecord(battle, st.pid, ID.sunt)?.effectId === 'bondeffect_sunt') {
+      // The attack bonus applies at enable. Only the opening holders read the cost on mode change.
       st.suntHolders = regularHolders(battle, st.ops.filter(u => isElite(u) && !u.form && !hasItemKey(u, 'chess_item_4_11_e')));
+      battle.on('normalModeStart', () => {
+        for (const u of st.suntHolders) if (onField(u) && !u.form) suntSpCost(u, st.bb[ID.sunt], true);
+      });
     }
     if (st.tiers[ID.preci] && regulationWave(battle) && playerBondRecord(battle, st.pid, ID.preci)?.effectId === 'bondeffect_preci') {
       const wide = st.tiers[ID.preci] >= 2;

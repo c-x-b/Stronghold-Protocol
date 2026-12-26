@@ -55,3 +55,23 @@ test('legacy multipliers stay in place for other boards and a pocket watch', () 
     assert.equal(sk.spCost, 3);
   }
 });
+
+test('the mode change updates both copies of a five-cost elite once after tick 14 objects', () => {
+  const units = Array.from({ length: 5 }, (_, i) => ({ uid: i + 1, chessId: 'chess_char_6_14_b', row: 10, col: 3 + i, skillIndex: 0 }));
+  const { b, u, sk, unit, step } = field({ units });
+  assert.equal(sk.id, 'skchr_blkkgt_1');
+  assert.equal(sk.spCost, 5);
+  const costs = [];
+  b.on('normalModeStart', () => costs.push([b.tickCount, sk.spCost]), { priority: 1 });
+  step(14);
+  assert.equal(sk.spCost, 5);
+  sk.setSpTotal(4);
+  step();
+  assert.deepEqual(costs, [[14, 5]]);
+  assert.deepEqual([sk.spCost, sk.spTotal, sk.ready, unit(2).skill.spCost], [4, 4, true, 4]);
+  b.emit('normalModeStart', {});
+  b.retreat(u);
+  assert.ok(b.redeploy(u, { free: true }));
+  assert.deepEqual([sk.spCost, sk.baseSpCost], [4, 5]);
+  assert.equal(b.errorCount, 0);
+});
