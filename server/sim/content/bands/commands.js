@@ -12,19 +12,36 @@ const MARKS = {
   act3autochess_band12_buff(battle, ps, mark, p) {
     const unit = ps.units.find(u => u.uid === mark.uid && isOp(u));
     if (!unit) return;
-    let left = p.max_respawn_cnt + (p.start_dead ? 1 : 0);
+    const regular = regulationWave(battle) && !unit.def.standInFor && !unit.def.diyFor
+      && unit.def.charId && battle.data.raw.chess?.[unit.defId]?.charId === unit.def.charId;
+    let left = p.max_respawn_cnt + (!regular && p.start_dead ? 1 : 0);
+    let rebuilding = null;
     battle.on('death', c => {
-      if (c.unit === unit && left > 0 && reviveNow(battle, c, 'command')) left--;
+      if (c.unit !== unit) return;
+      if (!regular) {
+        if (left > 0 && reviveNow(battle, c, 'command')) left--;
+        return;
+      }
+      // The opening rebuild has already marked this life. It does not use a
+      // respawn charge and a cancelled rebuild cannot turn into a third one.
+      if (rebuilding != null && rebuilding === unit._lifeSeq) {
+        reviveNow(battle, c, 'command');
+      } else if (left > 0) {
+        // Reserve before dispatching deploy callbacks, which may cause another death.
+        left--;
+        if (!reviveNow(battle, c, 'command')) left++;
+      }
     }, { priority: 12 });
     if (!p.start_dead) return;
-    if (regulationWave(battle) && !unit.def.standInFor && !unit.def.diyFor
-      && battle.data.raw.chess?.[unit.defId]?.charId === unit.def.charId && unit.def.charId) {
+    if (regular) {
       battle.on('normalModeStart', () => {
         if (!onField(unit)) return;
         const life = unit._lifeSeq;
         const pending = battle._lateRebuild ??= new Map();
         pending.set(unit, () => {
-          if (onField(unit) && life === unit._lifeSeq) battle.kill(unit);
+          if (!onField(unit) || life !== unit._lifeSeq) return;
+          rebuilding = life;
+          try { battle.kill(unit); } finally { rebuilding = null; }
         });
       }, { once: true });
     } else battle.on('battleStart', () => { if (onField(unit)) battle.kill(unit); });
