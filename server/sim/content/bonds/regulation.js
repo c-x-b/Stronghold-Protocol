@@ -770,13 +770,16 @@ function installEgir2(battle, pid, effectId, members) {
 
 function installUrsus(battle, pid, effectId, members) {
   const bb = bbOf('ursusShip', effectId, K.ursus);
+  const read = () => S.bondLayers(battle, pid, 'ursusShip');
+  const stats = L => S.directMods({
+    atk: num(bb.atk_base) + num(bb.atk_per_stack) * L,
+    hp: num(bb.hp_base) + num(bb.hp_per_stack) * L,
+  });
+  const holders = regulationWave(battle) && S.playerBondRecord(battle, pid, 'ursusShip')?.effectId === effectId
+    ? installLayerReaders(battle, members, read, 'bond:ursus', stats, { checkDiff: false }) : null;
   const apply = () => {
-    const L = S.bondLayers(battle, pid, 'ursusShip');
-    const mods = S.directMods({
-      atk: num(bb.atk_base) + num(bb.atk_per_stack) * L,
-      hp: num(bb.hp_base) + num(bb.hp_per_stack) * L,
-    });
-    for (const u of members) S.passiveBuff(battle, u, 'bond:ursus', mods);
+    const mods = stats(read());
+    for (const u of members) if (!holders?.has(u)) S.passiveBuff(battle, u, 'bond:ursus', mods);
   };
   apply();
   onLayers(battle, pid, 'ursusShip', apply);

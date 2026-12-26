@@ -28,14 +28,14 @@ export function regularHolders(battle, units) {
 }
 
 // AutoChessAssignBondStackCntToBB only short-circuits an unchanged nonzero count.
-export function installLayerReaders(battle, units, read, key, mods) {
+export function installLayerReaders(battle, units, read, key, mods, { checkDiff = true } = {}) {
   const holders = regularHolders(battle, units);
   battle.on('deploy', ({ unit, move }) => {
     if (move || !holders.has(unit) || !unit.alive || !unit.deployed || unit.s.flags.untargetable) return;
     let previous;
     watchBond(battle, unit, 0.3, () => {
       const layers = read();
-      if (previous && previous === layers) return;
+      if (checkDiff && previous && previous === layers) return;
       previous = layers;
       battle.addBuff(unit, { key, mods: mods(layers) });
     });
