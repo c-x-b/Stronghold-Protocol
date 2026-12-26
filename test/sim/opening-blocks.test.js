@@ -40,6 +40,24 @@ test('simultaneous opening polls give the contact to the earlier deployment even
   }
 });
 
+test('a shared contact just after the simultaneous poll waits for the next deployment-ordered poll', () => {
+  for (const entry of [16, 17, 18]) for (const withdraw of [false, true]) {
+    const h = lane({ round: 4, cols: [6, 6, 6, 5], rows: [9, 11, 12, 9] });
+    h.step(entry);
+    const e = h.foe(5.6);
+    const due = entry > 17 ? 20 : 17;
+    h.step(due - entry);
+    assert.equal(e.blockedBy, null);
+    assert.deepEqual(h.blocks, []);
+    if (withdraw) h.b.retreat(h.unit(4));
+    h.step();
+    const winner = withdraw ? 1 : 4;
+    assert.deepEqual(h.blocks, [[due, winner]]);
+    assert.equal(e.blockedBy, h.unit(winner));
+    checkInvariants(h.b);
+  }
+});
+
 test('an earlier operator must still be eligible on its original deployment and due this tick', () => {
   for (const reason of ['full', 'stunned', 'redeployed', 'off phase']) {
     const h = reason === 'off phase' ? lane({ cols: [6, 5] }) : overlap();
