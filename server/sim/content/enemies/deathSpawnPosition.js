@@ -21,9 +21,8 @@ export function scheduleDeathChild(b, host, key, pos, route, seconds, bound) {
     const [child] = spawnChildren(b, host, key, 1, { pos: landing, route });
     if (!child?.alive || child.def.raw !== b.data.raw.enemies?.[key]) return;
     // Summons resume after the object pass. Even a zero wait uses one BORN update.
-    if (BORN_CHILD.get(host.defId) === key) child.bornUntilTick = b.tickCount + 1;
-    if ((host.defId === 'enemy_1197_sfshu' && key === 'enemy_1198_msfshu') ||
-        (host.defId === 'enemy_1197_sfshu_2' && key === 'enemy_1198_msfshu_2')) {
+    if (BORN_CHILD.get(host.defId) === key) {
+      child.bornUntilTick = b.tickCount + 1;
       child._openingMotion = { tick: child.bornUntilTick + 1, x: child.x, y: child.y, point: null, target: 0, speed: 0 };
     }
   });

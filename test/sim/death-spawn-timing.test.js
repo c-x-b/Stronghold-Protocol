@@ -306,3 +306,30 @@ test('a direct seal or a mismatched summon skips the template-specific birth upd
   }
   check();
 });
+
+test('each seal, mirror or lamp starts from rest at its own landing point', () => {
+  for (const [key, child, count] of [seal, cases[1], mirror, lamp]) {
+    const { b, step, rolls, spawn, check } = arena();
+    b.start();
+    const route = { motion: 'WALK', start: [10, 6], steps: [], end: [10, 2] };
+    const hosts = Array.from({ length: 2 / count }, () => spawn(key, { pos: route.start, route }));
+    const draws = rolls(0, 0, 0.25, 0.5, 0.75, 0.5);
+    for (const e of hosts) b.kill(e);
+    step();
+    const [a, c] = b.aliveEnemies();
+    assert.equal(draws.length, 0);
+    assert.deepEqual([a.defId, c.defId], [child, child]);
+    assert.deepEqual([a.x, c.x], [5.75, 6.25]);
+    assert.notEqual(a._openingMotion, c._openingMotion);
+    step();
+    assert.deepEqual([a.x, c.x], [5.75, 6.25]);
+    step();
+    const first = 8 * (count === 2 ? 0.8 : 0.5) * 0.5 * FIXED_STEP * FIXED_STEP;
+    for (const e of [a, c]) assert.ok(Math.abs(e.spawnX - e.x - first) < 1e-6);
+    b.addBuff(a, { key: 'slow', mods: { moveMul: 0.7 } });
+    step();
+    assert.equal(a._openingMotion, null);
+    assert.ok(c._openingMotion.speed > first / FIXED_STEP);
+    check();
+  }
+});
