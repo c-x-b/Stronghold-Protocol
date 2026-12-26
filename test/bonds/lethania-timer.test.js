@@ -47,3 +47,47 @@ test('outside regulation the common layer refresh still reaches operators', () =
     close(a.s.atk, 1710);
   }
 });
+
+test('each note starts on its first update and resamples independently of new arrivals', () => {
+  const { b, summon, step, add, notes } = field();
+  const one = summon(), two = summon();
+  for (const t of [one, two]) close(t.s.atk, t.base.atk);
+  step(4);
+  add(1);
+  const three = summon();
+  close(three.s.atk, three.base.atk);
+  step(4);
+  close(three.s.atk, three.base.atk * 1.71);
+  for (const t of [one, two]) close(t.s.atk, t.base.atk * 1.7);
+  b.kill(two);
+  const four = summon();
+  assert.equal(notes().length, 3);
+  close(four.s.atk, four.base.atk);
+  step();
+  for (const t of [one, three, four]) {
+    close(t.s.atk, t.base.atk * 1.71);
+    assert.equal(t.buffs.filter(x => x.key === 'bond:lethania').length, 1);
+  }
+  assert.ok(!two.alive);
+  assert.equal(b.errorCount, 0);
+});
+
+test('chorus attack is delayed but its operator attack speed aura retains its own lifetime', () => {
+  const { b, a, summon, step, add } = field({ count: 6 });
+  b.rng = () => 0;
+  const t = summon();
+  assert.equal(t.defId, 'enemy_9026_acltm');
+  close(t.s.atk, t.base.atk);
+  close(a.s.aspd, 120);
+  step();
+  close(t.s.atk, t.base.atk * 1.7);
+  add(1);
+  step(7);
+  close(t.s.atk, t.base.atk * 1.7);
+  step();
+  close(t.s.atk, t.base.atk * 1.71);
+  close(a.s.aspd, 120);
+  b.kill(t);
+  close(a.s.aspd, 100);
+  assert.equal(b.errorCount, 0);
+});

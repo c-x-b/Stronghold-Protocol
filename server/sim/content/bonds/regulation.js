@@ -958,11 +958,14 @@ function installLethania(battle, pid, effectId, members) {
   const stats = L => S.directMods({ atk: num(bb.atk_base) + num(bb.atk_per_stack) * L });
   const holders = regulationWave(battle) && S.playerBondRecord(battle, pid, 'lethaniaShip')?.effectId === effectId
     ? installLayerReaders(battle, members, read, 'bond:lethania', stats, { checkDiff: false }) : null;
+  // Summons read the greatest stack count in their area. With a single
+  // seat their summoner's count is that area's only possible contribution.
+  const personalNotes = holders && battle.players.length === 1 ? new WeakSet() : null;
   const apply = () => {
     const mods = stats(read());
     for (const u of members) if (!holders?.has(u)) S.passiveBuff(battle, u, 'bond:lethania', mods);
     for (const u of battle.allyUnits) {
-      if (u.ownerId === pid && u.kind === 'token' && (u.defId === NOTE || u.defId === CHORUS)) {
+      if (!personalNotes?.has(u) && u.ownerId === pid && u.kind === 'token' && (u.defId === NOTE || u.defId === CHORUS)) {
         S.passiveBuff(battle, u, 'bond:lethania', mods);
       }
     }
@@ -1019,6 +1022,10 @@ function installLethania(battle, pid, effectId, members) {
       ...lethaniaSummon(id, raw), lethaniaPursuit: true, position: { x: col, y: row },
     });
     if (!u) return;
+    if (personalNotes) {
+      personalNotes.add(u);
+      watchBond(battle, u, 0.3, () => battle.addBuff(u, { key: 'bond:lethania', mods: stats(read()) }));
+    }
     if (id === NOTE) captureLethaniaBirthMode(battle, u);
     const tb = talentBb(raw);
     if (id === CHORUS) chorusAura();
