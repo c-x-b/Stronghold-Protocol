@@ -301,7 +301,7 @@ test('a successful S3 transfer rearms a single snow mark without changing arrows
     b._buildEnemyIndex();
     const hits = [];
     b.on('damaged', ({ source, target }) => { if (source === u) hits.push(target.id); });
-    const fly = () => { for (let i = 0; i < 8; i++) b.projectiles.update(b.dt); };
+    const fly = () => { for (let i = 0; i < 8; i++) { b.tickCount++; b.projectiles.update(b.dt); } };
     u.skill.end('test');
     assert.ok(u.findBuff('tocka:snow'));
     assert.ok(b.forceAttack(u, [e]));

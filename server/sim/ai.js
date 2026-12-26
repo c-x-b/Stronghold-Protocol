@@ -198,6 +198,11 @@ export function stillLocked(b, u, prof, t) {
 const seqsOf = (targets) => targets.map((t) => t.deploySeq);
 // Some modes add an effect to the bolt without replacing the normal attack.
 // Preserve the original profile identity for targeting and control checks.
+function ordinaryShotMark(u, prof) {
+  const key = prof.regularShot?.ordinaryMark;
+  if (key && !prof.isSkill && u.findBuff(key)) return key;
+}
+
 function projectileTag(u, prof) {
   const sk = u.skill, mode = sk?.spec?.switchAttackMode;
   if (!mode || !u.manualChecks || prof.projectile !== 'bolt') return;
@@ -239,9 +244,17 @@ function strikeIfDue(b, u) {
   }
   const known = c && (c.shot != null || c.life != null);
   let targets = prof.drawAtWindup || prof.lockTargets ? false : known ? c.late === 1 : prof.rangeAoe || prof.allInRange;
-  targets = targets ? acquireTargets(b, u, prof) : sw.targets.filter((t, i) => t.deploySeq === sw.seqs[i] && stillLocked(b, u, prof, t));
+  targets = targets || prof.retargetAtStrike ? acquireTargets(b, u, prof) : sw.targets.filter((t, i) => t.deploySeq === sw.seqs[i] && stillLocked(b, u, prof, t));
   if (!targets.length && !prof.drawAtWindup && !prof.lockTargets && c?.late === 2) targets = acquireTargets(b, u, prof);
-  if (targets.length) performAttack(b, u, prof, targets, { windup: sw.wind * TICK, clip: c, volley, attackPct: sw.attackPct, projectileTag: sw.projectileTag });
+  // Restore the same life after reselection, before damage eligibility checks.
+  if (prof.includePrimary) {
+    const primary = sw.targets[0];
+    if (primary.alive && primary.deploySeq === sw.seqs[0] && !targets.includes(primary)) {
+      targets.pop();
+      targets.push(primary);
+    }
+  }
+  if (targets.length) performAttack(b, u, prof, targets, { shotMark: sw.shotMark, windup: sw.wind * TICK, clip: c, volley, attackPct: sw.attackPct, projectileTag: sw.projectileTag });
   else if (!c?.empty && u._attackStateSeq !== u.deploySeq) { leaveAttack(u); u.atkCd = 0; }
   return true;
 }
@@ -376,6 +389,7 @@ export function updateAlly(b, u, _dt, resuming = false) {
     if (prof.isSkill && sk?.active && sk.spec.onAttackEnd && u.manualChecks && !u.form && !u.def.diyFor && !u.def.standInFor) {
       u._attackEnd = { at: u.atkEnd, order: u.swing.coroOrder, skill: sk, cast: sk.activations, life: u._lifeSeq };
     }
+    u.swing.shotMark = ordinaryShotMark(u, prof);
     const tag = projectileTag(u, prof);
     if (tag) u.swing.projectileTag = tag;
     // A cancelled swing still consumes its draw. Zero prevents a second roll on impact.
@@ -618,6 +632,7 @@ const flightTime = (f, u, t) => (!f ? 0 : Math.round((f.life ?? hypot(t.x - u.x,
  */
 export function performAttack(b, u, prof, targets, opts = null) {
   // An untagged swing stays untagged. Immediate attacks start here, before any callbacks.
+  const mark = opts?.windup > 0 ? opts.shotMark : ordinaryShotMark(u, prof);
   const tag = opts?.windup > 0 ? opts.projectileTag : projectileTag(u, prof);
   const isSkill = !!prof.isSkill;
   if (b._hooks.beforeAttack) {
@@ -709,16 +724,20 @@ export function performAttack(b, u, prof, targets, opts = null) {
         release();
         continue;
       }
-      const shotProf = modeSpeed && shotMode.bindShot ? shotMode.bindShot(u, t, prof) : tag ? { ...prof, tags: [...(prof.tags || []), tag] } : attached ? { ...prof } : prof;
+      const shotProf = modeSpeed && shotMode.bindShot ? shotMode.bindShot(u, t, prof, mark) : tag ? { ...prof, tags: [...(prof.tags || []), tag] } : attached ? { ...prof } : prof;
       if (followup) {
         const to = { x: t.x, y: t.y };
         delete shotProf.afterHit;
         opts.volley.followups.push(() => followup(b, u, shotProf, to));
       }
       // projectiles land even if the shooter died meanwhile (damage is credited to it)
-      b.addProjectile({ from: u, target: t, ...shotFlight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
+      b.addProjectile({ from: u, target: t, ...shotFlight, visual: vis, source: u, hitDead: !!shotProf.onDeathImpact || prof.splashRadius > 0,
         regularTrace: regularTrace || scatter || !!modeSpeed,
-        onHit: (c) => resolveHit(b, u, shotProf, c.target, info, c.x, c.y, scatter || modeSpeed ? c.projectile : null) });
+        onHit: (c) => {
+          if (!c.target && shotProf.onDeathImpact) return shotProf.onDeathImpact(b, u, c.projectile, info);
+          resolveHit(b, u, shotProf, c.target, info, c.x, c.y, scatter || modeSpeed ? c.projectile : null);
+        } });
+      if (modeSpeed && mark && i === 0) b.removeBuff(u, mark);
     } else if (opts?.volley && (prof.followupDelay || prof.meleeEvents)) {
       const seq = t.deploySeq;
       const single = { ...prof, hits: 1 };
@@ -778,9 +797,9 @@ function throwBoomerang(b, u, prof, t, info) {
     } });
 }
 
-/** Apply one attack hit (called on impact for projectiles). `target` may be null (splash on a dead target's spot). */
 const NORMAL_PROJECTILE = Object.freeze({ isProjectile: true, applyWay: "RANGED", attackType: "NORMAL" });
 
+/** Apply one attack hit (called on impact for projectiles). `target` may be null (splash on a dead target's spot). */
 export function resolveHit(b, u, prof, target, info, x, y, projectile = null) {
   // A redeployed caster reuses the unit object. Movement and skill expiry
   // keep the original lifetime, so these bolts still read live ATK then.
@@ -806,7 +825,7 @@ export function resolveHit(b, u, prof, target, info, x, y, projectile = null) {
   const area = prof.colliderSplash ? b.foesInColliderRadius(target?.x ?? x, target?.y ?? y, prof.splashRadius) : null;
   const lives = area?.map(e => e.deploySeq);
   const normalProjectile = projectile && prof.normalProjectile;
-  if (target && target.alive && (!prof.beforeProjectileHit || prof.beforeProjectileHit(b, u, target))) {
+  if (target && target.alive && (!prof.beforeProjectileHit || prof.beforeProjectileHit(b, u, target, info))) {
     if (prof.beforeMainHit) b._safe(() => prof.beforeMainHit(b, u, target), 'profile.beforeMainHit', u);
     let mulT = skillMul;
     if (prof.dmgMul) { const m = typeof prof.dmgMul === 'function' ? prof.dmgMul(b, u, target) : prof.dmgMul; if (Number.isFinite(m)) mulT *= m; }

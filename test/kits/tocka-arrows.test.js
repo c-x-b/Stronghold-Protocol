@@ -24,7 +24,7 @@ function field({ grade = 'a', skillIndex = 2, version = 'act3autochess@V3_1_1', 
   b.on('damaged', ({ source, target, amount, dmg }) => { if (source === u) hits.push({ target, amount, dmg }); });
   b.on('attack', ({ attacker, isSkill }) => { if (attacker === u) attacks.push(isSkill); });
   const shoot = (...targets) => performAttack(b, u, effectiveProfile(u), targets);
-  const fly = (n = 1) => { for (let i = 0; i < n; i++) b.projectiles.update(b.dt); };
+  const fly = (n = 1) => { for (let i = 0; i < n; i++) { b.tickCount++; b.projectiles.update(b.dt); } };
   return { ...h, u, spawn, hits, attacks, shoot, fly, shots: b.projectiles,
     check() { assert.equal(b.errorCount, 0); h.invariants(); } };
 }
@@ -177,11 +177,11 @@ test('a replaced target and a new shooter life cannot inherit an armed burst', (
   }
 });
 
-test('other skills, rounds and versions retain speed fourteen', () => {
+test('other skills, rounds and versions use the native arrow speed', () => {
   for (const opts of [{ skillIndex: 1 }, { round: 14 }, { version: 'act3autochess@V3_1' }]) {
     const { spawn, shoot, shots, check } = field(opts);
     shoot(spawn());
-    assert.equal(shots.list[0].speed, 14);
+    assert.equal(shots.list[0].speed, 10);
     check();
   }
 });
@@ -253,13 +253,13 @@ test('Tocka S3 retains the previous arrow speed on other boards', () => {
     b.addBuff(u, { key: 'tocka:snow' });
     shoot(spawn());
     assert.ok(!u.findBuff('tocka:snow'));
-    assert.equal(shots.list[0].speed, 14);
+    assert.equal(shots.list[0].speed, 6);
     check();
   }
 });
 
 test('only S3 refreshes its four targets at release; no target still means no windup', () => {
-  for (const [h, reselect] of [[field(), false], [active(), true], [active({ round: 14 }), false]]) {
+  for (const [h, reselect] of [[field(), false], [active(), true], [active({ round: 14 }), true]]) {
     const { u, spawn, step, shots, check } = h;
     step();
     assert.ok(!u.swing);
@@ -462,7 +462,7 @@ test('ordinary arrows never stun and legacy S3 keeps its after-hit stun', () => 
     const seen = [];
     b.on('hit', c => seen.push(c.target.hasBuff('stun')));
     shoot(e);
-    fly(12);
+    fly(17);
     assert.deepEqual(seen, [false]);
     assert.equal(e.hasBuff('stun'), stun);
     check();

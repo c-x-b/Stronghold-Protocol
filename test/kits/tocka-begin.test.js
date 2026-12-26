@@ -2,7 +2,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getVersionData, resetData } from '../../server/data.js';
 import { DataSource } from '../../server/sim/simdata.js';
-import { allyAttackCooldown, allyWindup } from '../../server/sim/ai.js';
+import { allyWindup } from '../../server/sim/ai.js';
 import { setGameData } from '../../server/sim/content/support/index.js';
 import { makeBattle } from '../helpers/battleHarness.js';
 
@@ -32,40 +32,39 @@ test('Tocka opens either arrow with Begin once, then loops across a mark and tar
     step(2);
     if (snow) b.addBuff(u, { key: 'tocka:snow' });
     const first = spawn();
-    assert.equal(allyWindup(b, u), 6); // a timing query cannot spend Begin
+    assert.equal(allyWindup(b, u), 2); // the default query returns the loop windup
     step();
-    assert.equal(u.swing.wind, 6);
-    step(5);
+    assert.equal(u.swing.wind, 7);
+    step(6);
     assert.deepEqual(launches, []);
     step();
-    assert.deepEqual(launches, [8]);
+    assert.deepEqual(launches, [9]);
     const next = spawn(2.25);
     b.kill(first);
     if (!snow) b.addBuff(u, { key: 'tocka:snow' });
-    step(57);
+    step(56);
     assert.equal(u.swing.targets[0].id, next.id);
     assert.equal(u.swing.wind, 2);
     step(2);
-    assert.deepEqual(launches, [8, 67]);
+    assert.deepEqual(launches, [9, 67]);
     check();
   }
 });
 
-test('Tocka scales both parts together, capping playback length separately from cooldown', () => {
-  for (const [aspd, first, end, cycle, next, loopEnd] of [
-    [-50, 7, 68, 127, 2, 63], [0, 6, 63, 63, 2, 63], [50, 4, 42, 42, 1, 42], [100, 3, 32, 32, 1, 32],
+test('Tocka uses native lead and fill for the opening and loop durations', () => {
+  for (const [aspd, first, cycle, next] of [
+    [-50, 7, 126, 2], [0, 7, 63, 2], [50, 5, 42, 1], [100, 4, 32, 1],
   ]) {
     const { b, u, step, spawn, launches, check } = field();
     b.addBuff(u, { key: 'speed', mods: { aspd } });
-    const timing = {};
-    assert.equal(Math.round(allyAttackCooldown(b, u, timing) * 30), cycle);
-    assert.equal(timing.endFrame, end);
     spawn();
     step();
     assert.equal(u.swing.wind, first);
-    assert.equal(Math.round(allyAttackCooldown(b, u, timing) * 30), cycle);
-    assert.equal(timing.endFrame, loopEnd);
-    step(cycle + next);
+    assert.equal(u.atkEnd, cycle);
+    step(cycle);
+    assert.equal(u.swing.wind, next);
+    assert.equal(u.atkEnd, cycle * 2);
+    step(next);
     assert.deepEqual(launches, [first, cycle + next]);
     check();
   }
@@ -82,10 +81,10 @@ test('Tocka locks playback at swing start and never launches an interrupted Begi
   assert.ok(b.redeploy(u, { free: true }));
   u.skill.opReadyAt = Infinity;
   step();
-  assert.equal(u.swing.wind, 6);
+  assert.equal(u.swing.wind, 7);
   b.addBuff(u, { key: 'speed', mods: { aspd: 100 } });
-  step(6);
-  assert.deepEqual(launches, [14]);
+  step(7);
+  assert.deepEqual(launches, [15]);
   check();
 });
 
