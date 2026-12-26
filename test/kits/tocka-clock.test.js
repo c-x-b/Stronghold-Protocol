@@ -93,3 +93,55 @@ test('outside regulation, a transfer retains the original caster clock', () => {
     assert.deepEqual(gains, [3]);
   }
 });
+
+function choose({ a = '3_23', next = '3_23', prepare, round = 11 } = {}) {
+  const raw = getVersionData('act3autochess@V3_1_1');
+  setGameData(raw);
+  const h = makeBattle({ data: new DataSource(raw), modeId: 'mode_multi_abyss', round, autoFinish: false,
+    units: ['5_25', a, next].map((id, i) => ({ uid: i + 1, row: 10, col: 3 + i, dir: 'RIGHT',
+      chessId: 'chess_char_' + id + '_a', skillIndex: i ? 1 : 2 })) });
+  h.b.start();
+  const u = h.unit(1), first = h.unit(2), last = h.unit(3);
+  for (const ally of [first, last]) {
+    ally.skill.setSpTotal(0);
+    h.b.addBuff(ally, { key: 'freezeBar', flags: { noSp: true } });
+  }
+  prepare?.(first, last);
+  assert.ok(u.skill.activate('test', { free: true }));
+  assert.ok(h.runUntil(() => u.skill.active, 2));
+  assert.equal(h.b.errorCount, 0);
+  const held = () => [first, last].filter(t => t.findBuff('tocka:s3:' + u.id)).map(t => t.uid);
+  return { ...h, first, last, held };
+}
+
+test('S3 favors an idle skill at zero over a newer passive or an active skill with stored SP', () => {
+  assert.deepEqual(choose({ next: '2_06' }).held(), [2]);
+  const charge = (_, last) => {
+    assert.ok(last.skill.activate('test', { free: true }));
+    last.skill.sp = 12;  // Model a remaining charge without changing this fixture’s timed skill.
+    assert.ok(last.skill.spTotal > 0);
+  };
+  assert.deepEqual(choose({ prepare: charge }).held(), [2]);
+  assert.deepEqual(choose({ next: '2_06', round: 14 }).held(), [3]);
+});
+
+test('S3 falls back to running skills, then to passives in creation order; airborne Contrail is excluded', () => {
+  const prepare = (_, last) => assert.ok(last.skill.activate('test', { free: true }));
+  assert.deepEqual(choose({ a: '2_06', prepare }).held(), [3]);
+  assert.deepEqual(choose({ a: '2_06', next: '2_06' }).held(), [3]);
+  const { last, held } = choose({ a: '2_06', next: '2_11', prepare });
+  assert.ok(last.s.flags.liftoff);
+  assert.deepEqual(held(), [2]);
+});
+
+test('an S3 transfer excludes its own holder, not a redeployed neighbor, and cannot select itself', () => {
+  for (const redeploy of [false, true]) {
+    const { b, first, last, held } = choose({ next: '2_06' });
+    assert.deepEqual(held(), [2]);
+    b.retreat(last);
+    if (redeploy) assert.ok(b.redeploy(last, { free: true }));
+    assert.ok(first.skill.activate('test', { free: true }));
+    assert.deepEqual(held(), redeploy ? [3] : []);
+    assert.equal(b.errorCount, 0);
+  }
+});

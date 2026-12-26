@@ -264,9 +264,18 @@ export default {
     /** S2's picks: anywhere on the field (PRTS S2 备注 above), the latest created first. */
     const s2Picks = (battle, unit) => battle.alliesFor(unit).filter((a) => isOp(a) && a !== unit && !a.hidden && activeSkill(a)
       && !a.skill.active && !a.findBuff(effectKey('s2', unit)) && !a.findBuff(ASPD + unit.id)).sort(later);
-    /** S3's pick / transfer: another ally operator of her range than `holder`, the highest true SP ratio first. */
-    const byRatio = (battle, unit, holder) => opsInRange(battle, unit).filter((a) => a !== unit && a !== holder)
-      .sort((a, b) => spRatio(b) - spRatio(a) || later(a, b));
+    /** SelectCharacter checks idle non-passives, then all non-passives, then any other ground operator.
+     * The outgoing trigger is still present during selection in the client; fire() removed it here. */
+    const byRatio = (battle, unit, holder) => {
+      let pool = opsInRange(battle, unit).filter(a => a !== unit && a !== holder);
+      if (timedGift(battle, unit) && !unit.form) {
+        pool = pool.filter(a => !a.isFlying && !a.s.flags.liftoff && !a.findBuff(effectKey('s3', unit)));
+        const skills = pool.filter(activeSkill);
+        const idle = skills.filter(a => !a.skill.active);
+        if (skills.length) pool = idle.length ? idle : skills;
+      }
+      return pool.sort((a, b) => spRatio(b) - spRatio(a) || later(a, b));
+    };
 
     /** T1 夜的哑然: `sp` SP to her and a heal of heal_scale × her ATK to the most injured ally operator of her range. */
     const night = (battle, tocka) => {
