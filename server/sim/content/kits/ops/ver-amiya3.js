@@ -7,6 +7,7 @@ import { descOf, kitSkills, posDur } from '../shared/version.js';
 
 const S1 = 'skchr_amiya3_1';
 const S2 = 'skchr_amiya3_2';
+const regular = u => u.manualChecks && u.def.charId === 'char_1037_amiya3' && !u.def.standInFor && !u.def.diyFor && !u.form;
 
 function amiya3(_bb, chess, def) {
   const t0 = talentBb(chess, 0);
@@ -33,16 +34,29 @@ function amiya3(_bb, chess, def) {
     };
     if (id === S2) {
       const n = textCount(descOf(rec), /同时攻击(\d+)名/, 2, 'amiya3-s2');
+      const select = (battle, unit) => battle.enemiesInKeys(unit.rangeKeys, unit, { canHitFly: true });
+      const boost = (battle, unit, count) => {
+        const stacks = Math.min(Math.max(0, Math.floor(num(sbb.max_stack_cnt))), count);
+        if (stacks > 0 && num(sbb.atk)) {
+          battle.addBuff(unit, {
+            key: 'amiya3:s2atk', mods: { atkPct: num(sbb.atk) * stacks }, refresh: 'replace', tags: ['skill'],
+          });
+        }
+      };
       // the text's 立刻 attack is the volley of the clip the skill opens with (`S2Attack`, Skill_2_Begin: 1.1 s in; §37.550); her attacks,
       // true damage from then on, start when that clip is over
       return {
         kind: 'duration', duration: posDur(rec),
         attack: { dmgType: 'true', maxTargets: n },
         targeting: { maxTargets: n },
+        onStart({ battle, unit, skill }) {
+          // The S2Attack clip has begun, after any lead. Its selector runs independently of the later volley.
+          if (regular(unit) && skill.opening) boost(battle, unit, select(battle, unit).length);
+        },
         onOpen({ battle, unit }) {
           const scale = num(sbb.atk_scale, 1);
           let hit = 0;
-          for (const e of battle.enemiesInKeys(unit.rangeKeys, unit, { canHitFly: true })) {
+          for (const e of select(battle, unit)) {
             if (!e.alive) continue;
             const dealt = battle.dealDamage({
               source: unit, target: e, amount: unit.s.atk * scale, type: 'arts',
@@ -59,12 +73,7 @@ function amiya3(_bb, chess, def) {
             }
             if (dealt > 0) hit++;
           }
-          const stacks = Math.min(Math.max(0, Math.floor(num(sbb.max_stack_cnt))), hit);
-          if (stacks > 0 && num(sbb.atk)) {
-            battle.addBuff(unit, {
-              key: 'amiya3:s2atk', mods: { atkPct: num(sbb.atk) * stacks }, refresh: 'replace', tags: ['skill'],
-            });
-          }
+          if (!regular(unit)) boost(battle, unit, hit);
         },
         onEnd({ battle, unit }) { battle.removeBuff(unit, 'amiya3:s2atk'); },
       };
