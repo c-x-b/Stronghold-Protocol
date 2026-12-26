@@ -421,7 +421,8 @@ export default {
           if (e === main) continue;
           if (impact && (!e.alive || !e.deployed || e.hidden || e.deploySeq !== impact.lives[i] || e.s.flags.untargetable
             || enemyStealthed(e) || !beforeSnowHit(battle, unit, e, cachedAtk))) continue;
-          battle.dealDamage(unit, e, { amount: unit.s.atk * scale, type, isAttack: true, isSplash: true, isSkill: !!hc.isSkill,
+          battle.dealDamage(unit, e, { amount: unit.s.atk * scale, type, isAttack: true, isSkill: !!hc.isSkill,
+            ...(impact ? { isProjectile: true, applyWay: 'RANGED', attackType: 'NORMAL' } : { isSplash: true }),
             attackId: hc.attackId, tags: ['talent', 'tocka:snow'] });
           if (cachedAtk == null && e.alive) hit.push(e);
         }
@@ -520,6 +521,7 @@ export default {
               if (prof.isSkill) {
                 // S3 attaches stun to this target on impact, before running its damage action.
                 const { onHitStatus, ...shot } = prof;
+                shot.normalProjectile = true;
                 shot.beforeProjectileHit = (b, u, victim) => {
                   if (victim !== target || victim.deploySeq !== seq) return false;
                   b.applyStatus(victim, onHitStatus.key, { duration: onHitStatus.duration, source: u });
@@ -528,7 +530,7 @@ export default {
                 return shot;
               }
               // Only the snow projectile's DoT reads cached_atk. Direct physical hits use live ATK.
-              if (mark !== SNOW_READY) return prof;
+              if (mark !== SNOW_READY) return { ...prof, normalProjectile: true };
               const snowAtk = source.s.atk;
               const snapshot = (b, x, y) => {
                 const targets = b.foesInColliderRadius(x, y, snowRadius);
@@ -536,7 +538,7 @@ export default {
               };
               let impact;
               return {
-                ...prof,
+                ...prof, normalProjectile: true,
                 onDeathImpact(b, u, projectile, info) {
                   if (target.alive || target.deploySeq !== seq || u._lifeSeq !== life || !up(u)) return;
                   snowBurst(b, u, target, info, snowAtk, snapshot(b, projectile.tx, projectile.ty));

@@ -131,7 +131,7 @@ test('an armed arrow lands at the last tracked point after its target dies', () 
   fly();
   assert.equal(shots.list.length, 0);
   assert.deepEqual(hits.map(h => h.target.id), [near.id]);
-  assert.ok(hits[0].dmg.isSplash && !hits[0].dmg.isSkill);
+  assert.ok(hits[0].dmg.isProjectile && !hits[0].dmg.isSplash && !hits[0].dmg.isSkill);
   assert.ok(near.hasBuff('weaken') && near.hasBuff('tocka:snow:' + u.id));
   assert.ok(!far.hasBuff('weaken'));
   check();
@@ -479,6 +479,39 @@ function snowAt(h, e, launch, impact, u = h.u) {
   u.markDirty();
   h.fly(12);
 }
+
+test('Tocka ordinary, snow and S3 impacts use ranged NORMAL damage, unlike periodic damage', () => {
+  for (const mode of ['ordinary', 'snow', 'S3', 'legacy']) {
+    const { b, u, spawn, shoot, fly, check, step } = mode === 'S3' ? active() : field({ round: mode === 'legacy' ? 14 : 11 });
+    const first = spawn(2), other = spawn(2.2);
+    u.atkCd = 999;
+    const out = [];
+    b.on('damageOutput', ({ source, dmg }) => { if (source === u) out.push(dmg); });
+    if (mode === 'snow' || mode === 'legacy') b.addBuff(u, { key: 'tocka:snow' });
+    b._buildEnemyIndex();
+    if (mode === 'S3') shoot(first, other);
+    else shoot(first);
+    fly(15);
+    assert.equal(out.length, mode === 'ordinary' ? 1 : 2);
+    if (mode === 'legacy') {
+      assert.deepEqual(out.map(d => d.attackType), ['NORMAL', 'SPLASH']);
+      assert.ok(out.every(d => !d.isProjectile));
+    } else {
+      for (const dmg of out) {
+        assert.equal(dmg.applyWay, 'RANGED');
+        assert.equal(dmg.attackType, 'NORMAL');
+        assert.ok(dmg.isProjectile && !dmg.isSplash && dmg.attackId > 0);
+        assert.equal(dmg.attackId, out[0].attackId);
+        assert.equal(dmg.isSkill, mode === 'S3');
+      }
+    }
+    if (mode === 'snow') {
+      step(30);
+      assert.deepEqual(out.slice(2).map(d => [d.attackType, d.isProjectile]), [['BUFF', false], ['BUFF', false]]);
+    }
+    check();
+  }
+});
 
 test('snow DoT uses launch ATK for each victim, while direct hits read impact ATK', () => {
   for (const grade of ['a', 'b']) for (const impact of [900, 1100]) {
