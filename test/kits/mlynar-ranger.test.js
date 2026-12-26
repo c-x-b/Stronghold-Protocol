@@ -114,3 +114,123 @@ test('other versions and rulesets retain the legacy radius', () => {
     check(true);
   }
 });
+
+const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-7, actual + ' vs ' + expected);
+
+function bigAttack({ count = 2, layers = 27, ...options } = {}) {
+  const h = field(options);
+  const { b, u, step, foe } = h;
+  u.trait.ramp = layers / 20;
+  if (layers) b.addBuff(u, { key: 'trait:libratorRamp', mods: { atkPct: u.trait.ramp } });
+  assert.ok(u.skill.activate('test', { free: true }));
+  step(11);
+  assert.ok(u.skill.active);
+  const victims = Array.from({ length: count }, () => foe(0, 1));
+  for (const e of victims) e.hp = 1;
+  const check = (kills, pending, bonus) => {
+    assert.deepEqual([u.mem.mlyKills, u.mem.mlyPending], [kills, pending]);
+    close(u.s.atk, u.base.atk * (1 + bonus));
+    assert.equal(b.errorCount, 0);
+  };
+  return { ...h, victims, check };
+}
+
+test('BigAttack spends only its own kills on recovery at +36, independently of CD, target loss and unblock', () => {
+  const { b, u, step, foe, victims, check } = bigAttack();
+  const reflected = foe(0, 0);
+  const start = b.tickCount;
+  const hits = [];
+  b.on('attack', c => { if (c.attacker === u) hits.push(b.tickCount - start); });
+  step(17);
+  assert.ok(victims.every(e => e.alive));
+  step();
+  assert.deepEqual(hits, [17]);
+  assert.ok(victims.every(e => !e.alive));
+  check(0, 2, 2.7);
+  b.releaseBlocked(u);
+  assert.ok(reflected.alive && !reflected.blockedBy);
+  reflected.hp = 1;
+  b.dealDamage({ source: reflected, target: u, amount: 1, type: 'true' });
+  assert.ok(!reflected.alive);
+  u.atkCd = 10;
+  step(18);
+  check(0, 2, 2.7);
+  step();
+  check(2, 0, 2.5);
+});
+
+test('BigAttack recovery is interrupted once, and an interrupted or empty windup spends nothing', () => {
+  for (const action of ['disarm', 'stun', 'cancel', 'empty']) {
+    const { b, u, step, victims, check } = bigAttack();
+    step(10);
+    if (action === 'empty') for (const e of victims) b.kill(e);
+    if (action === 'cancel') b.addBuff(u, { key: 'stop', flags: { stun: true } });
+    step(10);
+    const recovery = action === 'stun' || action === 'disarm';
+    if (recovery) {
+      check(0, 2, 2.7);
+      b.addBuff(u, { key: 'stop', flags: { [action]: true } });
+    }
+    step();
+    check(recovery ? 2 : 0, 0, recovery ? 2.5 : 2.7);
+    step(17);
+    check(recovery ? 2 : 0, 0, recovery ? 2.5 : 2.7);
+  }
+});
+
+test('BigAttack closes before the next swing, while a forced attack settles independently', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, u, step, foe, check } = bigAttack({ grade });
+    step(18);
+    const forced = foe(0, 1);
+    forced.hp = 1;
+    b.forceAttack(u, [forced]);
+    check(1, 2, 2.6);
+    foe(0, 1);
+    step(grade === 'a' ? 19 : 17);
+    check(3, 0, 2.4);
+    assert.ok(u.swing);
+  }
+});
+
+test('five simultaneous kills clamp at zero, and a skill exit cannot leak a delayed deduction', () => {
+  const h = bigAttack({ count: 5, layers: 2 });
+  h.step(36);
+  h.check(0, 5, 0.2);
+  h.step();
+  h.check(5, 0, 0);
+  for (const action of ['end', 'renew']) {
+    const { u, step, renew } = bigAttack();
+    step(20);
+    if (action === 'renew') renew();
+    else u.skill.end('test');
+    assert.ok(u.skill.activate('test', { free: true }));
+    step(17);
+    assert.ok(u.skill.active);
+    assert.deepEqual([u.mem.mlyKills, u.mem.mlyPending], [0, 0]);
+  }
+});
+
+test('other rulesets retain immediate kill settlement', () => {
+  for (const opts of [{ round: 14 }, { modeId: 'mode_multi_normal' }, { version: 'act3autochess@V3_1' }]) {
+    const { step, check } = bigAttack(opts);
+    step(18);
+    check(2, 0, 2.5);
+  }
+});
+
+test('a Kazimierz ally triggering the mark during recovery cannot add a BigAttack kill', () => {
+  const { b, u, unit, foe, step, check } = bigAttack({ units: [10, 11].map((row, i) => ({
+    uid: i + 1, chessId: 'chess_char_4_13_a', skillIndex: 2, row, col: 4, dir: 'RIGHT',
+  })) });
+  step(19);
+  const e = foe(0, 1);
+  e.hp = 5;
+  step();
+  b.dealDamage({ source: unit(2), target: e, amount: 1, type: 'true', isAttack: true, attackType: 'NORMAL' });
+  assert.ok(!e.alive);
+  check(0, 2, 2.7);
+  step(17);
+  check(2, 0, 2.5);
+  assert.ok(u.skill.active);
+});

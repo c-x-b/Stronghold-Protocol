@@ -329,7 +329,8 @@ export class BattleLifecycle {
               continue;
             }
             const { unit, swing } = item;
-            if (!unit.alive || !unit.deployed || unit.swing !== swing || unit.deploySeq !== swing.seq) continue;
+            if (!unit.alive || !unit.deployed) continue;
+            if (item.end ? unit._attackEnd !== item.end : unit.swing !== swing || unit.deploySeq !== swing.seq) continue;
             this._safe(() => updateAlly(this, unit, 0, true), 'resumeAttack', unit);
           }
         });

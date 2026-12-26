@@ -121,12 +121,23 @@ export function allyWindup(b, u) {
   return swingPlan(allyClip(b, u), playbackInterval(b, u)).wind;
 }
 
+// A timed skill can need the end of the actual attack, independently of its hit and its CD.
+function finishAttack(u) {
+  const end = u._attackEnd;
+  delete u._attackEnd;
+  const sk = u.skill;
+  if (u._lifeSeq === end.life && sk === end.skill && sk.active && sk.activations === end.cast) {
+    sk.spec.onAttackEnd(sk.battle, u, end);
+  }
+}
+
 /**
  * A swing short of its strike is cut (晕眩 / 冻结 / 沉睡 / 浮空 …, 缴械, a cast clip, an attack-free skill): no damage — and what was left of
  * an attack already struck is not played out. Its interval runs on from its start (attackClock.js): the client's interrupted
  * attack ability keeps its timer (Ability.InterruptIfNot; PRTS 异常效果 "正在进行的普通攻击将被中断"). Until §37.557 the attack was ready again.
  */
 export function cutSwing(u) {
+  if (u._attackEnd) finishAttack(u);
   if (u._attackStateSeq != null) delete u._attackStateSeq;
   u._raidAttack?.interrupt();
   leaveAttack(u);
@@ -281,7 +292,16 @@ export function updateAlly(b, u, _dt, resuming = false) {
   let prof = effectiveProfile(u);
   // no attack now — nor the rest of a swing under way (cutSwing). A skill's cast clip (SkillSpec `cast`, skills.js
   // header) or the one a skill that lasts is opened with (`holding`): no attack until it ends
-  if (prof.noAttack || (prof.noAttackUnlessSkill && !(sk && sk.active)) || u.s.flags.disarm || (sk && (sk.cast || sk.holding))) { if (u.swing) cutSwing(u); return; }
+  if (prof.noAttack || (prof.noAttackUnlessSkill && !(sk && sk.active)) || u.s.flags.disarm || (sk && (sk.cast || sk.holding))) { if (u.swing || u._attackEnd) cutSwing(u); return; }
+  if (u._attackEnd && !u.swing) {
+    const end = u._attackEnd;
+    if (b.tickCount < end.at) return;
+    if (b._coroTasks?.collecting) {
+      b._coroTasks.ready.push({ unit: u, end, order: end.order });
+      return;
+    }
+    finishAttack(u);
+  }
   if (u.swing) {
     if (b._coroTasks?.collecting && u.swing.coroOrder && u.swing.at <= b.tickCount && u.deploySeq === u.swing.seq) {
       b._coroTasks.ready.push({ unit: u, swing: u.swing, order: u.swing.coroOrder });
@@ -347,6 +367,9 @@ export function updateAlly(b, u, _dt, resuming = false) {
   else {
     u.swing = { at: b.tickCount + plan.wind, wind: plan.wind, clip, targets: targets.slice(), seqs: seqsOf(targets), seq: u.deploySeq, melee: !!prof._fortressMelee, prof };
     if (b._coroTasks && u.manualChecks) u.swing.coroOrder = ++b._coroTasks.seq;
+    if (prof.isSkill && sk?.active && sk.spec.onAttackEnd && u.manualChecks && !u.form && !u.def.diyFor && !u.def.standInFor) {
+      u._attackEnd = { at: u.atkEnd, order: u.swing.coroOrder, skill: sk, cast: sk.activations, life: u._lifeSeq };
+    }
     const tag = projectileTag(u, prof);
     if (tag) u.swing.projectileTag = tag;
     // A cancelled swing still consumes its draw. Zero prevents a second roll on impact.
@@ -596,6 +619,7 @@ export function performAttack(b, u, prof, targets, opts = null) {
   u.lastAttackAt = b.time;
   u.stats.attacks++;
   const attackId = ++b._attackSeq; // every damage instance of this attack (all targets, splash, chain) carries it
+  if (opts?.windup > 0 && u._attackEnd) u._attackEnd.id = attackId;
   const isHeal = !!(prof.heal && prof.dmgType === 'heal');
   // 首次接敌 (official voice type ENCOUNTER_ENEMY, ≥ 3 s between two such lines): one event the first time a unit
   // attacks an enemy, whatever the attack is — the client answers with that operator's 行动开始 line (audio.js voice).

@@ -41,6 +41,12 @@ export default {
       if (extra) battle.addBuff(unit, { key: 'mlynar:traitUp', mods: { atkPct: extra } });
       else battle.removeBuff(unit, 'mlynar:traitUp');
     };
+    const settle = (battle, unit, count) => {
+      if (!count || !unit.mem.mlyUp) return;
+      unit.mem.mlyPending -= count;
+      unit.mem.mlyKills += count;
+      applyUp(battle, unit);
+    };
     /**
      * "仅自身普通攻击（与该次攻击附带的伤害）击倒非角色类单位" (PRTS S2 / S3 备注): `onKill(victim)` for each enemy he
      * knocks out, while his skill runs, that his current attack hit (or the mark it set off, tagged 'mlynarOwn') — so a
@@ -49,16 +55,16 @@ export default {
      * 无动于衷's reflection and a mark another operator's attack set off happen outside his attack: never counted.
      */
     const ownKills = (battle, unit, onKill, onAttack = null) => {
-      const hit = new Set();
+      const hit = new Map();
       battle.on('damaged', (c) => {
         const dmg = c.dmg, parent = dmg?.origin, tags = dmg?.tags || [];
         const own = !isHpLoss(dmg) && (c.source === unit && (dmg?.isAttack || tags.includes('mlynarOwn'))
           || c.credit === unit && parent && !tags.includes('mlynarMark') && (parent.isAttack || parent.tags?.includes('mlynarOwn')));
-        if (own) hit.add(c.target);
+        if (own) hit.set(c.target, dmg.attackId || parent?.attackId);
         // A nested reflection/another operator's mark is not carried damage of his attack.
         else if ((c.credit === unit && parent) || (c.source === unit && (tags.includes('reflect') || tags.includes('mlynarMark')))) hit.delete(c.target);
       }, { owner: unit, priority: 1000 });
-      battle.on('kill', (c) => { if (c.killer === unit && hit.has(c.victim) && c.victim.side === 'enemy' && unit.skill?.active) onKill(c.victim); }, { owner: unit });
+      battle.on('kill', (c) => { if (c.killer === unit && hit.has(c.victim) && c.victim.side === 'enemy' && unit.skill?.active) onKill(c.victim, hit.get(c.victim)); }, { owner: unit });
       battle.on('attack', (c) => { if (c.attacker !== unit) return; hit.clear(); if (onAttack) onAttack(); }, { owner: unit });
     };
     return {
@@ -79,7 +85,13 @@ export default {
           applyUp(battle, unit);
           battle.fx('aoe', { x: unit.x, y: unit.y, id: unit.id, r: 2, skill: 'mlynar' });
         },
-        onEnd({ battle, unit }) { unit.mem.mlyUp = false; unit.mem.mlyPending = 0; battle.removeBuff(unit, 'mlynar:traitUp'); },
+        ...(def?.charId === 'char_4064_mlynar' && { onAttackEnd: (battle, unit, end) => settle(battle, unit, end.kills) }),
+        onEnd({ battle, unit }) {
+          if (unit._attackEnd) delete unit._attackEnd;
+          unit.mem.mlyUp = false;
+          unit.mem.mlyPending = 0;
+          battle.removeBuff(unit, 'mlynar:traitUp');
+        },
       },
       trait: { dmgMul: (b, u) => (num(u.mem.mlyNear) >= num(t0.cnt, 3) ? num(t0.atk_scale_up, 1) : num(t0.atk_scale_base, 1)) },
       talents: [
@@ -152,11 +164,13 @@ export default {
           }, { owner: unit, priority: -100 });
         }
         if (sid && sid !== 'skchr_mlynar_3') return;
-        ownKills(battle, unit, () => { unit.mem.mlyPending = num(unit.mem.mlyPending) + 1; }, () => {
-          if (!unit.mem.mlyPending || !unit.mem.mlyUp) return;
-          unit.mem.mlyKills = num(unit.mem.mlyKills) + unit.mem.mlyPending;
-          unit.mem.mlyPending = 0;
-          applyUp(battle, unit);
+        ownKills(battle, unit, (_, attackId) => {
+          unit.mem.mlyPending++;
+          const end = unit._attackEnd;
+          if (attackId && end?.id === attackId) end.kills = (end.kills ?? 0) + 1;
+        }, () => {
+          // Only a matching BigAttack waits for its end. Forced attacks settle on release.
+          settle(battle, unit, unit.mem.mlyPending - (unit._attackEnd?.kills ?? 0));
         });
         const extra = num(bb.atk_scale);
         if (!(extra > 0)) return;
