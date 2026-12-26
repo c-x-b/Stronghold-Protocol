@@ -25,6 +25,8 @@ const STEERING_FROM_REST = new Set([
   'enemy_1288_duskls', 'enemy_1288_duskls_2', 'enemy_1305_mhslim', 'enemy_1305_mhslim_2',
   'enemy_1361_dthrow_2', 'enemy_1373_ltnhor', 'enemy_1375_ltnclr', 'enemy_1376_ltndru',
   'enemy_1381_winman', 'enemy_1381_winman_2', 'enemy_1422_lrsldr', 'enemy_1422_lrsldr_2',
+  'enemy_1019_jshoot_2', 'enemy_1197_sfshu', 'enemy_1197_sfshu_2', 'enemy_1222_dpvt',
+  'enemy_1361_dthrow', 'enemy_10031_cnvsld',
 ]);
 
 // Default MeleeAttack with the same Attack key for duration and playback.

@@ -41,13 +41,14 @@ function field({ key = walker, version = current, tag, speedMul = 1, route = fla
 test('regular walkers accelerate from rest after BORN on an uninterrupted first straight', () => {
   const speeds = [
     [0.35, ['1288_duskls', '1288_duskls_2', '1376_ltndru']],
-    [0.4, ['1267_nhpbr', '1267_nhpbr_2', '1305_mhslim', '1305_mhslim_2', '1361_dthrow_2',
+    [0.4, ['1267_nhpbr', '1267_nhpbr_2', '1305_mhslim', '1305_mhslim_2', '1361_dthrow', '1361_dthrow_2',
       '1373_ltnhor', '1375_ltnclr', '1422_lrsldr', '1422_lrsldr_2']],
-    [0.45, ['1043_zomsbr', '1158_divman', '1229_darmy', '1229_darmy_2', '1381_winman', '1381_winman_2']],
+    [0.45, ['1019_jshoot_2', '1043_zomsbr', '1158_divman', '1229_darmy', '1229_darmy_2', '1381_winman', '1381_winman_2']],
     [0.5, ['1007_slime', '1067_snslime_2', '1071_dftman', '1166_dusbr', '1166_dusbr_2',
-      '1169_duphlx', '1222_dpvt_2', '1249_lysdb_2']],
+      '1169_duphlx', '1222_dpvt', '1222_dpvt_2', '1249_lysdb_2']],
     [0.55, ['1046_agent', '1064_snsbr', '1116_liprr', '1116_liprr_2', '1168_dumage']],
-    [0.75, ['1195_sfyin', '1195_sfyin_2', '1251_lysyta', '1251_lysyta_2']],
+    [0.7, ['1197_sfshu', '1197_sfshu_2']],
+    [0.75, ['10031_cnvsld', '1195_sfyin', '1195_sfyin_2', '1251_lysyta', '1251_lysyta_2']],
     [0.85, ['1165_duhond']],
   ];
   for (const [target, keys] of speeds) for (const key of keys) {
@@ -79,7 +80,7 @@ test('steering force reaches 10 at 1.25 tiles per second and stays capped above 
 });
 
 test('a pause, displacement, speed change or checkpoint ends the straight prefix permanently', () => {
-  for (const key of [walker, 'enemy_1267_nhpbr_2']) for (const kind of ['pause', 'push', 'slow', 'wait', 'stun']) {
+  for (const key of [walker, 'enemy_1267_nhpbr_2', 'enemy_1197_sfshu']) for (const kind of ['pause', 'push', 'slow', 'wait', 'stun']) {
     const route = flatRoutes()[0];
     if (kind === 'wait') route.checkpoints.push({ type: 'WAIT', time: 1 / 30 });
     const { b, e } = field({ key, route });
@@ -112,7 +113,7 @@ test('runtime summons, other records and fields keep their previous movement', (
   for (const opts of [{ version: 'act3autochess@V3_1' }, { modeId: 'mode_multi_normal' },
     { key, version: 'act3autochess@V3_1' }, { key, modeId: 'mode_multi_normal' }, { key, round: 14 },
     { key, tag: 'bounty' }, { key, enemyOverrides: { [key]: { stats: { moveSpeed: 1 } } } },
-    { key: 'enemy_1387_winshd' }, { key: 'enemy_1254_lypa_2' }, { key: 'enemy_1361_dthrow' },
+    { key: 'enemy_1387_winshd' }, { key: 'enemy_1254_lypa_2' }, { key: 'enemy_1169_duphlx_2' },
     { round: 14 }, { key: 'enemy_1005_yokai' }, { key: 'enemy_1292_duskld' }, { tag: 'bounty' }]) {
     const { b, e } = field(opts);
     const x = e.x;
@@ -172,4 +173,13 @@ test('a turn onto the second leg does not start another acceleration', () => {
   b.step();
   close(e.y - y, 0.45 / 30);
   assert.equal(b.errorCount, 0);
+});
+
+test('normal ground units read the wave multiplier once at the start of a straight', () => {
+  for (const key of ['enemy_1361_dthrow', 'enemy_1222_dpvt']) {
+    const { b, e } = field({ key, speedMul: 1.5, content: 'full' });
+    b.step();
+    close(10 - e.x, e.def.moveSpeed * 0.75 * 8 * h * h);
+    assert.equal(b.errorCount, 0);
+  }
 });
