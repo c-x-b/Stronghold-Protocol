@@ -4,6 +4,8 @@
 // presentation only. [ASSUMED] the airborne talent multiplies the attack and stacks with the skill's ATK%,
 // it does not replace that ATK%. S1's data trigger is DEFAULT; the skill is a deploy-time takeoff.
 
+import { cutSwing } from '../../../ai.js';
+import { regulationWave } from '../../../battle/waveTiming.js';
 import { sortEnemyTargets } from '../../../targeting.js';
 import { num, skillRec, talentBb, toggleBuff, up } from '../shared/tier1.js';
 import { gridOf, kitSkills, posDur } from '../shared/version.js';
@@ -17,6 +19,28 @@ function takeOff(battle, unit) {
   battle.fx('takeoff', { x: unit.x, y: unit.y, id: unit.id });
 }
 function land(battle, unit) { battle.releaseBlocked(unit); }
+
+const FLIGHT = 'ctrail:flight';
+const TRANSITION = 'ctrail:transition';
+
+// The S2 clock and ATK start immediately. Its separate, targetless takeoff
+// starts on the next holder update and plays the 30-frame clip at normal speed.
+function beginFlight(battle, unit) {
+  cutSwing(unit);
+  unit.skill._attackWaitTick = battle.tickCount;
+  let frame = 0;
+  battle.addBuff(unit, { key: TRANSITION, onTick({ buff }) {
+    unit.skill._attackWaitTick = battle.tickCount;
+    if (frame === 0 && !unit.findBuff(FLIGHT)) {
+      battle.removeBuff(unit, 'ctrail:ground');
+      battle.addBuff(unit, { key: FLIGHT, flags: LIFTOFF });
+      takeOff(battle, unit);
+    }
+    if (frame++ < 30) return;
+    battle.removeBuff(unit, buff);
+    unit.atkCd = 0;
+  } });
+}
 
 function ctrail(_bb, chess) {
   const t0 = talentBb(chess, 0);
@@ -63,6 +87,19 @@ function ctrail(_bb, chess) {
     trait: { blockFly: false },
     skills, skill,
     install(battle, unit) {
+      const regular = unit.skill?.id === S2 && regulationWave(battle) && unit.def.charId === 'char_4165_ctrail'
+        && !unit.def.standInFor && !unit.def.diyFor;
+      if (regular) {
+        const spec = { ...unit.skill.spec };
+        delete spec.flags;
+        spec.onStart = () => beginFlight(battle, unit);
+        spec.onEnd = () => {
+          battle.removeBuff(unit, TRANSITION);
+          battle.removeBuff(unit, FLIGHT);
+          land(battle, unit);
+        };
+        unit.skill.spec = spec;
+      }
       const drop = () => battle.removeBuff(unit, 'trait:skywalker');
       drop();
       battle.on('deploy', (ctx) => { if (ctx.unit === unit) drop(); }, { owner: unit });
@@ -75,6 +112,7 @@ function ctrail(_bb, chess) {
       }
       battle.on('beforeAttack', (ctx) => {
         if (ctx.attacker !== unit || !unit.skill?.active || unit.skill.id !== S2) return;
+        if (regular && unit.findBuff(TRANSITION)) { ctx.targets = []; return; }
         const prof = ctx.profile || unit.profile;
         const cands = battle.enemiesInKeys(unit.rangeKeys, unit, prof);
         for (const e of battle.blockedTargets(unit, prof)) if (!cands.includes(e)) cands.push(e);
