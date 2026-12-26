@@ -372,3 +372,28 @@ test('Blemishine S2 double triggers spend once and other loadouts keep their rul
     assert.ok(!sk.usesDamageRangeCheck);
   }
 });
+
+const bison = ['1_14', 0];
+test('Bison S1 checks underfoot before a hit, even on cooldown, and the shared skill alone is insufficient', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, u, sk, step, enemy, starts } = field([bison], { grade });
+    assert.equal(sk.id, 'skcom_def_up[3]');
+    assert.deepEqual([sk.initSp, sk.spCost], grade === 'a' ? [5, 40] : [10, 35]);
+    u.atkCd = 999;
+    const e = enemy([10, 4]);
+    step(21);
+    assert.equal(sk.activations, 0);
+    step();
+    assert.deepEqual(starts, [[21, 1, 'SKILL_RANGE']]);
+    hit(b, e, u);
+    assert.equal(sk.activations, 1);
+    assert.equal(sk.charges, 0);
+  }
+  for (const boundary of ['other', 'range', 'version', 'round']) {
+    const h = field([bison], boundary === 'version' ? { version: 'act3autochess@V3_1' } : boundary === 'round' ? { round: 14 } : {});
+    if (boundary === 'other') h.u.def = { ...h.u.def, charId: 'char_150_snakek' };
+    h.enemy([10, boundary === 'range' ? 5 : 4]);
+    h.step(28);
+    assert.equal(h.sk.activations, 0);
+  }
+});

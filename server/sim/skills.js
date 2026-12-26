@@ -102,6 +102,10 @@ const TICK_RULES = new Set(['SP_FULL', 'SEARCH', 'CUSTOM_RANGE', 'SKILL_RANGE', 
 // These preset TANK skills use both ON_TAKE_DAMAGE and SKILL_RANGE_ENEMY.
 // The resolved data retains only the first rule. Keep other loadouts and kit overrides independent.
 const DAMAGE_RANGE_SKILLS = new Set(['skchr_branch_2', 'skchr_demkni_3', 'skchr_jesca2_2', 'skchr_caledo_2', 'skchr_yak_1', 'skchr_blemsh_2']);
+// Additional verified owner/skill pairs. Common skills can also belong to unrelated tanks.
+const DAMAGE_RANGE_OWNERS = new Map([
+  ['skcom_def_up[3]', 'char_325_bison'],
+]);
 /** True when a SkillSpec `targeting` changes the unit's range while the skill runs (Battle._refreshRange). */
 const changesRange = (tg) => !!(tg && (tg.rangeGrid || tg.rangeExtend || tg.noRangeExtend));
 /** Enemies that satisfy a content trigger range (any targetable enemy, flyers included). */
@@ -888,7 +892,8 @@ export class SkillRuntime {
     const u = this.unit, d = u.def;
     return this.rule === 'TAKE_DAMAGE' && u.manualChecks && this.manual && !this.noSkill && this.kind !== 'passive'
       && d.profession === 'TANK' && !d.standInFor && !d.diyFor && !u.form && !this.spec.trigger
-      && d.skill === this.def && this.def.trigger?.rule === 'TAKE_DAMAGE' && DAMAGE_RANGE_SKILLS.has(this.def.id);
+      && d.skill === this.def && this.def.trigger?.rule === 'TAKE_DAMAGE' && (DAMAGE_RANGE_SKILLS.has(this.def.id)
+        || DAMAGE_RANGE_OWNERS.get(this.def.id) === d.charId && !!d.charId);
   }
 
   get inRestartingMode() {
