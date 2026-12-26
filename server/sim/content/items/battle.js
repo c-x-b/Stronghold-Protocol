@@ -46,6 +46,7 @@ import {
   num, itemRecord, itemKeyOf, itemEffectKey, itemIdsWithEffect, isVersionData, gameData, buffsOf, isOp, onField, unitBonds,
   isMember, bondActive, activeBondIds, isGroundOp, frontTile, alliesAround, passiveBuff, fxOn, battleStore, contentInfo, itemsOf, directMods, bodyInRadius,
 } from '../support/index.js';
+import { FIXED_STEP } from '../../constants.js';
 import { watchBond } from '../bonds/periodic.js';
 import { regulationWave } from '../../battle/waveTiming.js';
 import { bodyInRange } from '../../body.js';
@@ -1017,7 +1018,24 @@ const BY_EFFECT = {
     if (!p) return;
     const win = num(p.duration), st = num(p.stun);
     if (!(win > 0 && st > 0)) return;
-    onAttackEnemies(S, u, (t) => { if (battle.time - u.deployedAt <= win + 1e-9) battle.applyStatus(t, 'stun', { duration: st, source: u }); });
+    if (ownedRegular(battle, u, S)) {
+      // POST_BORN attaches a limited child for this life. A move retains it.
+      const key = S.key('core');
+      S.on('deploy', ({ unit, move }) => {
+        if (unit === u && !move) S.buff(u, { key, duration: win });
+      });
+      S.on('battleStart', () => {
+        const opening = u._openingBlock;
+        if (!opening || opening.deployment !== u._lifeSeq) return;
+        const core = u.findBuff(key);
+        if (core) core.timeLeft -= Math.max(0, opening.updates) * FIXED_STEP;
+      });
+      onEnemyOutput(S, u, t => {
+        if (u.findBuff(key)) battle.applyStatus(t, 'stun', { duration: st, source: u });
+      });
+    } else onAttackEnemies(S, u, (t) => {
+      if (battle.time - u.deployedAt <= win + 1e-9) battle.applyStatus(t, 'stun', { duration: st, source: u });
+    });
   },
   // 有限加速器 (chess_item_4_03_e): every attack or heal ⇒ ASPD +attack_speed (≤ max_buff_cnt stacks, whole battle)
   eff_acarm052(battle, u, rec, S) {

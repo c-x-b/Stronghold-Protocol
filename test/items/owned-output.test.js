@@ -162,3 +162,56 @@ test('ice Dice includes its float upper bound without extending the legacy roll'
     }
   }
 });
+
+test('the grenade checks for its active child on impact, not when the shot is released', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, u, enemy, step, events, check } = field('3_10', { grade });
+    b.retreat(u);
+    assert.ok(b.redeploy(u, { free: true }));
+    u.atkCd = 999;
+    step(297);
+    const e = enemy();
+    assert.ok(b.forceAttack(u, [e]));
+    assert.deepEqual(events, []);
+    step(7);
+    assert.deepEqual(events, grade === 'a' ? [] : [[e.id, 'stun', 2]]);
+    check();
+  }
+});
+
+test('grenade counts preparation, survives movement and expires in buff order', () => {
+  const { b, u, grant, enemy, step, hit, events, check } = field('3_10');
+  const key = grant.scope.key('core');
+  step(300 - u._openingBlock.updates);
+  assert.ok(u.findBuff(key).timeLeft > 0);
+  assert.ok(b.moveRedeploy(u, 10, 4));
+  const e = enemy();
+  hit(e);
+  assert.deepEqual(events, [[e.id, 'stun', 2]]);
+  b._tickBuffs(b.dt);
+  assert.ok(!u.findBuff(key));
+  hit(e);
+  assert.equal(events.length, 1);
+  b.retreat(u);
+  assert.ok(b.redeploy(u, { free: true }));
+  assert.equal(u.findBuff(key).timeLeft, 10);
+  hit(e);
+  assert.equal(events.length, 2);
+  b.kill(u);
+  assert.ok(!u.findBuff(key));
+  hit(e);
+  assert.equal(events.length, 2);
+  check();
+});
+
+test('older grenade grants still stun at launch', () => {
+  for (const opts of [{ round: 14 }, { lent: true }]) {
+    const { b, u, events, hit, enemy, check } = field('3_10', opts);
+    const e = enemy();
+    hit(e);
+    assert.equal(events.length, 0);
+    assert.ok(b.forceAttack(u, [e]));
+    assert.deepEqual(events, [[e.id, 'stun', 2]]);
+    check();
+  }
+});
