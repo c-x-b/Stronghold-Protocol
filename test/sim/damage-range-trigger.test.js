@@ -397,3 +397,47 @@ test('Bison S1 checks underfoot before a hit, even on cooldown, and the shared s
     assert.equal(h.sk.activations, 0);
   }
 });
+
+const mechanic = ['6_15', 2];
+test('Mechanist S3 checks her own attack grid, then charges each available or returning Graf once', () => {
+  for (const state of ['deployed', 'returning', 'none']) {
+    const units = [{ uid: 1, chessId: 'chess_char_6_15_a', row: 10, col: 4, skillIndex: 2, dir: 'RIGHT' }];
+    if (state !== 'none') units.push({ uid: 2, kind: 'token', tokenId: 'token_10069_mcnist_mcgraf', ownerUid: 1, row: 10, col: 8, dir: 'RIGHT' });
+    const { b, u, sk, step, enemy, starts, unit } = field([mechanic], { units });
+    const t = state === 'none' ? null : unit(2);
+    const charges = [];
+    b.on('death', c => { if (c.unit === t && t.mem.charging) charges.push(b.tickCount); });
+    u.atkCd = 999;
+    enemy([10, 8]);
+    step(22);
+    assert.equal(sk.activations, 0);
+    if (t) assert.ok(t.alive);
+    if (state === 'returning') b.retreat(t, { reason: 'expired', permanent: true });
+    enemy([10, 5]);
+    step(6);
+    assert.equal(sk.activations, 1);
+    assert.ok(sk.cast?.windup);
+    assert.deepEqual(charges, []);
+    step(10);
+    assert.deepEqual(starts, [[36, 1, 'SKILL_RANGE']]);
+    assert.equal(charges.length, state === 'deployed' ? 1 : 0);
+    if (state === 'returning') t.mem.readyAt = b.time;
+    step(50);
+    assert.equal(charges.length, t ? 1 : 0);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('Mechanist S3 can be interrupted before the charge and its next life has a fresh list gate', () => {
+  const { b, u, sk, enemy, step, starts } = field([mechanic], { grade: 'b' });
+  assert.deepEqual([sk.initSp, sk.spCost], [22, 41]);
+  enemy([10, 5]);
+  step(22);
+  assert.ok(sk.cast?.windup);
+  b.retreat(u);
+  step(10);
+  assert.deepEqual(starts, []);
+  assert.ok(b.redeploy(u));
+  assert.equal(sk._skipChecks, 0);
+  assert.ok(!field([mechanic], { round: 14 }).sk.usesDamageRangeCheck);
+});

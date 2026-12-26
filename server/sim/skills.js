@@ -105,6 +105,7 @@ const DAMAGE_RANGE_SKILLS = new Set(['skchr_branch_2', 'skchr_demkni_3', 'skchr_
 // Additional verified owner/skill pairs. Common skills can also belong to unrelated tanks.
 const DAMAGE_RANGE_OWNERS = new Map([
   ['skcom_def_up[3]', 'char_325_bison'],
+  ['skchr_mcnist_3', 'char_4230_mcnist'],
 ]);
 /** True when a SkillSpec `targeting` changes the unit's range while the skill runs (Battle._refreshRange). */
 const changesRange = (tg) => !!(tg && (tg.rangeGrid || tg.rangeExtend || tg.noRangeExtend));
