@@ -191,3 +191,32 @@ test('a standing target cannot skip Born when no preparation search was possible
   assert.equal(h.u.swing.at, 19);
   h.check();
 });
+
+test('a late initial operator spends 31 updates in Born even when the enemy deployed earlier', () => {
+  // The last placement resumes in the coroutine pass on tick 0 or 2.
+  for (const [round, count, placed] of [[6, 21, 0], [8, 23, 2]]) {
+    const units = Array.from({ length: count - 1 }, (_, i) => ({
+      uid: i + 2, chessId: 'chess_char_1_02_a', row: 12 - i % 4, col: 2 + Math.floor(i / 4),
+    }));
+    units.push({ uid: 1, chessId: 'chess_char_3_22_a', row: 10, col: 8, dir: 'RIGHT' });
+    const h = field({ units, round, rect: { r0: 9, r1: 12, c0: 0, c1: 20 } });
+    const entering = round === 8;
+    const e = h.spawn(entering ? 12 : 10, 2, entering ? 2 : 0);
+    if (entering) e.pauseUntil = (placed + 32) * h.b.dt;
+    assert.equal(h.u.deployed, false);
+    h.step(placed + 1);
+    assert.ok(e.deploySeq < h.u.deploySeq);
+    h.step(31);
+    assert.deepEqual(h.checks, []);
+    assert.equal(h.u.swing, null);
+    // An older enemy crossing into range during the first eligible update
+    // must still be visible to the late operator's post-movement search.
+    const edge = Math.max(...h.u.rangeKeys.filter(k => Math.floor(k / COLS) === 10).map(k => k % COLS)) + 0.6;
+    if (entering) e.x = edge + 0.001;
+    h.step();
+    if (entering) assert.ok(e.x < edge);
+    assert.equal(h.checks[0], placed + 32);
+    assert.equal(h.u.swing.targets[0], e);
+    h.check();
+  }
+});

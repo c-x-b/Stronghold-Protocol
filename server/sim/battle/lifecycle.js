@@ -37,7 +37,7 @@ function advanceOpeningLane(battle, lane, tick) {
       // Negative offsets make the first object pass after a late placement poll one.
       const updates = lane.updates - tick;
       u._openingBlock = { deployment: opening.deployment, updates };
-      if (updates >= 0) initOpeningSearch(u, opening.deployment, updates);
+      initOpeningSearch(u, opening.deployment, updates);
     }
     return { u, opening };
   }

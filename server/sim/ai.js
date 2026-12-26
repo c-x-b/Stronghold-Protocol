@@ -229,14 +229,17 @@ export function initOpeningSearch(u, deployment, updates) {
   // 32. Translate the empty preparation searches to the battle tick origin.
   const first = 31 - updates;
   const next = first < 0 ? first + 3 * Math.ceil(-first / 3) : first;
-  u._openingSearch = { deployment, next };
+  u._openingSearch = { deployment, next, late: updates < 0 };
 }
 
-function openingSearch(u) {
+function openingSearch(u, tick) {
   const search = u._openingSearch;
   if (!search) return null;
   const sk = u.skill;
-  if (!u.profile || u.profile.noAttack || u.profile.canAttack || u.profile.heal || u.profile.allInRange || u.profile.rangeAoe
+  // A placement after DP unlock can be younger than the enemy. Only gate Born
+  // in that case, then leave target selection to the ordinary attack path.
+  if ((search.late && tick >= search.next)
+    || !u.profile || u.profile.noAttack || u.profile.canAttack || u.profile.heal || u.profile.allInRange || u.profile.rangeAoe
     || u._leftOpeningTile || targetCount(u, u.profile) !== 1 || search.deployment !== u.deploySeq || u.form || u.swing || u.blocking.length
     || !sk || sk.active || sk.cast || sk.pending || sk._modeChange || effectiveProfile(u) !== u.profile) {
     u._openingSearch = null;
@@ -278,7 +281,7 @@ export function updateAlly(b, u, _dt, resuming = false) {
   if (prof.canAttack && !prof.canAttack(b, u)) { if (prof.storeEnergy) { u.trait.hadTarget = false; storeEnergy(b, u, prof); } return; }
   // An earlier operator has already searched. Even an empty result must survive
   // this tick's enemy movement. A dead target cannot be replaced on this pass.
-  const opening = openingSearch(u);
+  const opening = openingSearch(u, b.tickCount);
   let targets = opening ? committedAttackTargets(b, u, prof) : acquireTargets(b, u, prof);
   if (opening) {
     if (!targets.length) return;
@@ -378,7 +381,7 @@ export function noteAttackCommit(b, _dt) {
     if (u.s.flags.disarm) continue;
     if (u.swing) continue;   // its swing locked its targets already
     if (!attackDue(u, b.tickCount)) continue;
-    const search = openingSearch(u);
+    const search = openingSearch(u, b.tickCount);
     if (search) {
       // The ordinary selector consumes its deadline even on an empty search.
       // A missed deadline stays ready until this operator can act again.
