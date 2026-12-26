@@ -208,6 +208,8 @@ function kitDefDecay(ab) {
   return [{
     taken(c, b, e) {
       if (!(max > 0)) return;
+      if (isHpLoss(c.dmg) && e.defId === 'enemy_1329_cbshld_2' && regulationWave(b)
+        && e.def.raw === b.data.raw.enemies?.[e.defId]) return;
       b.addBuff(e, { key: 'ab:defDecay', refresh: 'stack', stacks: 1, maxStacks: max, persist: true, mods: { defFlat: def / max, resFlat: res / max } });
     },
   }];
