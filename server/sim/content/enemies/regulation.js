@@ -1983,11 +1983,38 @@ function kitUbba(ab) {
  * `enemy_database.json` leaves `rangeRadius: -1`, while prefab `Default/Attack/Selector` defines
  * `CircleCollider2D(m_Radius: 1.5)` for ranged arts normal attacks. Every 3rd attack (`aoeAttack`, `spCost: 2`,
  * silenceable) triggers `enemy_ltndru[AOE]` (`_damageType: MAGICAL`, `_attackType: NORMAL`, `_radius: 2.0`,
- * centered on self, hitting all selectable allies within 2.0 — primary target already takes the normal attack).
+ * centered on self). In regulation it replaces the normal shot: the excluded BUFF_OWNER is the drummer itself.
  * `switchMode` (沉郁 / 热情) has no field-wide variation signal in act3autochess — stays in Default mode.
  */
 const LTNDRU_RANGE = 1.5;
 const LTNDRU_AOE_RADIUS = 2.0;
+// Both Default abilities use the Attack clip (20 / 45). ON_SPELL_ON adds the
+// short buff, whose ON_BUFF_FINISH takes the current centre and targets.
+function beginDrumBeat(b, e, a, sk) {
+  if (a.n < sk.sp || e.s.flags.silence) return null;
+  a.n = 0; // CastToTarget spends the charge even if the attack event is interrupted.
+  return {
+    ...skillSwing(b, e, sk, [], 20, 45),
+    strike() {
+      b.addBuff(e, {
+        key: 'enemy_ltndru[AOE]', duration: Math.fround(0.2),
+        // Only natural expiry is confirmed.
+        onExpire() {
+          const targets = areaAllies(b, e, e.x, e.y, LTNDRU_AOE_RADIUS);
+          const lives = targets.map(u => u._lifeSeq ?? u.deploySeq);
+          const atk = e.s.atk;
+          b.fx('explode', { x: e.x, y: e.y, r: LTNDRU_AOE_RADIUS, kind: 'arts' });
+          for (let i = 0; i < targets.length; i++) {
+            const u = targets[i];
+            if (!u.alive || !u.deployed || (u._lifeSeq ?? u.deploySeq) !== lives[i]) continue;
+            b.dealDamage({ source: e, target: u, amount: atk, type: 'arts', applyWay: 'RANGED', isAttack: true, tags: ['enemyAbility', 'splash'] });
+          }
+        },
+      });
+    },
+  };
+}
+
 function kitLtndru(ab) {
   const sk = ab.sk.aoeAttack;
   const n = nthOf(sk);
@@ -1995,14 +2022,18 @@ function kitLtndru(ab) {
     spawn(b, e, a) {
       a.n = 0;
       if (!(e.base.rangeRadius > 0)) e.base.rangeRadius = LTNDRU_RANGE;
+      if (sk?.sp > 0 && regulationWave(b) && e.def.raw === b.data.raw.enemies?.[e.defId]
+        && (e.defId === 'enemy_1376_ltndru' || e.defId === 'enemy_1376_ltndru_2')) {
+        e.profile.beginSkillTurn = () => beginDrumBeat(b, e, a, sk);
+      }
     },
     before(c, b, e, a) {
-      if (sk && !e.s.flags.silence && (a.n ?? 0) >= n - 1) castSlot(b, e, sk);
+      if (!e.profile.beginSkillTurn && sk && !e.s.flags.silence && (a.n ?? 0) >= n - 1) castSlot(b, e, sk);
     },
     attack(c, b, e, a) {
       const cnt = a.n ?? 0;
       if (cnt < n - 1) { a.n = cnt + 1; return; }
-      if (e.s.flags.silence) return;
+      if (e.profile.beginSkillTurn || e.s.flags.silence) return;
       a.n = 0;
       const primary = new Set(c.targets || []);
       const atk = e.s.atk;
