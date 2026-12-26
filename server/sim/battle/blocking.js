@@ -9,6 +9,19 @@ import { canTargetEnemy, stealthOffKey } from '../targeting.js';
 // Only a ground contact made by the opening poll has the verified release order.
 const openingContacts = new WeakMap();
 
+// CheckInBlockRange reads local map positions as floats, rounds each operation
+// separately and accepts equality. Keep the unrounded distance for ranking.
+const groundRadiusSq = Math.fround(BLOCK_RADIUS_SQ.ground);
+function withinOpeningRange(e, o, c, r, d2) {
+  if (o.kind === 'device') return d2 < BLOCK_RADIUS_SQ.device;
+  if (!e._lockBlockerLife || e.motion !== 'WALK' || e.form || e.mem.ab || e.mem.carrier
+    || e.unbalanceUntil !== -Infinity || o.kind !== 'op' || o._leftOpeningTile || o.x !== c || o.y !== r
+    || o.form || o.trait.doll || o.trait.dollSwitching) return d2 < BLOCK_RADIUS_SQ.ground;
+  const f = Math.fround;
+  const dx = f(f(e.x) - c), dy = f(f(e.y) - r);
+  return f(f(dx * dx) + f(dy * dy)) <= groundRadiusSq;
+}
+
 function rejectsBlock(f) {
   return f.unblockable || f.levitate || f.fear || f.sleep;
 }
@@ -63,16 +76,19 @@ export class BattleBlocking {
         } else if (pass === 'movement' && timed) continue;
         const d2 = (e.x - c) * (e.x - c) + (e.y - r) * (e.y - r);
         if (opening) {
-          if (d2 >= BLOCK_RADIUS_SQ.ground) continue;
+          if (!withinOpeningRange(e, o, c, r, d2)) continue;
           if (!acceptsGroundPoll(e)) return false;
         }
         if (!this._blockerFor(o, e, w, fly, opening)) continue;
-        const k = fly ? 1 + (o.s.blockRadiusScale || 0) : 1;
-        const r2 = o.kind === 'device' ? BLOCK_RADIUS_SQ.device : fly ? BLOCK_RADIUS_SQ.fly * k * k : BLOCK_RADIUS_SQ.ground;
+        if (!opening) {
+          const k = fly ? 1 + (o.s.blockRadiusScale || 0) : 1;
+          const r2 = o.kind === 'device' ? BLOCK_RADIUS_SQ.device : fly ? BLOCK_RADIUS_SQ.fly * k * k : BLOCK_RADIUS_SQ.ground;
+          if (!(d2 < r2)) continue;
+        }
         // Each initial operator registers a block during its own update. A later operator
         // sees that enemy already claimed. Keep the existing order among different enemies.
         const preferred = opening && u && o.ownerId === u.ownerId ? o.deploySeq < u.deploySeq : d2 < bd;
-        if (d2 < r2 && preferred) { u = o; bd = d2; }
+        if (preferred) { u = o; bd = d2; }
       }
     }
     // Continuous Leithania pursuers do not occupy `_occ`; scan their entity list by actual coordinates so multiple
