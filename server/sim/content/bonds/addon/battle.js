@@ -176,7 +176,7 @@ function applyPassives(battle, st) {
       const mods = { aspd: num(bb.power_attack_speed) };
       if (bb.power_cost_scale != null) mods.costMul = num(bb.power_cost_scale, 1);
       if (bb.power_respawn_time != null) mods.redeployMul = num(bb.power_respawn_time, 1);
-      for (const u of st.ops) passiveBuff(battle, u, KEY.raidAspd, mods);
+      for (const u of st.ops) if (!st.raidSpeedHolders?.has(u)) passiveBuff(battle, u, KEY.raidAspd, mods);
       if (!st.raidMilestone) { st.raidMilestone = true; for (const u of st.members[ID.raid]) if (onField(u)) { fxOn(battle, 'bondMilestone', u, KEY.raid, 'aspd'); break; } }
     }
     st.raidMods = raidMods(bb, lv);
@@ -203,6 +203,23 @@ function applyPassives(battle, st) {
     if (!st.auraMods || st.auraMods.aspd !== v) st.auraMods = { aspd: v };
     st.auraWide = isFirstPeriod() || lv >= num(bb.power_bond_stack_cnt, Infinity);
   }
+}
+
+// Raid [all] is attached to eligible operators regardless of membership.
+// It checks on the first holder update and then every half second, separate
+// from the skill window and the jump checks. A tile move keeps the same buff.
+function installRaidSpeed(battle, st) {
+  const bb = st.bb[ID.raid];
+  const holders = new Set(st.ops.filter(u => u.kind === 'op' && u.commandReserveFor == null
+    && u.def.charId && !u.def.standInFor && !u.def.diyFor && battle.data.raw.chess?.[u.def.id]?.charId === u.def.charId));
+  st.raidSpeedHolders = holders;
+  battle.on('deploy', ({ unit, move }) => {
+    if (move || !holders.has(unit) || !onField(unit) || unit.s.flags.untargetable) return;
+    watchBond(battle, unit, 0.5, (u) => {
+      if (L(battle, st, ID.raid) < num(bb.power_bond_stack_cnt, Infinity) || u.findBuff(KEY.raidAspd)) return;
+      battle.addBuff(u, { key: KEY.raidAspd, mods: { aspd: bb.power_attack_speed } });
+    });
+  });
 }
 
 function raidMods(bb, lv) {
@@ -643,7 +660,14 @@ export function install(battle) {
   }
   if (!states.length) return;
   const byPid = Object.create(null);
-  for (const st of states) { byPid[st.pid] = st; applyPassives(battle, st); applyStatic(battle, st); }
+  for (const st of states) {
+    byPid[st.pid] = st;
+    if (st.tiers[ID.raid] && regulationWave(battle) && playerBondRecord(battle, st.pid, ID.raid)?.effectId === 'bondeffect_raid') {
+      installRaidSpeed(battle, st);
+    }
+    applyPassives(battle, st);
+    applyStatic(battle, st);
+  }
   battle.onArrival((u) => { const st = byPid[u.ownerId]; if (st) joinState(battle, st, u); });
   const has = (id, tier = 1) => states.some((st) => (st.tiers[id] ?? 0) >= tier);
 

@@ -158,7 +158,9 @@ test('Surtr rebuilding outside a Skillful source loses that grant, independent o
   h.step(10);
   assert.equal(u.s.aspd, 100);
   assert.equal(b.addLayers('p1', 'raidShip', 26), 26);
-  h.step(2);
+  h.step(4);
+  assert.equal(u.s.aspd, 100);
+  h.step();
   assert.equal(u.s.aspd, 150);
   assert.ok(!u.findBuff('bond:skillfulShip'));
   h.invariants();
