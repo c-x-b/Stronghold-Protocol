@@ -103,3 +103,70 @@ test('Caledo S1 and S2 outside regulation keep the post-hit fill', () => {
     assert.deepEqual(events, ['damageApplying', 'elementHit']);
   }
 });
+
+test('Caledo converts the value between ordered injury effects, including before a later full shield', () => {
+  const { b, u, spawn } = mirror();
+  const e = spawn();
+  const events = [];
+  b.on('elementHit', ({ source, target, dmg }) => {
+    events.push([source.id, target.id, dmg.element, dmg.amount]);
+  });
+  b.addBuff(u, { key: 'cap', injuryPriority: 1, injury(ev) { ev.amount = Math.min(1000, ev.amount); } });
+  b.addBuff(u, { key: 'seen', injury(ev) { events.push(['after', ev.amount]); } });
+  b.addBuff(u, { key: 'late', shieldHits: 1 });
+  const incoming = () => b.dealDamage({ source: e, target: u, type: 'arts', amount: 2000 });
+  assert.equal(incoming(), 0);
+  assert.deepEqual(events, [[u.id, u.id, 'anger', 150], ['after', 700]]);
+  b.addBuff(u, { key: 'early', injuryPriority: 2, shieldHits: 1 });
+  assert.equal(incoming(), 0);
+  b.addBuff(u, { key: 'cancel', injuryPriority: 2, injury(ev) { ev.block(); } });
+  assert.equal(incoming(), 0);
+  assert.equal(events.length, 2);
+  b.removeBuff(u, 'cancel');
+  for (const type of ['true', 'elemental']) b.dealDamage({ source: e, target: u, amount: 100, type });
+  u.skill.stop();
+  incoming();
+  assert.equal(events.filter(a => a[2] === 'anger').length, 1);
+  assert.equal(b.errorCount, 0);
+});
+
+test('Caledo conversion can trigger a burst before lethal physical or arts damage', () => {
+  for (const type of ['phys', 'arts']) {
+    const { b, u, spawn } = mirror();
+    const e = spawn();
+    u.hp = 1;
+    u.elem.anger = u.gaugeMax - 1;
+    const events = record({ b }, u);
+    b.on('hpDamage', () => events.push('hp'));
+    b.dealDamage({ source: e, target: u, amount: 2000, type });
+    assert.deepEqual(events, ['damageApplying', 'elementHit', 'elementBurst', 'hp']);
+    assert.equal(u.alive, false);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('Caledo self-fill stays with the departing life even if a later injury effect redeploys her', () => {
+  const { b, u, spawn } = mirror();
+  const e = spawn();
+  const life = u.deploySeq;
+  const seen = [];
+  b.on('elementHit', ({ target }) => seen.push(target.deploySeq));
+  b.addBuff(u, { key: 'exit', injury(ev) {
+    ev.block();
+    b.retreat(u);
+    b.redeploy(u);
+  } });
+  b.dealDamage({ source: e, target: u, amount: 100, type: 'arts' });
+  assert.ok(u.deployed && u.deploySeq !== life);
+  assert.deepEqual(seen, [life]);
+  assert.equal(u.elem.anger, 0);
+  assert.equal(b.errorCount, 0);
+});
+
+test('Caledo S2 still defers conversion outside regulation', () => {
+  const { b, u, spawn } = mirror({ round: 14 });
+  const events = record({ b }, u);
+  b.on('hpDamage', () => events.push('hp'));
+  b.dealDamage({ source: spawn(), target: u, amount: 100, type: 'arts' });
+  assert.deepEqual(events, ['damageApplying', 'hp', 'elementHit']);
+});
