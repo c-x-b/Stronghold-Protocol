@@ -593,11 +593,15 @@ export function performAttack(b, u, prof, targets, opts = null) {
     if (flight && foe && prof.projectile === 'boomerang') {
       throwBoomerang(b, u, prof, t, info);
     } else if (flight && foe) {
+      const regularTrace = opts?.windup > 0 && u.skill?.usesManualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
+          && t.side === 'enemy' && flight.speed === 10 && !!u.skill.spec.regularTrace;
+      if (regularTrace && prof.dmgType === 'arts' && u.skill.spec.switchAttackMode?.cacheBoltAtk) {
+        info.atkSource = { life: u._lifeSeq, atk: u.s.atk };
+      }
       const shotProf = tag ? { ...prof, tags: [...(prof.tags || []), tag] } : prof;
       // projectiles land even if the shooter died meanwhile (damage is credited to it)
       b.addProjectile({ from: u, target: t, ...flight, visual: vis, source: u, hitDead: prof.splashRadius > 0,
-        regularTrace: opts?.windup > 0 && u.skill?.usesManualChecks && !u.form && !u.def.diyFor && !u.def.standInFor
-          && t.side === 'enemy' && flight.speed === 10 && !!u.skill.spec.regularTrace,
+        regularTrace,
         onHit: (c) => resolveHit(b, u, shotProf, c.target, info, c.x, c.y) });
     } else {
       resolveHit(b, u, prof, t, info, t.x, t.y);
@@ -653,7 +657,10 @@ function throwBoomerang(b, u, prof, t, info) {
 
 /** Apply one attack hit (called on impact for projectiles). `target` may be null (splash on a dead target's spot). */
 export function resolveHit(b, u, prof, target, info, x, y) {
-  const atk = u.s.atk;
+  // A redeployed caster reuses the unit object. Movement and skill expiry
+  // keep the original lifetime, so these bolts still read live ATK then.
+  const source = info.atkSource;
+  const atk = source && source.life !== u._lifeSeq ? source.atk : u.s.atk;
   const scale = (prof.atkScale ?? 1) * u.s.atkScaleMul;
   let dealtTotal = 0;
   const baseType = prof.dmgType === 'heal' || prof.dmgType === 'none' ? 'phys' : prof.dmgType;

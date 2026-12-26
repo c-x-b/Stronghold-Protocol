@@ -289,3 +289,73 @@ test('other release or mode rules retain their handling of ordinary in-flight sh
     h.check();
   }
 });
+
+test('only a new lifetime makes an ordinary or skill bolt use the original attack cache', () => {
+  for (const grade of ['a', 'b']) for (const skillIndex of [0, 1]) for (const active of [false, true]) {
+    for (const change of ['new+', 'new-', 'live', 'move', 'stop', 'stun', 'kill']) {
+      const h = field({ grade, skillIndex });
+      const { b, u, sk } = h;
+      const e = h.target(false);
+      if (active) {
+        u.atkCd = 1;
+        sk.gainSp(sk.spCost, 'test');
+      }
+      assert.ok(h.runUntil(() => h.attacks.length > 0, 3));
+      assert.equal(sk.active, active);
+      const launch = u.s.atk, life = u._lifeSeq;
+      const replaced = change.startsWith('new');
+      if (replaced) {
+        b.retreat(u);
+        assert.ok(b.redeploy(u));
+        assert.notEqual(u._lifeSeq, life);
+        assert.ok(sk.activate('test', { free: true }));
+      } else if (change === 'move') assert.ok(b.relocate(u, 11, 3));
+      else if (change === 'stop' && active) sk.stop();
+      else if (change === 'stun') assert.ok(b.applyStatus(u, 'stun', { duration: 1 }));
+      else if (change === 'kill') b.kill(e);
+      if (!replaced) assert.equal(u._lifeSeq, life);
+      b.addBuff(u, { key: 'test:atk', mods: { atkFinal: change === 'new-' ? -100 : 100 } });
+      if (change === 'kill') {
+        h.step(10);
+        assert.deepEqual(h.hits, []);
+      } else {
+        assert.ok(h.runUntil(() => h.hits.some(c => c.dmg.isAttack), 1));
+        const hits = h.hits.filter(c => c.dmg.isAttack);
+        assert.equal(hits.length, 1);
+        assert.equal(hits[0].dmg.type, 'arts');
+        assert.equal(u.s.atkScaleMul, 1);
+        assert.notEqual(u.s.atk, launch);
+        assert.equal(hits[0].dmg.amount, replaced ? launch : u.s.atk);
+        if (replaced) assert.ok(!h.hits.some(c => c.dmg.tags.includes('kaitou:apop')));
+      }
+      h.check();
+    }
+  }
+});
+test('Kaitou ordinary, S1 and S2 bolts follow their targets at ten tiles per second', () => {
+  for (const grade of ['a', 'b']) for (const skillIndex of [0, 1]) for (const active of [false, true]) {
+    const h = field({ grade, skillIndex });
+    const target = h.target(false);
+    const volley = active && skillIndex === 1;
+    if (volley) h.target(false);
+    if (active) {
+      h.u.atkCd = 1;
+      h.sk.gainSp(h.sk.spCost, 'test');
+    }
+    assert.ok(h.runUntil(() => h.attacks.length > 0, 3));
+    assert.deepEqual(h.starts, active ? [21] : []);
+    assert.equal(h.attacks[0][1], volley);
+    const shots = h.b.projectiles.list;
+    assert.equal(shots.length, volley ? 2 : 1);
+    assert.ok(shots.every(p => p.x === 3 && p.age === 0 && p.speed === 10));
+    h.step();
+    assert.ok(shots.every(p => p.x === 3.3333330154418945 && p.y === 10));
+    target.x = 3.3333330154418945;
+    target.y = 11;
+    h.step();
+    const shot = shots.find(p => p.target === target);
+    assert.deepEqual([shot.x, shot.y], [3.3333330154418945, 10.333333015441895]);
+    if (volley) assert.equal(shots.find(p => p !== shot).x, 3.666666030883789);
+    h.check();
+  }
+});
