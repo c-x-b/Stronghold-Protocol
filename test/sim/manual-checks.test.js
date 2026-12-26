@@ -149,11 +149,43 @@ test('a timed cast starts at full duration and an explicit initial delay is hono
 
 function primeNaturalRecovery(h, missing = 1) {
   const sk = h.at(0).skill;
-  // Round four gives the first operator 73 preparation updates and 21 normal ones before
-  // the first scan. Put the next point (update 120) one or two updates away.
-  for (let i = 94; i < 120 - missing; i++) sk.recoverTimeSp(h.b.dt);
+  // Round four gives the first operator 73 preparation updates. Advance the
+  // natural recovery clock so its fourth point (update 120) is 'missing' steps away.
+  for (let i = 73 + h.b.tickCount; i < 120 - missing; i++) sk.recoverTimeSp(h.b.dt);
   sk.setSpTotal(sk.spCost - 1);
 }
+
+test('the first manual visit sees only natural SP actually credited by its object update', () => {
+  for (const [due, blocked, full, cast] of [[20, false, 20, 21], [21, false, 21, 21],
+    [22, false, 22, 27], [21, true, 22, 27]]) {
+    const h = wave([{ col: 3, spType: 'time', initSp: 0 }]);
+    const sk = h.at(0).skill;
+    h.step(20);
+    primeNaturalRecovery(h, due - 19);
+    const credits = [], visits = [];
+    if (blocked) h.b.on('spGain', ctx => {
+      if (ctx.reason === 'time' && h.b.tickCount === 21) ctx.amount = 0;
+    });
+    // spGain is a mutable request. Observe the balance after recovery and
+    // again on entry to the visit, before a successful cast spends the charge.
+    const recover = sk.recoverTimeSp.bind(sk), check = sk.checkManualSkill.bind(sk);
+    sk.recoverTimeSp = (...args) => {
+      const before = sk.spTotal;
+      recover(...args);
+      if (before !== sk.spTotal) credits.push([h.b.tickCount, before, sk.spTotal]);
+    };
+    sk.checkManualSkill = () => {
+      visits.push([h.b.tickCount, sk.spTotal]);
+      return check();
+    };
+    h.step(8);
+    assert.deepEqual(credits, [[full, 9, 10]]);
+    assert.deepEqual(visits, cast === 21 ? [[21, 10], [27, 0]] : [[21, 9], [27, 10]]);
+    assert.deepEqual(h.events, [[cast, 1]]);
+    assert.equal(h.b.errorCount, 0);
+    checkInvariants(h.b);
+  }
+});
 
 test('manual checks include the current natural SP step, with no grace for a missing second step', () => {
   for (const missing of [1, 2]) {
