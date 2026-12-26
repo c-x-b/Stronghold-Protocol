@@ -65,19 +65,40 @@ test('Fang S2 attaches after the first opening update, then counts only actual h
 });
 
 test('a final opening deployment attaches after its own next object pass, even beyond the preparation window', () => {
-  for (const [before, a] of [[21, 1], [22, 0]]) {
-    const { b, u, sk, step, finish } = field({ round: 1, before, spawn: 0, count: 1 });
-    assert.equal(u._openingBlock.updates, a);
+  for (const [before, a, delay] of [[21, 1, 0], [16, 0, 0], [22, 0, 2]]) {
+    const { b, u, step, finish } = field({ round: 1, before, spawn: 0, count: 1 });
+    if (delay) {
+      step(delay - 1);
+      assert.equal(u.deployed, false);
+      step();
+    }
+    const sk = u.skill;
+    assert.equal(u._openingBlock.updates, a - delay);
     assert.equal(sk.timeLeft, 14);
     assert.equal(u.s.blockCnt, 1 + a);
     step();
     assert.equal(u.s.blockCnt, 2);
     assert.equal(sk.timeLeft, 14 - a * stepSeconds);
     step(31 - a);
-    assert.equal(b.tickCount, 32 - a);
+    assert.equal(b.tickCount, delay + 32 - a);
     assert.equal(u.swing, null);
     step();
     assert.ok(u.swing?.prof.hitAllBlocked);
+    finish();
+  }
+});
+
+test('withdrawing before a late opening mode attaches invalidates the queued attachment', () => {
+  for (const replace of [false, true]) {
+    const { b, u, step, finish } = field({ round: 1, before: 22 });
+    step(2);
+    const mode = u.skill._openingMode;
+    assert.equal(mode.attached, false);
+    b.retreat(u);
+    if (replace) assert.ok(b.redeploy(u));
+    step(2);
+    assert.equal(mode.attached, false);
+    assert.equal(u.deployed, replace);
     finish();
   }
 });

@@ -33,8 +33,8 @@ const contact = h => h.spawn('enemy_1046_agent', { pos: [10, 8], mods: { speedMu
 
 test('the root ASPD talent waits one quarter second and keeps its overshoot on either skill', () => {
   for (const gold of [false, true]) for (const skillIndex of [0, 1]) {
-    // A long deployment queue leaves the last operator with no preparation updates.
-    const { b, u, step, finish } = field({ gold, round: 1, before: 22, piece: { skillIndex } });
+    // Round one unlocks on update 64, exactly 16 four-step waits after the first placement.
+    const { b, u, step, finish } = field({ gold, round: 1, before: 16, piece: { skillIndex } });
     assert.equal(u._openingBlock.updates, 0);
     hurt(b, u, u.hp / 4);
     const speeds = gold ? [135.714286, 132.578703, 136.75948] : [131.25, 127.620499, 132.459834];

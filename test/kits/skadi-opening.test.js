@@ -81,7 +81,7 @@ test('later board deployments see the talent immediately and the skill only afte
 
 test('Locate spans the DP boundary without restarting Born or searching on its last step', () => {
   for (const gold of [false, true]) {
-    for (const [round, before, a] of [[1, 7, 29], [3, 8, 30], [5, 9, 31], [2, 7, 32], [1, 22, 0]]) {
+    for (const [round, before, a] of [[1, 7, 29], [3, 8, 30], [5, 9, 31], [2, 7, 32], [1, 16, 0]]) {
       const starts = [];
       const { b, u, sk, step, finish } = field({ gold, round, before, spawn: 0, setup(b) {
         b.on('skillStart', ({ unit }) => { if (unit.uid === 1) starts.push(b.tickCount); });

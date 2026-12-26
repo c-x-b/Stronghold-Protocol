@@ -31,7 +31,7 @@ function field({ gold = false, before = 0, spawn, aspdAdd = 0, piece, ...opts } 
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, actual + ' != ' + expected);
 
 test('Gravel S1 starts on deployment, attaches after one update and first gives DEF on the next', () => {
-  for (const gold of [false, true]) for (const [round, before, a] of [[1, 22, 0], [1, 21, 1], [7, 16, 2]]) {
+  for (const gold of [false, true]) for (const [round, before, a] of [[1, 16, 0], [1, 21, 1], [7, 16, 2]]) {
     const seen = [];
     const { b, u, sk, step, finish } = field({ gold, round, before, setup(b) {
       for (const event of ['skillStart', 'deploy']) b.on(event, ({ unit }) => {

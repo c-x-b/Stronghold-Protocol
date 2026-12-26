@@ -22,6 +22,40 @@ function checkManualPlayer(battle, list) {
   }
 }
 
+// The per-board coroutine outlives the preparation window. A failed attempt
+// consumes its slot but only a successful deployment starts the next wait.
+function advanceOpeningLane(battle, lane, tick) {
+  if (tick < lane.next) return;
+  while (lane.index < lane.queue.length && !battle._endReq) { // loop-cap: consume one board slot per attempt
+    const u = lane.queue[lane.index++];
+    if (u.deferDeploy || u.removed || u.deploySeq) continue;
+    const opening = {};
+    if (!battle._safe(() => battle._deploy(u, { initial: true, opening }), 'initialDeploy', u)) continue;
+    lane.next = tick + lane.gap;
+    if (u.kind === 'op') {
+      // Negative offsets make the first object pass after a late placement poll one.
+      const updates = lane.updates - tick;
+      u._openingBlock = { deployment: opening.deployment, updates };
+      if (updates >= 0) initOpeningSearch(u, opening.deployment, updates);
+    }
+    return { u, opening };
+  }
+}
+
+function resumeOpening(battle) {
+  const lanes = battle._openingLanes;
+  for (const lane of lanes) {
+    const entry = advanceOpeningLane(battle, lane, lane.updates + 1 + battle.tickCount);
+    const skill = entry?.u.skill, mode = skill?._openingMode;
+    if (mode && !mode.onLocate && !mode.attached) {
+      // Resume after the next object pass, not at the end of the placement tick.
+      battle._coroTasks.attachments ??= [];
+      battle._coroTasks.attachments.push({ skill, mode });
+    }
+  }
+  if (lanes.every(lane => lane.index >= lane.queue.length)) battle._openingLanes = null;
+}
+
 // Existing objects update before the deployment coroutine resumes. Later operators' hooks
 // must not affect earlier ticks. Advance opening attack modes, talents, natural SP and block polling only.
 // Leave the battle clock, other effect durations, attacks, DP and wave actions at their origin.
@@ -42,30 +76,19 @@ function deployOpening(battle, lists) {
     // A cast started by the deployment coroutine resumes after the next object pass.
     for (const skill of modes) skill._attachOpeningMode();
     for (const lane of lanes) {
-      // Keep even over-capacity custom boards playable. Pieces beyond the window receive no updates.
-      if (tick < lane.next && tick < updates) continue;
-      while (lane.index < lane.queue.length) { // loop-cap: consume one board slot per attempt
-        const u = lane.queue[lane.index++];
-        if (u.deferDeploy) continue;
-        const opening = {};
-        if (!battle._safe(() => battle._deploy(u, { initial: true, opening }), 'initialDeploy', u)) continue;
-        // The first object update after deployment is poll 1. Count the preparation updates
-        // even without a skill or a target. A replacement has a different deploySeq.
-        if (u.kind === 'op') {
-          u._openingBlock = { deployment: opening.deployment, updates: updates - tick };
-          initOpeningSearch(u, opening.deployment, updates - tick);
-        }
-        if (u.skill?._openingMode || u.skill?._openingAspd) modes.push(u.skill);
-        if (u.kind === 'op' && u.skill?.spType === 'time' && !Number.isFinite(u.carry?.sp)) {
-          recovering.push({ u, opening });
-        }
-        lane.next = tick + lane.gap;
-        if (tick < updates) break;
+      const entry = advanceOpeningLane(battle, lane, tick);
+      if (!entry) continue;
+      const { u } = entry;
+      if (u.skill?._openingMode || u.skill?._openingAspd) modes.push(u.skill);
+      if (u.kind === 'op' && u.skill?.spType === 'time' && !Number.isFinite(u.carry?.sp)) {
+        recovering.push(entry);
       }
     }
     // Locate starts in this object pass, after the existing deployment coroutine was queued.
     for (const skill of modes) skill._attachOpeningMode(true);
   }
+  const pending = lanes.filter(lane => lane.index < lane.queue.length);
+  if (pending.length) battle._openingLanes = pending;
   // A piece outside the preparation window has not had its first update yet.
   for (const skill of modes) if (skill._openingMode && !skill._openingMode.onLocate && !skill._openingMode.attached) {
     battle.on('tick', () => skill._attachOpeningMode(), { once: true });
@@ -247,6 +270,14 @@ export class BattleLifecycle {
       if (this._coroTasks) {
         this._phase('coroutines', () => {
           const tasks = this._coroTasks;
+          // The deployment coroutines were registered before combat began.
+          if (tasks.attachments) {
+            for (const { skill, mode } of tasks.attachments) {
+              if (skill._openingMode === mode) skill._attachOpeningMode();
+            }
+            tasks.attachments = null;
+          }
+          if (this._openingLanes) resumeOpening(this);
           const triggerStart = FIRST_MANUAL_SCAN - MANUAL_SCAN_PERIOD;
           if (this._waveAfterObjects && this.tickCount === triggerStart - 1 && tasks.wave == null) {
             tasks.wave = ++tasks.seq;
