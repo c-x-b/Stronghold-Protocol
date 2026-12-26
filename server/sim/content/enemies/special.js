@@ -3,7 +3,8 @@
 
 import { ALLY_COLLIDER_RADIUS } from '../../constants.js';
 import { canTargetAlly, areaSelectable } from '../../targeting.js';
-import { periodicDamage } from '../../attack.js';
+import { regulationWave } from '../../battle/waveTiming.js';
+import { isHpLoss, periodicDamage } from '../../attack.js';
 import {
   BOOM_RADIUS, nthOf, stOf, T, elem, hurt, targetsNear, allTargets, areaAllies, areaAlliesInTiles, byPriority,
   stayRoute, spawnChildren, expose, auraBuff, watchDeaths, onTerrain, castSlot, grantHitShield, attackSkillOf,
@@ -214,7 +215,13 @@ function kitDefDecay(ab) {
 
 function kitExposeOnHit(ab) {
   const dur = T(ab, 'Expose.weak[limit]') ?? 0, scale = T(ab, 'Expose.damage_scale') ?? 1;
-  return [{ sil: true, taken(c, b) { const s = c.source; if (s && s.side === 'ally' && s.alive && s.kind !== 'device') expose(b, s, dur, scale); } }];
+  return [{ sil: true, taken(c, b, e) {
+    // Expose listens to injury. The wider damaged hook also includes direct HP loss.
+    if (isHpLoss(c.dmg) && regulationWave(b) && e.defId === 'enemy_1402_tgshd_2'
+      && e.def.raw === b.data.raw.enemies?.[e.defId]) return;
+    const s = c.source;
+    if (s && s.side === 'ally' && s.alive && s.kind !== 'device') expose(b, s, dur, scale);
+  } }];
 }
 
 /**
