@@ -35,3 +35,34 @@ test('a native rate change keeps seconds, including non-integral Q32 reciprocal 
     assert.equal(b.errorCount, 0);
   }
 });
+
+test('the update that removes a no-SP flag before recovery can pay the paused point', () => {
+  for (const release of ['remove', 'expire', 'after']) {
+    const { b, u, sk, step } = field();
+    step(29);
+    const before = sk.spProgress;
+    const duration = release === 'expire' ? 3 * 143165440 / 4294967296 : Infinity;
+    b.addBuff(u, { key: 'hold', flags: { noSp: true }, duration });
+    step(2);
+    assert.equal(sk.spProgress, before);
+    assert.equal(sk.spTotal, 4);
+    if (release === 'remove') b.removeBuff(u, 'hold');
+    if (release === 'after') b.on('tick', () => b.removeBuff(u, 'hold'), { once: true });
+    step();
+    assert.ok(!u.s.flags.noSp);
+    assert.equal(sk.spTotal, release === 'after' ? 4 : 5);
+    step();
+    assert.equal(sk.spTotal, 5);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('a stun alone does not pause a natural SP period', () => {
+  const { b, u, sk, step } = field();
+  step(29);
+  assert.ok(b.applyStatus(u, 'stun', { duration: 1 }));
+  step();
+  assert.equal(u.canAct, false);
+  assert.equal(sk.spTotal, 5);
+  assert.equal(b.errorCount, 0);
+});
