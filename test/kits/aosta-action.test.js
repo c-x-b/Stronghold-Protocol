@@ -58,14 +58,14 @@ test('an interrupted or replaced shooter leaves no projectile and a dead enemy t
   }
 });
 
-test('legacy waves and the separate S2 action retain arrows', () => {
+test('legacy waves and the separate S2 action retain native direct releases', () => {
   for (const opts of [{ modeId: 'mode_multi_normal' }, { round: 14 }, { version: 'act3autochess@V3_1' }, { skillIndex: 1 }]) {
     const { b, u, hits, attacks, spawn, runUntil } = field(opts);
     if (opts.skillIndex) assert.ok(u.skill.activate('test', { free: true }));
     spawn();
     assert.ok(runUntil(() => attacks.length, 1));
-    assert.equal(b.projectiles.list[0].speed, 14);
-    assert.equal(hits.length, 0);
+    assert.equal(b.projectiles.list.length, 0);
+    assert.ok(hits.length > 0);
     assert.equal(b.errorCount, 0);
   }
 });

@@ -39,7 +39,7 @@ test('Quercus ordinary bolts move at eight tiles per second starting after relea
     assert.deepEqual(hits, []);
     if (col === 6) {
       step();
-      assert.equal(shot.x, 4.266666412353516);
+      assert.equal(shot.x, 4 + 8 / 30);
       step(6);
       assert.deepEqual(hits, []);
     }
@@ -61,7 +61,7 @@ test('the ordinary bolt tracks a moving enemy and fizzles on a lost lock', () =>
     e.x = shot.x;
     e.y = 11;
     step();
-    assert.deepEqual([shot.x, shot.y], [4.266666412353516, 10.266666412353516]);
+    assert.deepEqual([shot.x, shot.y], [4 + 8 / 30, 10 + 8 / 30]);
     if (lost === 'kill') b.kill(e);
     else e.deploySeq++;
     step();
@@ -72,7 +72,7 @@ test('the ordinary bolt tracks a moving enemy and fizzles on a lost lock', () =>
   }
 });
 
-test('only the S2 heal flies, and it grants a point on arrival', () => {
+test('both modes use flight, and S2 grants a point on arrival', () => {
   for (const grade of ['a', 'b']) for (const skillIndex of [0, 1]) {
     const { b, sk, attacks, unit, runUntil, step, invariants } = field({ grade, skillIndex, patient: true });
     const ally = unit(2);
@@ -87,7 +87,7 @@ test('only the S2 heal flies, and it grants a point on arrival', () => {
       assert.equal(ally.hp, 500);
       assert.equal(ally.skill.spTotal, 0);
       step();
-    }
+    } else step(5);
     assert.ok(ally.hp > 500);
     assert.equal(ally.skill.spTotal, skillIndex);
     assert.equal(b.projectiles.list.length, 0);
@@ -103,7 +103,7 @@ test('forced attacks and other rulesets retain the default bolt speed', () => {
     const e = target(6);
     if (opts.forced) assert.ok(b.forceAttack(u, [e]));
     else assert.ok(runUntil(() => attacks.length > 0, 2));
-    assert.equal(b.projectiles.list[0].speed, 11);
+    assert.equal(b.projectiles.list[0].speed, 8);
     assert.equal(b.errorCount, 0);
   }
 });
@@ -119,6 +119,7 @@ function fire(opts = {}) {
   const profile = effectiveProfile(u);
   assert.equal(profile.dmgType, 'heal');
   performAttack(b, u, profile, [ally]);
+  b.tickCount++; // Emulate the end of the release tick without advancing the shot.
   return { ...h, ally };
 }
 
@@ -145,7 +146,7 @@ test('one S2 bolt still heals after the skill ends, even if its caster is replac
   }
 });
 
-test('a new patient life cannot inherit the S2 bolt, and unverified loadouts retain immediate healing', () => {
+test('a new patient life cannot inherit the S2 bolt, and unverified loadouts retain native healing', () => {
   const { b, ally, step } = fire();
   step();
   b.retreat(ally);
@@ -157,6 +158,7 @@ test('a new patient life cannot inherit the S2 bolt, and unverified loadouts ret
   for (const opts of [{ round: 14 }, { modeId: 'mode_multi_normal' }, { version: 'act3autochess@V3_1' },
     { borrowed: 'standInFor' }, { borrowed: 'diyFor' }]) {
     const h = fire(opts);
+    h.step(5);
     assert.equal(h.b.projectiles.list.length, 0);
     assert.ok(h.ally.hp > 100);
     assert.equal(h.ally.skill.spTotal, 1);
@@ -231,7 +233,7 @@ test('an ordinary damage bolt arriving during S2 is never a healing output', () 
 test('a last point on the visit tick can be spent that tick, a later impact waits for the next visit', () => {
   for (const late of [false, true]) {
     const { b, ally, step } = fire();
-    ally.x = late ? 5.8 : 5.5;
+    ally.x = late ? 5.5 : 5.3;
     ally.skill.setTrigger('SP_FULL');
     ally.skill.setSpTotal(ally.skill.spCost - 1);
     const times = [];

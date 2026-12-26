@@ -79,7 +79,7 @@ test('outside the verified mode Archetto scatter retains immediate damage', () =
   spawn(3.2);
   assert.ok(u.skill.activate('test', { free: true }));
   shoot(main);
-  fly(5);
+  fly(7);
   assert.equal(hits.length, 2);
   assert.equal(shots.list.length, 0);
   check();

@@ -24,7 +24,7 @@ function field(id, { version = 'act3autochess@V3_1_1', grade = 'a', skillIndex =
   const heals = [];
   b.on('heal', c => { if (!c.opts?.regen) heals.push([c.target.uid, c.amount]); }, { priority: -100 });
   const shoot = (...targets) => assert.ok(b.forceAttack(u, targets.length ? targets : null));
-  const fly = (n = 1) => { for (let i = 0; i < n; i++) b.projectiles.update(b.dt); };
+  const fly = (n = 1) => { for (let i = 0; i < n; i++) { b.tickCount++; b.projectiles.update(b.dt); } };
   return { ...h, u, a, other, heals, shoot, fly, shots: b.projectiles,
     check() { assert.equal(b.errorCount, 0); h.invariants(); } };
 }
@@ -64,7 +64,7 @@ test('Turdus S2 pays up front and launches on frame 18; a later ordinary bolt ca
   assert.deepEqual(heals.map(h => h[0]), [1]);
   assert.ok(heals[0][1] > u.s.atk);
   assert.equal(u.findBuff('turdus:camou'), null);
-  fly(3);
+  fly(4);
   assert.equal(a.findBuff('turdus:camou'), null);
   fly();
   assert.deepEqual(heals.map(h => h[0]), [1, 2, 3]);
@@ -100,10 +100,12 @@ test('Turdus S2 cancels before release and cannot chain from an invalidated pati
   }
 });
 
-test('Turdus S1 and earlier modes retain synchronous chains', () => {
+test('Turdus S1 and earlier modes use native heal flight', () => {
   for (const opts of [{ skillIndex: 0 }, { version: 'act3autochess@V3_1' }, { round: 14 }]) {
-    const { a, shoot, shots, heals, check } = field('3_03', opts);
+    const { a, shoot, shots, heals, check, fly } = field('3_03', opts);
     shoot(a);
+    assert.equal(shots.list.length, 1);
+    fly(12);
     assert.equal(shots.list.length, 0);
     assert.deepEqual(heals.map(h => h[0]), [2, 3]);
     check();

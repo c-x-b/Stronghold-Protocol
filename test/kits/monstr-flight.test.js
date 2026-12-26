@@ -20,13 +20,17 @@ function field({ grade = 'a', version = 'act3autochess@V3_1_1', skillIndex = 1, 
   u.atkCd = 999;
   if (active) {
     assert.ok(u.skill.activate('test', { free: true }));
-    step(16);
+    const blocked = u.profile.noAttack;
+    u.profile.noAttack = true;
+    while (!u.skill.active && b.tickCount < 16) step();
+    u.profile.noAttack = blocked;
+    u.atkCd = 999;
     assert.ok(u.skill.active);
   }
   const log = [];
   b.on('heal', ({ source, target, amount }) => { if (source === u) log.push([target.uid, amount]); });
   const shoot = t => assert.ok(b.forceAttack(u, [t]));
-  const fly = n => { for (let i = 0; i < n; i++) b.projectiles.update(b.dt); };
+  const fly = n => { for (let i = 0; i < n; i++) { b.tickCount++; b.projectiles.update(b.dt); } };
   return { ...h, u, a, r, shoot, fly, log, shots: b.projectiles.list };
 }
 
@@ -88,13 +92,14 @@ test('a missing, replaced or unhealable first patient cannot start the chain', (
   }
 });
 
-test('only the verified solo S2 loadout replaces immediate chain healing', () => {
+test('other boards retain native primary flight and chain healing', () => {
   for (const opts of [{ round: 14 }, { version: 'act3autochess@V3_1' }, { modeId: 'mode_single_17' },
     { modeId: 'mode_multi_abyss' }, { skillIndex: 2 }]) {
-    const { a, shoot, log, shots } = field({ ...opts, token: false });
+    const { a, shoot, log, shots, fly } = field({ ...opts, token: false });
     shoot(a);
+    fly(15);
     assert.deepEqual(log.map(x => x[0]), [3, 4, 5]);
-    assert.equal(shots.length, 0);
+    assert.equal(shots.length, 1);
   }
 });
 
@@ -103,12 +108,13 @@ test('Mon3tr S2 sends one separate moving heal to a full reconstruction without 
   r.hp = r.s.maxHp;
   assert.equal(b.effectiveProfile(u).canAttack(b, u), false);
   assert.equal(u.stats.attacks, 1);
-  step(6);
+  step(7);
   assert.equal(log.filter(([id]) => id === 2).length, 1);
   assert.ok(runUntil(() => b.projectiles.list.length > 0, 1));
   assert.deepEqual(b.projectiles.list.map(p => [p.target.uid, p.speed]), [[2, 10]]);
   u.skill.end('interrupt');
-  step(4);
+  u.atkCd = 999; // Isolate the delayed request from a new ordinary attack after the mode reset.
+  step(5);
   assert.equal(log.filter(([id]) => id === 2).length, 1);
   step(1);
   assert.equal(log.filter(([id]) => id === 2).length, 2);
@@ -122,7 +128,7 @@ test('replacing the reconstruction before or during the extra heal cancels only 
   for (const released of [false, true]) {
     const { r, b, log, shoot, step, runUntil } = field({ active: true });
     shoot(r);
-    step(6);
+    step(7);
     assert.ok(log.length);
     if (released) assert.ok(runUntil(() => b.projectiles.list.length > 0, 1));
     const healed = log.length;

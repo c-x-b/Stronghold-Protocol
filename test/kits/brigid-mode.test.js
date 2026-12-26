@@ -41,13 +41,13 @@ test('Brigid S2 waits for attachment before changing ATK, wind-up and the boomer
     assert.equal(sk.active, false);
     const normal = [base, 13, false], active = [boosted, 11, true];
     assert.deepEqual(mode(), normal);
+    const seen = [];
+    b.projectiles.add({ from: u, to: u, speed: 0, onHit: () => seen.push(mode()) });
     step(); // c = 21, paid
     assert.equal(sk.active, true);
     assert.equal(sk.spTotal, 0);
     assert.equal(sk.attackOverride(), null);
     assert.deepEqual(mode(), normal);
-    const seen = [];
-    b.projectiles.add({ from: u, to: u, speed: 0, onHit: () => seen.push(mode()) });
     step(); // c + 1, projectile pass before attachment
     assert.deepEqual(seen, [normal]);
     assert.deepEqual(mode(), active);
@@ -70,7 +70,7 @@ test('Brigid S2 waits for attachment before changing ATK, wind-up and the boomer
 
 test('an ordinary throw released before attachment keeps the only boomerang until caught', () => {
   for (const grade of ['a', 'b']) {
-    const { u, step, throws, catches, slows, cuts, clean } = field({ grade, cooldown: 10 / 30 });
+    const { u, step, throws, catches, slows, cuts, clean } = field({ grade, cooldown: 9 / 30 });
     step(22);
     assert.equal(u.swing.at, 22);
     step();
@@ -85,8 +85,8 @@ test('an ordinary throw released before attachment keeps the only boomerang unti
     assert.equal(u.trait.boomerangsOut, 0);
     step(12);
     assert.deepEqual(throws, [[22, false], [54, true]]);
-    step(49);
-    assert.deepEqual(catches, [[42, false], [103, true]]);
+    step(50);
+    assert.deepEqual(catches, [[42, false], [104, true]]);
     assert.deepEqual(slows, [[58, 1]]);
     assert.equal(cuts.length, 4);
     assert.equal(u.trait.boomerangsOut, 0);
@@ -106,10 +106,10 @@ test('expiry cancels an unissued skill throw but leaves the in-flight profile an
     assert.deepEqual(throws, end === 35 ? [[34, true]] : []);
     if (end === 35) {
       assert.equal(u.trait.boomerangsOut, 1);
-      step(48);
+      step(52);
       assert.deepEqual(slows, [[38, 1]]);
       assert.equal(cuts.length, 4);
-      assert.deepEqual(catches, [[83, true]]);
+      assert.deepEqual(catches, [[84, true]]);
       assert.equal(throws.length, 1);
       assert.equal(u.trait.boomerangsOut, 0);
     }
@@ -118,7 +118,7 @@ test('expiry cancels an unissued skill throw but leaves the in-flight profile an
 });
 
 test('a lost target permits one empty return and no cuts or slow', () => {
-  const { b, target, u, step, throws, catches, cuts, slows, clean } = field({ cooldown: 11 / 30 });
+  const { b, target, u, step, throws, catches, cuts, slows, clean } = field({ cooldown: 10 / 30 });
   step(22);
   assert.equal(u.swing.at, 23);
   step();
@@ -127,7 +127,7 @@ test('a lost target permits one empty return and no cuts or slow', () => {
   assert.deepEqual(throws, [[34, true]]);
   b.kill(target);
   step(60);
-  assert.deepEqual(catches, [[83, true]]);
+  assert.deepEqual(catches, [[84, true]]);
   assert.equal(u.trait.boomerangsOut, 0);
   assert.deepEqual([cuts, slows], [[], []]);
   clean();

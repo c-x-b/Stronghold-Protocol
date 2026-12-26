@@ -86,7 +86,7 @@ test('a real ordinary bolt converts arts damage only if the listener is attached
     h.target();
     h.until(25);
     h.charge();
-    h.until(35);
+    h.until(33);
     assert.equal(h.starts[0][0], 27);
     assert.equal(h.impacts.length, 1);
     const [tick, damage] = h.impacts[0];
@@ -112,7 +112,7 @@ test('a normal release before attachment survives, a pending one is cancelled on
     assert.equal(allyWindup(h.b, h.u), h.normal);
     h.until(23);
     assert.equal(h.u.swing, null);
-    h.until(35);
+    h.until(33);
     assert.deepEqual(h.releases, due <= 22 ? [due] : []);
     assert.equal(h.impacts.length, h.releases.length);
     assert.equal(h.buildup.length, skillIndex ? 0 : h.releases.length);
@@ -288,7 +288,7 @@ test('S2 attaches its speed and two-target attack after the object pass and expi
     h.target();
     u.atkCd = 2;
     h.charge();
-    until(21);
+    until(20);
     const seen = [];
     for (let i = 0; i < 3; i++) {
       b.addProjectile({ from: u, to: { x: u.x + i + 0.5, y: u.y }, speed: 30, onHit: () => {

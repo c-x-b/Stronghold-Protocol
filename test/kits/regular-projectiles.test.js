@@ -55,10 +55,10 @@ test('Lappland snapshots each ranged shot and keeps the lord melee rule during S
   shoot(blocked);
   assert.ok(u.skill.activate('test', { free: true }));
   shoot(spawn(0), spawn());
-  assert.deepEqual(shots.list.map(p => p.speed), [14, 14, 6]);
+  assert.deepEqual(shots.list.map(p => p.speed), [10, 6, 6]);
   const other = field('1_18');
   other.shoot(other.spawn());
-  assert.equal(other.shots.list[0].speed, 14);
+  assert.equal(other.shots.list[0].speed, 10);
 });
 
 test('Jessica detaching S2 on the strike step cancels only the pending S2 attack', () => {
@@ -71,7 +71,7 @@ test('Jessica detaching S2 on the strike step cancels only the pending S2 attack
     assert.equal(u.swing.at, b.tickCount);
     u.skill.timeLeft = 0.01 + (early ? 0 : b.dt);
     b.step();
-    const fired = early && round === 11 ? 0 : 1;
+    const fired = early ? 0 : 1;
     assert.equal(attacks.length, fired);
     assert.equal(shots.list.length, fired);
     if (fired) assert.equal(shots.list[0].speed, 10);
@@ -178,7 +178,7 @@ test('Frostleaf retains the original branch at close range, against her block or
     held.blockedBy = null;
     shoot(spawn(1));
     if (Object.keys(opts).length) shoot(spawn());
-    assert.ok(shots.list.every(p => p.speed === 14 && !p.regularTrace));
+    assert.ok(shots.list.every(p => p.speed === 10 && !p.regularTrace));
   }
 });
 
@@ -189,7 +189,7 @@ test('Greyy Alter checks one or two separate ground splashes on a single stop af
     const center = spawn(), fly = spawn(3.3), near = spawn(3.6);
     fly.motion = 'FLY';
     shoot(center);
-    step(8);
+    step(10);
     assert.equal(hits.length, 0);
     step();
     assert.deepEqual(hits.map(h => h.target.id), [center.id, near.id]);
@@ -285,16 +285,18 @@ test('Leto checks lord distance per target on ordinary and S2 releases', () => {
     if (active) assert.ok(u.skill.activate('test', { free: true }));
     shoot(far, near, blocked);
     blocked.blockedBy = null;
-    assert.deepEqual(shots.list.map(p => p.speed), [10, 14, 14]);
+    assert.deepEqual(shots.list.map(p => p.speed), [10, 10, 10]);
     fly(8);
-    assert.deepEqual(hits.map(x => x.target.id), [near.id, blocked.id]);
+    assert.deepEqual(hits.map(x => x.target.id), [near.id]);
     fly();
-    assert.equal(hits[2].target, far);
+    assert.equal(hits[1].target, far);
+    fly();
+    assert.equal(hits[2].target, blocked);
     check();
   }
   const { spawn, shoot, shots } = field('1_16', { round: 14 });
   shoot(spawn());
-  assert.equal(shots.list[0].speed, 14);
+  assert.equal(shots.list[0].speed, 10);
 });
 
 test('Volcano locks its list at windup, without adding newcomers or replacement lives', () => {
@@ -302,7 +304,7 @@ test('Volcano locks its list at windup, without adding newcomers or replacement 
     const { u, b, spawn, shots, step, runUntil, check } = field('4_02', { skillIndex: 2 });
     // The shipped Skill_Loop has no hit event. Supply a windup to exercise
     // the gap separately without inventing a release frame in the kit.
-    u.def = { ...u.def, skillAnims: { 2: { dur: 1.2, hit: 0.4 } } };
+    u.def = { ...u.def, skillAnims: { 2: { dur: 1.2, hit: 0.4, shot: 6 } } };
     const enemies = Array.from({ length: count }, () => spawn(2));
     assert.ok(u.skill.activate('test', { free: true }));
     let draws = 0;
@@ -331,7 +333,7 @@ test('ordinary attacks and boss rounds do not draw Volcano targets at windup', (
     const { u, spawn, runUntil, check } = field('4_02', { skillIndex: 2, round });
     spawn(2);
     if (round === 14) {
-      u.def = { ...u.def, skillAnims: { 2: { dur: 1.2, hit: 0.4 } } };
+      u.def = { ...u.def, skillAnims: { 2: { dur: 1.2, hit: 0.4, shot: 6 } } };
       assert.ok(u.skill.activate('test', { free: true }));
     }
     assert.ok(runUntil(() => u.swing, 2));
@@ -351,6 +353,7 @@ test('real Volcano without a hit event selects once before dispatching beforeAtt
   }, { priority: 500 });
   assert.ok(runUntil(() => seen, 1));
   assert.deepEqual(seen, [1, 4, 4]);
-  assert.equal(draws, 1);
+  assert.equal(draws, 2); // The native clock already began the next swing on the end frame.
+  assert.ok(u.swing && u.swing.at > b.tickCount);
   check();
 });

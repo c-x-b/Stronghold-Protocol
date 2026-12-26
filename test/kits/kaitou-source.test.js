@@ -56,7 +56,7 @@ test('neither Kaitou skill can add elemental damage to ordinary shots already in
     // Vary arrival around the cast at 27 and the following mode switch.
     assert.deepEqual(h.starts, [27]);
     assert.deepEqual(h.attacks, [[start + 19, false]]);
-    assert.deepEqual(h.hits.filter(c => c.dmg.isAttack).map(c => [c.tick, c.dmg.isSkill]), [[start + 26, false]]);
+    assert.deepEqual(h.hits.filter(c => c.dmg.isAttack).map(c => [c.tick, c.dmg.isSkill]), [[start + 25, false]]);
     assert.deepEqual(h.bursts, []);
     h.check();
   }

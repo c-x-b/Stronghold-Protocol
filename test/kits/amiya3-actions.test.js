@@ -124,7 +124,7 @@ test('S2 loses its wind-up on stun, earlier modes keep ranged true damage', () =
     if (round === 11) b.applyStatus(u, 'stun', { duration: 1 });
     step(u.swing?.wind ?? 24);
     assert.equal(attacks.length, round === 11 ? 0 : 1);
-    assert.equal(b.projectiles.list.length, round === 11 ? 0 : 1);
+    assert.equal(b.projectiles.list.length, 0);
     assert.equal(b.errorCount, 0);
   }
 });
@@ -198,7 +198,7 @@ test('S2Attack does not attach to a replacement during lethal damage or after in
       target.hp = target.s.maxHp;
     });
     start();
-    if (stop) u.skill.stop();
+    if (stop) { u.skill.stop(); u.atkCd = 999; }
     step(36);
     assert.equal(hits.length, stop ? 0 : 1);
     assert.ok(!e.findBuff('amiya3:s2') && !e.findBuff('slow'));

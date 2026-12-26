@@ -34,6 +34,7 @@ test('near and far Rosmontis projectiles arrive on the first effective update fo
     performAttack(b, u, effectiveProfile(u), [e]);
     assert.equal(b.projectiles.list.length, 1);
     assert.deepEqual(hits, []);
+    b.tickCount++;
     b.projectiles.update(1 / 30);
     assert.equal(b.projectiles.list.length, 0);
     assert.deepEqual(hits.map(x => x[2]), mode ? ['phys', 'arts'] : ['phys']);
@@ -63,7 +64,9 @@ test('other boards and active S2/S3 retain their old projectile path', () => {
     if (opts.mode === 3) { e.blockedBy = u; u.blocking.push(e); }
     performAttack(b, u, effectiveProfile(u), [e]);
     const [shot] = b.projectiles.list;
-    assert.ok(shot && !shot.attachToTarget, JSON.stringify(opts));
+    if (opts.mode !== 2) { assert.equal(shot, undefined); assert.ok(hits.length); continue; }
+    assert.equal(shot.life, 1.2);
+    b.tickCount++;
     b.projectiles.update(1 / 30);
     assert.deepEqual(hits, []);
     assert.equal(b.errorCount, 0);
@@ -76,6 +79,7 @@ test('activating S2 cannot change a normal projectile already released', () => {
   spawn(8); // outside the ordinary splash but inside S2
   performAttack(b, u, effectiveProfile(u), [e]);
   assert.ok(u.skill.activate('test', { free: true }));
+    b.tickCount++;
   b.projectiles.update(1 / 30);
   assert.deepEqual(hits.map(x => x[1]), [e.id]);
   assert.equal(b.errorCount, 0);
@@ -104,7 +108,7 @@ test('one aftershock starts its scaled wait at release for both normal and S1', 
     assert.equal(b.projectiles.list.length, 0);
     step();
     assert.equal(b.projectiles.list.length, 1);
-    assert.ok(b.projectiles.list[0].attachToTarget);
+    assert.ok(b.projectiles.list[0].life === b.dt);
     const hp = e.hp;
     step();
     assert.equal(hp - e.hp, u.s.atk * 0.5);
@@ -153,6 +157,6 @@ test('an interrupted main projectile does not own the shock, legacy shots still 
   const old = release({ round: 14 });
   old.step(20);
   assert.deepEqual(old.hits.map(x => x[2]), ['phys', 'shock']);
-  assert.equal(old.hits[1][0] - old.hits[0][0], 9);
+  assert.equal(old.hits[1][0] - old.hits[0][0], 5);
   assert.equal(b.errorCount + old.b.errorCount, 0);
 });
