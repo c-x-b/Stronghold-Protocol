@@ -200,3 +200,105 @@ test('releasing the blocker before the damage callback permits Blink on that sam
   hit(b, e, u);
   assert.equal(e.x, 8);
 });
+
+const plant = 'enemy_10003_trwlpl_2';
+function meal(options = {}) {
+  const group = lane(plant, { tiles: [[9, 6], [10, 6]], ...options });
+  const { h, b, e } = group;
+  e.x = 5;
+  h.step();
+  assert.ok(e.findBuff('ab:channel'));
+  return { ...group, event: b.tickCount + 23 };
+}
+
+test('Devour locks just one card before its death hooks, then Eat resets the full respawn timer', () => {
+  const { b, h, e, u, event } = meal();
+  const twin = h.unit(2);
+  let rescued;
+  b.on('death', ({ unit }) => { if (unit === u) rescued = b.redeploy(u); });
+  h.step(23);
+  assert.equal(b.tickCount, event);
+  assert.ok(u.alive);
+  h.step();
+  assert.ok(!u.alive && twin.alive);
+  assert.equal(rescued, false);
+  assert.equal(u.mem.devouredBy, e);
+  b.kill(twin);
+  assert.ok(b.redeploy(twin));
+  u.respawnAt = b.time;
+  h.step(599);
+  assert.equal(b.tickCount, event + 600);
+  assert.equal(b._isRespawnCardReady(u), false);
+  assert.equal(b.redeploy(u), false);
+  h.step();
+  assert.ok(!u.mem.devouredBy && !u.alive);
+  assert.ok(!e.findBuff('ab:channel'));
+  assert.equal(u.respawnAt, (event + 600) / 30 + u.base.respawnTime);
+  assert.equal(b._isRespawnCardReady(u), false);
+  assert.equal(b.errorCount, 0);
+});
+
+test('death just before Eat completes releases once without resetting or instantly redeploying', () => {
+  const { h, b, e, u } = meal();
+  h.step(24);
+  u.respawnAt = b.time + 1;
+  h.step(599);
+  assert.ok(u.mem.devouredBy);
+  b.kill(e);
+  assert.ok(!u.mem.devouredBy && !u.alive);
+  assert.equal(u.respawnAt, b.time + 1);
+  h.step(29);
+  assert.ok(!b._isRespawnCardReady(u));
+  h.step();
+  assert.ok(u.alive || b._isRespawnCardReady(u));
+});
+
+test('Devour cannot swallow a replacement life, an interrupted attack or a distant card', () => {
+  for (const interrupt of [true, false]) {
+    const { h, b, e, u } = meal();
+    h.step(23);
+    if (interrupt) b.applyStatus(e, 'stun', { duration: 1 });
+    else {
+      b.retreat(u);
+      assert.ok(b.redeploy(u));
+    }
+    h.step(2);
+    assert.ok(u.alive && !u.mem.devouredBy);
+  }
+  const { e, h } = lane(plant);
+  e.x = 4.99;
+  h.step(60);
+  assert.ok(!e.findBuff('ab:channel'));
+  const old = lane(plant, { round: 14, pos: [9, 5] });
+  old.h.step(90);
+  assert.ok(old.u.alive);
+});
+
+test('a blocker leaving Devour and a battle ending during Eat leave no stale holder', () => {
+  const { h, b, e, u } = meal();
+  e.x = 6;
+  b._checkBlock(e);
+  assert.equal(e.blockedBy?.uid, 1);
+  b.retreat(u);
+  h.step(25);
+  assert.ok(!u.mem.devouredBy);
+  const next = meal();
+  next.h.step(24);
+  assert.ok(next.u.mem.devouredBy);
+  next.b.forceEnd('timeout');
+  assert.ok(!next.u.mem.devouredBy);
+});
+
+test('the holder exists during the kill callback and is removed if a rescue prevents death', () => {
+  const { h, b, e, u } = meal();
+  let held = false;
+  b.on('kill', ({ victim }) => {
+    if (victim !== u) return;
+    held = u.mem.devouredBy === e;
+    u.hp = 1;
+  });
+  h.step(24);
+  assert.ok(held && u.alive && !u.mem.devouredBy);
+  assert.ok(!e.findBuff('ab:channel'));
+  assert.equal(b.errorCount, 0);
+});

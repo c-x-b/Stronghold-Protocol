@@ -60,7 +60,7 @@ export class BattleDeploy {
    * restored right after the skill reset, before the `deploy` hook fires.
    */
   _deploy(u, { initial = false, carry = null, tile = null, keepSp = null, preBattleAggroSeq = null, mobilePosition = null, opening = null } = {}) {
-    if ((u.alive && u.deployed) || u._removing) return false;
+    if ((u.alive && u.deployed) || u._removing || u.mem?.devouredBy) return false;
     const R0 = tile ? tile[0] : u.homeR, C0 = tile ? tile[1] : u.homeC;
     const mobile = u.kind === 'token' && u.mem?.lethaniaPursuit === true;
     if (mobile && (!mobilePosition || !Number.isFinite(mobilePosition.x) || !Number.isFinite(mobilePosition.y))) {
@@ -233,14 +233,7 @@ export class BattleDeploy {
       unit.markDirty();
       if (unit.kind === 'op' && !permanent) {
         if (reason === 'killed') { const pp = this._pp(unit.ownerId); if (pp) pp.deaths++; }
-        const mul = unit.persist.redeployMul * unit.s.redeployMul;
-        const respawnSec = Math.max(0, unit.base.respawnTime * mul);
-        unit.respawnAt = this.time + respawnSec;
-        if (this._regulationRedeploy) {
-          unit._respawnRemaining = fpFromFloat(respawnSec);
-          unit._respawnReady = false;
-          unit._respawnSyncedAt = unit.respawnAt;
-        }
+        this._startRespawnPeriod(unit);
         if (this.isDown(unit)) this._layBody(unit); // before `die` / `death`: the body's tile is final for them
       } else {
         unit.removed = true;
@@ -342,6 +335,29 @@ export class BattleDeploy {
     return false;
   }
 
+  _startRespawnPeriod(unit) {
+    const mul = unit.persist.redeployMul * unit.s.redeployMul;
+    const respawnSec = Math.max(0, unit.base.respawnTime * mul);
+    unit.respawnAt = this.time + respawnSec;
+    if (this._regulationRedeploy) {
+      unit._respawnRemaining = fpFromFloat(respawnSec);
+      unit._respawnReady = false;
+      unit._respawnSyncedAt = unit.respawnAt;
+    }
+  }
+
+  // Normal digestion starts a fresh period. Early removal only unlocks the
+  // existing card [ASSUMED: its countdown is suspended while held].
+  _releaseDevouredCard(card, enemy, reset) {
+    if (card.mem.devouredBy !== enemy) return;
+    delete card.mem.devouredBy;
+    if (card.alive || card.removed) return;
+    if (reset) this._startRespawnPeriod(card);
+    else if (card.respawnAt === card._respawnSyncedAt && Number.isFinite(card._respawnRemaining)) {
+      card.respawnAt = card._respawnSyncedAt = this.time + card._respawnRemaining / Q32_ONE;
+    }
+  }
+
   /** Snap any mid-step external `respawnAt` mutations at the current tick's clock before advancing time. */
   _syncRespawnCards() {
     for (const u of this.allyUnits) syncRespawnCard(this, u);
@@ -352,7 +368,7 @@ export class BattleDeploy {
     for (const u of this.allyUnits) {
       if (u.alive || u.removed || u.kind !== 'op' || !(u.deploySeq > 0)) continue;
       syncRespawnCard(this, u);
-      if (u._respawnReady || !Number.isFinite(u._respawnRemaining)) continue;
+      if (u.mem?.devouredBy || u._respawnReady || !Number.isFinite(u._respawnRemaining)) continue;
       u._respawnRemaining -= Q32_STEP;
       if (u._respawnRemaining < Q32_EPSILON) {
         u._respawnReady = true;
@@ -363,6 +379,7 @@ export class BattleDeploy {
 
   /** Whether a downed operator's card has finished its respawn countdown. Pass readonly=true for pure view queries. */
   _isRespawnCardReady(u, readonly = false) {
+    if (u.mem?.devouredBy) return false;
     if (!this._regulationRedeploy) return this.time + 1e-9 >= u.respawnAt;
     if (!readonly) {
       syncRespawnCard(this, u);

@@ -15,7 +15,7 @@ import { isHpLoss } from '../../attack.js';
 import { attackWindup } from '../../ai.js';
 import { scheduleDeathChild } from './deathSpawnPosition.js';
 import {
-  hurt, elem, areaAllies, areaAlliesInTiles, fieldAllies, targetsNear, auraAllies, remainingRoute, stayRoute, spawnChildren, nthOf, canCast, BOOM_RADIUS, auraBuff, watchDeaths,
+  byPriority, hurt, elem, areaAllies, areaAlliesInTiles, fieldAllies, targetsNear, auraAllies, remainingRoute, stayRoute, spawnChildren, nthOf, canCast, BOOM_RADIUS, auraBuff, watchDeaths,
   unbalancedNow, castSlot, stepToward, setForm, directShotPick,
 } from './helpers.js';
 import { skill, stealth, ep, refraction, reborn, deathBoom, blockWeight, noAirTargets } from './archetypes.js';
@@ -108,6 +108,62 @@ function kitWindHunter(ab, enemy, battle) {
       e.route.ptIdx = 0;
       b.fx('blink', { x: e.x, y: e.y, id: e.id, fx, fy });
       b._checkBlock(e);
+    },
+  }];
+}
+
+// The default form attacks even though its normal damage profile is NONE.
+// No TRFOOD devices or allied food are present here. No InitEat override is known.
+// Limit the holder to actual operator cards, never a matching character name.
+function kitDevourPlant(ab, enemy, battle) {
+  const eat = ab.sk.Eat;
+  if (!ab.sk.Devour || !(eat?.bb.duration > 0) || !regulationWave(battle) || enemy.defId !== 'enemy_10003_trwlpl_2'
+    || enemy.def.raw !== battle.data.raw.enemies?.[enemy.defId]) return [];
+
+  let swing = null, held = null, until = 0;
+  function release(reset) {
+    if (!held) return;
+    const card = held;
+    held = null;
+    battle._releaseDevouredCard(card, enemy, reset);
+  }
+  battle.on('battleEnd', () => release(false), { owner: enemy });
+  return [{
+    death() { release(false); },
+    tick(b, e) {
+      const now = b.tickCount;
+      if (held) {
+        if (now < until) return;
+        release(true);
+        b.removeBuff(e, 'ab:channel');
+        return;
+      }
+      if (swing) {
+        const { target, life, start } = swing;
+        if (!canCast(e, false, b) || e.s.flags.fear || e.s.flags.disarm || now - start >= 45) {
+          swing = null;
+          b.removeBuff(e, 'ab:channel');
+        } else if (now - start === 24 && target.alive && target.deployed && target._lifeSeq === life
+          && !target.mem.devouredBy) {
+          swing = null;
+          held = target;
+          target.mem.devouredBy = e;
+          until = now + Math.round(eat.bb.duration / TICK);
+          b.kill(target, e);
+          if (!e.alive || !held) return;
+          if (target.alive) {
+            release(false);
+            b.removeBuff(e, 'ab:channel');
+          } else castSlot(b, e, eat);
+        }
+        return;
+      }
+      if (now <= e.bornUntilTick || !canCast(e, false, b) || e.s.flags.fear || e.s.flags.disarm) return;
+      const target = byPriority(e, targetsNear(b, e, 1))[0];
+      if (target?.kind !== 'op' || target.uid == null) return;
+      swing = { start: now, target, life: target._lifeSeq };
+      b.addBuff(e, { key: 'ab:channel' });
+      castSlot(b, e, ab.sk.Devour, 1.5);
     },
   }];
 }
@@ -1945,6 +2001,7 @@ const same = (kit) => kit;
 export const REGULATION_KITS = Object.freeze({
   enemy_10077_mpbarr: kitMealTerminal,
   enemy_2135_shkrbt: kitWindHunter,
+  enemy_10003_trwlpl_2: kitDevourPlant,
   enemy_1406_chghmr: kitChghmr,
   enemy_1375_ltnclr: kitLtnclr,
   enemy_1375_ltnclr_2: same(kitLtnclr),
