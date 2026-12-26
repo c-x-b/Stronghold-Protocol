@@ -9,13 +9,14 @@
 // threshold is not reached on version data, same rule as core.reached.
 
 import * as S from '../support/index.js';
-import { installLayerReaders, regularHolders } from './periodic.js';
+import { installLayerReaders, regularHolders, watchBond } from './periodic.js';
 import { regulationWave } from '../../battle/waveTiming.js';
 import { ursusTempExtra } from '../garrisons.js';
 import { lendItemEffects } from '../items.js';
 import { damageAttackType, isHpLoss } from '../../attack.js';
 import { bodyInKeys } from '../../body.js';
-import { COLS } from '../../constants.js';
+import { COLS, FIXED_STEP } from '../../constants.js';
+import { PrecisePeriodicTimer, fpFromFloat } from '../../periodicTimer.js';
 import { tileKeyOf } from '../../targeting.js';
 import { msg } from '../../../../shared/i18n.js';
 import { bbCap } from '../../../../shared/plugins/officialBounds.js';
@@ -1011,10 +1012,71 @@ function docRecoverTarget(u, pid) {
     && (u.kind === 'op' || u.kind === 'token');
 }
 
+// One independent aura per source and recipient. The recipient advances its own
+// timers during preparation too, even if the source deploys after the recipient.
+function installDocCoverage(battle, pid, bb, three, sources) {
+  const targets = new Map();
+  const period = fpFromFloat(0.3);
+  let legacy = new Map();
+
+  const sync = (a, records, update) => {
+    let shelter = legacy.get(a) || 0;
+    for (const m of sources) {
+      const key = `bond:doc:regen:${m.id}`;
+      let entry = records.get(m);
+      const inside = S.onField(m) && S.inRange(m, a);
+      if (entry && (!inside || entry.life !== m._lifeSeq)) {
+        records.delete(m);
+        battle.removeBuff(a, key);
+        entry = null;
+      }
+      if (!inside) continue;
+      if (!entry) {
+        const timer = new PrecisePeriodicTimer();
+        timer.reset(period, false);
+        entry = { timer, life: m._lifeSeq, resistance: 0 };
+        records.set(m, entry);
+      }
+      if (update && entry.timer.advance()) {
+        const layers = S.bondLayers(battle, pid, 'docShip');
+        const hpRegen = m.s.atk * (num(bb.heal_base) + num(bb.heal_per_stack) * layers);
+        if (three && S.isOp(a)) entry.resistance = num(bb.damage_res_base) + num(bb.damage_res_per_stack) * layers;
+        if (a.findBuff(key)?.mods.hpRegen !== hpRegen) {
+          battle.addBuff(a, { key, source: m, mods: { hpRegen } });
+        }
+      }
+      shelter = Math.max(shelter, entry.resistance);
+    }
+    const key = 'bond:doc:res';
+    const held = a.findBuff(key);
+    if (shelter > 0) {
+      const dmgTakenMul = Math.max(0, 1 - shelter);
+      if (held?.mods.dmgTakenMul !== dmgTakenMul) battle.addBuff(a, { key, mods: { dmgTakenMul } });
+    } else if (held) battle.removeBuff(a, key);
+  };
+
+  battle.on('deploy', ({ unit, move }) => {
+    if (move || !docRecoverTarget(unit, pid)) return;
+    const records = new Map();
+    targets.set(unit, records);
+    watchBond(battle, unit, FIXED_STEP, () => sync(unit, records, true));
+  });
+  battle.on('death', ({ unit }) => {
+    if (!unit.alive) targets.delete(unit);
+  });
+  const refresh = () => {
+    for (const [a, records] of targets) if (docRecoverTarget(a, pid)) sync(a, records, false);
+  };
+  watchCoverage(battle, refresh);
+  return covered => { legacy = covered; refresh(); };
+}
+
 function installDoc(battle, pid, effectId, members) {
   const bb = bbOf('docShip', effectId, K.doc);
   S.onLateMember(battle, pid, 'docShip', members);
   const three = reached(battle, pid, 'docShip', bb.power_bond_char_cnt);
+  const regular = regulationWave(battle) && effectId === 'bondeffect_doc' ? regularHolders(battle, members) : null;
+  const updateLegacy = regular?.size ? installDocCoverage(battle, pid, bb, three, regular) : null;
   const sheltered = new Set(); // this player's operators holding 庇护 from this installer
   // Official template act3autochess_bond_eff_doc writes HP_RECOVERY_PER_SEC from the member's current ATK.
   // That is 生命回复速度, not a heal (PRTS 禁疗: changing 生命回复速度 is not a healing ability), so
@@ -1027,7 +1089,7 @@ function installDoc(battle, pid, effectId, members) {
     const healR = num(bb.heal_base) + num(bb.heal_per_stack) * L;
     if (!(healR > 0)) return;
     for (const m of members) {
-      if (!S.onField(m)) continue;
+      if (!S.onField(m) || regular?.has(m)) continue;
       const v = healR * num(m.s.atk);
       if (!(v > 0)) continue;
       const key = `bond:doc:regen:${m.id}`;
@@ -1051,12 +1113,13 @@ function installDoc(battle, pid, effectId, members) {
         // [ASSUMED] keep a 1 s healElement of the same ratio, on the same 「我方单位」as the HP aura.
         if (epR > 0 && docRecoverTarget(a, pid)) battle.healElement({ target: a, amount: epR * atk });
         // 庇护 stays 「所有干员」only, strongest of overlapping members, not summed (§37.272).
-        if (res > 0 && S.isOp(a)) {
+        if (res > 0 && S.isOp(a) && !regular?.has(m)) {
           const prev = covered.get(a) || 0;
           if (res > prev) covered.set(a, res);
         }
       }
     }
+    if (updateLegacy) return updateLegacy(covered);
     for (const [a, v] of covered) {
       // [ASSUMED] 庇护 is damage_res as damage taken (strongest of overlapping members, not summed).
       S.passiveBuff(battle, a, 'bond:doc:res', { dmgTakenMul: Math.max(0, 1 - v) });
