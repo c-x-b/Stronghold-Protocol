@@ -311,10 +311,15 @@ function prisoner(ab, { freeAll = false } = {}) {
     b.addBuff(e, { key: 'ab:liberty', persist: true, visible: true, mods: {
       atkPct: t('liberty.atk'), defIgnorePct: t('liberty.def_penetrate'), resFlat: t('liberty.magic_resistance'), hpRegen: t('liberty.hp_recovery_per_sec') } });
     setForm(b, e, 'liberty', 'liberate');
-    if (freeAll && !stOf(b).freedAll) {
-      // "第一次解放时同时解放全场敌人"
+    if (!freeAll) return;
+    if (regulationWave(b) && (e.defId === 'enemy_1121_lifbos' || e.defId === 'enemy_1121_lifbos_2')
+      && e.def.raw === b.data.raw.enemies?.[e.defId]) {
+      // Each leader's first transition consumes its own broadcast, even with no listeners.
+      // a.free is set before dispatch so a second liberated leader cannot recurse back.
+      freeAllPrisoners(b);
+    } else if (!stOf(b).freedAll) {
       stOf(b).freedAll = true;
-      for (const o of b.aliveEnemies()) for (const x of (o.mem.ab ? o.mem.ab.list : [])) if (x.liberate && !x.free) x.liberate(b, o, x);
+      freeAllPrisoners(b);
     }
   };
   return {
