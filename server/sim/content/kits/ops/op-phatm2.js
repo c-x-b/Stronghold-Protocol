@@ -372,7 +372,7 @@ export default {
             }
           },
           onEnd({ battle, unit }) {
-            if (unit.profile.skillPreDelay) cutSwing(unit); // detach interrupts the pending S3 ability
+            if (unit.profile.interruptOnSkillEnd) cutSwing(unit); // detach interrupts the pending S3 ability
             const key = s3DotKey(unit);
             for (const e of battle.enemies) if (e.findBuff(key)) battle.removeBuff(e, key);
             for (const c of cagesOf(battle, unit)) c.mem.cageUntil = battle.time + s3After;
@@ -440,7 +440,7 @@ export default {
         if (regulationWave(battle) && !unit.def.standInFor && !unit.def.diyFor
           && battle.data.raw.chess?.[unit.defId]?.charId === 'char_1042_phatm2') {
           unit.profile.projectile = 'none';
-          unit.profile.skillPreDelay = 0.2;
+          unit.profile.interruptOnSkillEnd = true;
         }
         // 空剧场: her 神经损伤 starts the per-second 神经损伤 (until a burst); a 神经损伤 burst in her range: a 牢笼
         battle.on('damaged', (c) => {

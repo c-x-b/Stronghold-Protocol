@@ -68,8 +68,14 @@ test('a stationary target is locked, released and hit on separate updates', () =
   h.step(12);
   assert.deepEqual(h.shots, [12]);
   assert.deepEqual(h.hits, []);
-  h.step(7);
-  assert.deepEqual([...new Set(h.hits)], [19]);
+  // At ten tiles per second the sixth movement crosses the trace arrival threshold.
+  const bolt = h.b.projectiles.list.find(p => p.source === h.u);
+  assert.equal(bolt.x, 4);
+  assert.equal(bolt.speed, 10);
+  h.step(5);
+  assert.deepEqual(h.hits, []);
+  h.step();
+  assert.deepEqual([...new Set(h.hits)], [18]);
   h.check();
 });
 
