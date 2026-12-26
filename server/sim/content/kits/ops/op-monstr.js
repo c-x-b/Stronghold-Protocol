@@ -276,15 +276,45 @@ export default {
         };
         // the chain heals: as a heal attack of hers lands, a chain from its target(s); under S3 every attack starts one on her
         battle.on('healLanded', (c) => {
-          if (c.healer !== unit || !unit.alive) return;
+          if (c.healer !== unit || !unit.alive || flight(unit)) return;
           const t = c.target;
-          if (!flight(unit)) chainFrom(battle, unit, t, c.amount, { ...chain, count: c.isSkill && picked === S1 ? s1Count : chain.count, mainDone: true });
+          chainFrom(battle, unit, t, c.amount, { ...chain, count: c.isSkill && picked === S1 ? s1Count : chain.count, mainDone: true });
           // S2: 0.6 s after her attack healed her 重构体, a second chain on it (her ATK × 1)
           if (skillOn(unit, S2) && isProstsOf(t, unit)) {
             battle.after(S2_EXTRA_DELAY, () => {
               if (!unit.alive || !up(t)) return;
               chainFrom(battle, unit, t, unit.s.atk * unit.s.atkScaleMul, chain);
             }, { owner: unit });
+          }
+        }, { owner: unit });
+        battle.on('attack', (c) => {
+          if (c.attacker !== unit || !unit.alive || !flight(unit)) return;
+          const prof = battle.effectiveProfile(unit);
+          if (prof.heal && prof.dmgType === 'heal') {
+            const s2on = skillOn(unit, S2);
+            for (const t of c.targets || []) {
+              if (!t || t.side !== 'ally') continue;
+              // [ASSUMED] Preserve the existing extra request delay from the attack.
+              // Its own projectile travels only after that request, without another attack.
+              if (s2on && isProstsOf(t, unit)) {
+                const heal = flight(unit) && unit.profile.regularHeal;
+                const life = unit.deploySeq, targetSeq = t.deploySeq;
+                battle.after(S2_EXTRA_DELAY, () => {
+                  if (!unit.alive || !up(t)) return;
+                  if (!heal) return chainFrom(battle, unit, t, unit.s.atk * unit.s.atkScaleMul, chain);
+                  if (unit.deploySeq !== life || t.deploySeq !== targetSeq) return;
+                  const shot = battle.addProjectile({ from: unit, target: t, source: unit,
+                    speed: heal.speed, visual: unit.profile.projectile,
+                    onHit: ({ target }) => {
+                      if (!target || !up(unit) || unit.deploySeq !== life) return;
+                      battle.heal(unit, target, unit.s.atk * unit.s.atkScaleMul,
+                        { ...HEAL_OPTS, healShot: { life, targetSeq, onOutput: heal.onOutput } });
+                    },
+                  });
+                  shot.regularTrace = true;
+                }, { owner: unit });
+              }
+            }
           }
         }, { owner: unit });
         battle.on('attack', (c) => {

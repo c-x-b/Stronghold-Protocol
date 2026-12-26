@@ -97,3 +97,39 @@ test('only the verified solo S2 loadout replaces immediate chain healing', () =>
     assert.equal(shots.length, 0);
   }
 });
+
+test('Mon3tr S2 sends one separate moving heal to a full reconstruction without another attack', () => {
+  const { u, b, r, step, log, runUntil } = field({ active: true });
+  r.hp = r.s.maxHp;
+  assert.equal(b.effectiveProfile(u).canAttack(b, u), false);
+  assert.equal(u.stats.attacks, 1);
+  step(6);
+  assert.equal(log.filter(([id]) => id === 2).length, 1);
+  assert.ok(runUntil(() => b.projectiles.list.length > 0, 1));
+  assert.deepEqual(b.projectiles.list.map(p => [p.target.uid, p.speed]), [[2, 10]]);
+  u.skill.end('interrupt');
+  step(4);
+  assert.equal(log.filter(([id]) => id === 2).length, 1);
+  step(1);
+  assert.equal(log.filter(([id]) => id === 2).length, 2);
+  step(30);
+  assert.equal(log.filter(([id]) => id === 2).length, 2);
+  assert.equal(u.stats.attacks, 1);
+  assert.equal(b.errorCount, 0);
+});
+
+test('replacing the reconstruction before or during the extra heal cancels only that request', () => {
+  for (const released of [false, true]) {
+    const { r, b, log, shoot, step, runUntil } = field({ active: true });
+    shoot(r);
+    step(6);
+    assert.ok(log.length);
+    if (released) assert.ok(runUntil(() => b.projectiles.list.length > 0, 1));
+    const healed = log.length;
+    b.retreat(r);
+    assert.ok(b.redeploy(r, { free: true }));
+    step(30);
+    assert.equal(log.length, healed);
+    assert.equal(b.errorCount, 0);
+  }
+});
