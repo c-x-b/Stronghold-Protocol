@@ -714,6 +714,23 @@ const BY_BUFF = {
   act3autochess_equip_acarm134_ability(battle, u, p, S) {
     const sp = num(p.sp);
     if (!(sp > 0)) return;
+    if (ownedRegular(battle, u, S)) {
+      // Capture coverage before the body moves. A rescue can still cancel this kill,
+      // and an earlier death listener can already have redeployed the victim elsewhere.
+      const covered = new WeakMap();
+      S.on('kill', ({ victim }) => {
+        if (victim !== u && onField(u) && inAttackRange(u, victim)) covered.set(victim, u._lifeSeq);
+        else covered.delete(victim);
+      });
+      S.on('death', ({ unit, reason }) => {
+        const life = covered.get(unit);
+        covered.delete(unit);
+        if (reason === 'killed' && life != null && life === u._lifeSeq && onField(u)) {
+          u.skill?.gainSp(sp, 'item', false, { deployment: u.deploySeq });
+        }
+      });
+      return;
+    }
     S.on('death', (c) => {
       const v = c.unit;
       if (!v || v === u || !onField(u) || !u.skill || !inAttackRange(u, v)) return;
