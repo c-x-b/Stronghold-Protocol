@@ -75,3 +75,37 @@ test('the first valid mark adds layers before damage, once per victim even when 
     assert.equal(read(), 3);
   }
 });
+
+test('inheritance waits for each marker’s next personal pulse after the marks, even on a busy board', () => {
+  for (const [round, tick] of [[11, 22], [12, 19]]) {
+    const { unit, step, b } = chain({ extra: 4, round });
+    const stats = u => [u.s.atk, u.s.blockCnt];
+    step(tick - 4);
+    assert.deepEqual(stats(unit(2)), [500, 2]);
+    step();
+    assert.deepEqual(stats(unit(2)), [1500, 6]);
+    step(3);
+    assert.deepEqual(stats(unit(1)), [500, 2]);
+    step();
+    assert.deepEqual(stats(unit(1)), [2000, 8]);
+    assert.ok(b.moveRedeploy(unit(1), 11, 3));
+    step(20);
+    assert.deepEqual(stats(unit(1)), [2000, 8]);
+    assert.deepEqual(stats(unit(2)), [1500, 6]);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('a replacement marker reads its own balance once on the new life’s first update', () => {
+  const { b, unit, step } = chain({ extra: 4 });
+  step(16);
+  const u = unit(1);
+  b.retreat(u);
+  assert.ok(b.redeploy(u));
+  assert.equal(u.s.atk, 500);
+  step();
+  assert.equal(u.s.atk, 2000);
+  step(10);
+  assert.equal(u.buffs.filter(bf => bf.key === 'bond:egir:devour').length, 1);
+  assert.equal(b.errorCount, 0);
+});

@@ -423,7 +423,7 @@ function egirDownAtStart(battle, u) {
  * marker as usual. Each devoured operator adds its tier to 阿戈尔 once (IN_BATTLE gain, disabled in 联防 / boss fields).
  * Tokens / devices / empty tiles are never devoured.
  */
-function devour(battle, pid, bb, members, inheritCultivation, late) {
+function devour(battle, pid, bb, members, inheritCultivation, late, inherited) {
   // 联防: an operator down at the end of its own combat (carryState.down — Battle.start forced it out right before
   // battleStart, FORCED_EXIT) takes part in the devour as if it stood on its tile: it marks in its turn, it is "the unit
   // in front" of another (the chain goes on through it when it is a member), its base ATK / block count for its marker
@@ -483,7 +483,9 @@ function devour(battle, pid, bb, members, inheritCultivation, late) {
     }
     if (atk > 0) mods.atkFinal = atk; // 最终加算 (units.js _recalc)
     if (block > 0) mods.blockCnt = block;
-    if (Object.keys(mods).length) S.passiveBuff(battle, m, 'bond:egir:devour', mods);
+    if (!Object.keys(mods).length) continue;
+    if (inherited) inherited.set(m, mods);
+    else S.passiveBuff(battle, m, 'bond:egir:devour', mods);
   }
   const amount = num(bb.damage_value, 0);
   const layered = late ? late.layered : new Set();
@@ -533,12 +535,19 @@ function installEgir(battle, pid, bb, members, opts = {}) {
     hp: num(bb.base_max_hp, 0) + num(bb.max_hp_per_stack, 0) * S.bondLayers(battle, pid, 'egirShip'),
   });
   const regular = regulationWave(battle) && S.playerBondRecord(battle, pid, 'egirShip')?.effectId === 'bondeffect_egir';
+  const inherited = regular ? new Map() : null;
   if (regular) {
     // The holder's first buff update and subsequent 0.3 s pulses read live layers.
     // Deployment gains during preparation can raise HP before the marks resolve.
     S.onLateMember(battle, pid, 'egirShip', members);
     battle.on('deploy', ({ unit, move }) => {
       if (move || !members.includes(unit) || !S.onField(unit) || unit.s.flags.untargetable) return;
+      // Marks write the source's balance without resetting its main timer.
+      // Each new life reads that same balance on its own first update.
+      watchBond(battle, unit, 0.3, (u) => {
+        const mods = inherited.get(u);
+        if (mods && !u.findBuff('bond:egir:devour')) battle.addBuff(u, { key: 'bond:egir:devour', mods });
+      });
       watchBond(battle, unit, 0.3, (u) => {
         const mods = hpMods();
         const old = u.findBuff('bond:egir')?.mods;
@@ -607,7 +616,7 @@ function installEgir(battle, pid, bb, members, opts = {}) {
         },
         finish() { for (const flush of start.flush.splice(0)) flush(); },
       };
-      devour(battle, pid, bb, members, false, late);
+      devour(battle, pid, bb, members, false, late, inherited);
     }, { once: true });
   } else {
     start.passes++;

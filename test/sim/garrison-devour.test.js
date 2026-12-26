@@ -22,7 +22,7 @@ function field({ inherited = 1551, grade = 'a', cultivate, version = raw.config.
     ...opts,
   });
   h.b.start();
-  if (inherited && h.unit(1).manualChecks) h.step(15);
+  if (inherited && h.unit(1).manualChecks) h.step(24);
   const u = h.unit(1);
   assert.equal(u.def.charId, 'char_616_pithst');
   assert.equal(h.b.errorCount, 0);
@@ -35,7 +35,7 @@ test('Pith’s normal trait increases her own attack before Aegir adds the victi
     assert.equal(u.base.atk, 354);
     assert.equal(devour?.mods.atkFinal ?? 0, inherited);
     close(u.s.atk, expected);
-    close(u.s.maxHp, 855 * 1.35 * 1.2);
+    close(u.s.maxHp, 855 * (inherited ? 1.36 : 1.35) * 1.2);
     invariants();
   }
 });
@@ -44,21 +44,22 @@ test('other attack multipliers still scale devour and the trait still multiplies
   const { b, u, devour, invariants } = field();
   b.addBuff(u, { key: 'other', mods: { atkFlat: 46, atkPct: 0.5, atkMul: 0.75, hpFinal: 200 } });
   close(u.s.atk, (400 * 1.5 * 1.2 + 1551) * 0.75);
-  close(u.s.maxHp, (855 * 1.35 + 200) * 1.2);
+  close(u.s.maxHp, (855 * 1.36 + 200) * 1.2);
   assert.equal(b.removeBuff(u, 'gar:garrison_149_a'), 1);
   close(u.s.atk, (400 * 1.5 + 1551) * 0.75);
-  close(u.s.maxHp, 855 * 1.35 + 200);
+  close(u.s.maxHp, 855 * 1.36 + 200);
   assert.equal(b.removeBuff(u, devour), 1);
   close(u.s.atk, 400 * 1.5 * 0.75);
   invariants();
 });
 
 test('cultivation writes both bases once and redeploying never compounds the trait', () => {
-  const { b, u, unit, devour, invariants } = field({ cultivate: 3 });
+  const { b, u, unit, step, devour, invariants } = field({ cultivate: 3 });
   assert.deepEqual([u.base.atk, unit(2).base.atk, devour.mods.atkFinal], [389, 1706, 1706]);
   close(u.s.atk, 389 * 1.2 + 1706);
   b.retreat(u);
   assert.ok(b.redeploy(u));
+  step();
   assert.equal(u.buffs.filter(bf => bf.key === 'gar:garrison_149_a').length, 1);
   close(u.s.atk, 389 * 1.2 + 1706);
   assert.equal(b.errorCount, 0);
