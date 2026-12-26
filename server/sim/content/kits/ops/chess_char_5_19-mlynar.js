@@ -5,6 +5,10 @@ import {
   num, on, inRange, talent, skillGrid, batPct, mods, inFaction, isOp, selectedId, lazySkills, skillRange, leaderOf,
   whileOn, permBuff,
 } from '../shared/tier5.js';
+import { regulationWave } from '../../../battle/waveTiming.js';
+import { bodyTileReach } from '../../../body.js';
+import { enemyStealthed } from '../../../targeting.js';
+import { watchBond } from '../../bonds/periodic.js';
 import { installInjuryAura } from '../shared/injury.js';
 import { damageAttackType, isHpLoss } from '../../../attack.js';
 
@@ -81,6 +85,31 @@ export default {
       talents: [
         { install(battle, unit) { // 游侠
           const dr = num(t0.damage_resistance);
+          if (regulationWave(battle) && unit.def.charId === 'char_4064_mlynar' && !unit.def.standInFor && !unit.def.diyFor) {
+            const key = 'mlynar:ranger';
+            // The same deployment clock as a periodic bond. The x-4 check sees occupied tiles,
+            // never collider overlap, and changes both effects together until the next check.
+            battle.on('deploy', ({ unit: u, move }) => {
+              if (u !== unit || move) return;
+              unit.mem.mlyNear = 0;
+              watchBond(battle, unit, 0.2, () => {
+                let count = 0;
+                for (const e of battle.enemies) {
+                  if (!e.alive || e.hidden || bodyTileReach(e, unit.tileR, unit.tileC) > 1) continue;
+                  const f = e.s.flags;
+                  if (!f.untargetable && !(f.stealth && enemyStealthed(e))) count++;
+                }
+                unit.mem.mlyNear = count;
+                if (dr > 0 && count >= num(t0.cnt, 3)) {
+                  if (!unit.findBuff(key)) battle.addBuff(unit, { key, mods: { dmgTakenMul: 1 - dr } });
+                } else if (unit.findBuff(key)) battle.removeBuff(unit, key);
+              }, 0.05);
+            }, { owner: unit });
+            battle.on('death', ({ unit: u }) => {
+              if (u === unit && !u.alive) unit.mem.mlyNear = 0;
+            }, { owner: unit });
+            return;
+          }
           whileOn(battle, unit, 0.2, () => {
             unit.mem.mlyNear = battle.foesInRadius(unit.x, unit.y, AROUND_RADIUS).length;
             if (dr > 0 && unit.mem.mlyNear >= num(t0.cnt, 3)) battle.addBuff(unit, { key: 'mlynar:ranger', duration: 0.3, mods: { dmgTakenMul: 1 - dr } });
