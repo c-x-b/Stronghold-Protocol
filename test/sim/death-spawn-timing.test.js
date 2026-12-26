@@ -4,6 +4,7 @@ import { getVersionData, resetData } from '../../server/data.js';
 import { DataSource } from '../../server/sim/simdata.js';
 import { setGameData } from '../../server/sim/content/support/index.js';
 import { FIXED_STEP } from '../../server/sim/constants.js';
+import { scheduleDeathChild } from '../../server/sim/content/enemies/deathSpawnPosition.js';
 import { makeBattle } from '../helpers/battleHarness.js';
 
 after(() => { setGameData(null); resetData(); });
@@ -220,20 +221,20 @@ test('each child draws x then y on resume, even when another parent dies on the 
   check();
 });
 
-function splitScroll(pair, delay) {
+function splitChild(pair, delay) {
   const h = arena();
   h.b.start();
   const host = h.spawn(pair[0], { pos: [10, 6], route: { motion: 'WALK', start: [10, 6], steps: [], end: [10, 2] } });
-  h.rolls(...Array(3).fill(delay * FIXED_STEP / Math.fround(0.7)));
+  h.rolls(...Array(pair[2]).fill(delay * FIXED_STEP / Math.fround(0.7)));
   h.b.kill(host);
   h.step(Math.max(1, delay));
-  assert.equal(h.b.aliveEnemies().length, 3);
+  assert.equal(h.b.aliveEnemies().length, pair[2]);
   return h;
 }
 
 test('both scroll children take a targetable BORN update after resumption, even with zero wait', () => {
   for (const pair of cases.slice(2, 4)) for (const delay of [0, 4]) {
-    const h = splitScroll(pair, delay);
+    const h = splitChild(pair, delay);
     const [a, e] = h.b.aliveEnemies();
     h.b.dealDamage({ source: null, target: a, amount: 100, type: 'true' });
     assert.equal(a.hp, a.s.maxHp - 1);
@@ -249,7 +250,7 @@ test('both scroll children take a targetable BORN update after resumption, even 
 
 test('scrolls steer independently from rest until a speed change or replan', () => {
   for (const pair of cases.slice(2, 4)) {
-    const h = splitScroll(pair, 2);
+    const h = splitChild(pair, 2);
     const [a, e, c] = h.b.aliveEnemies();
     assert.equal(a.inTotal, false);
     assert.notEqual(a._openingMotion, e._openingMotion);
@@ -263,4 +264,45 @@ test('scrolls steer independently from rest until a speed change or replan', () 
     assert.ok(e._openingMotion.speed > 0.12);
     h.check();
   }
+});
+
+test('seals, mirrors and lamps can be hit during their first stationary update after either wait', () => {
+  for (const pair of [seal, cases[1], mirror, lamp]) for (const delay of [0, 4]) {
+    const h = splitChild(pair, delay);
+    const [first, second] = h.b.aliveEnemies();
+    const hit = target => h.b.dealDamage({ source: null, target, amount: 100, type: 'phys' });
+    hit(first);
+    assert.equal(first.hp, first.s.maxHp - 1);
+    if (second) {
+      hit(first);
+      if (pair === seal) assert.equal(first.alive, false);
+      else { assert.equal(first.hp, 1); hit(first); }
+      assert.equal(second.hp, second.s.maxHp);
+    }
+    const survivor = second ?? first;
+    h.step();
+    assert.equal(survivor.x, 6);
+    h.step();
+    assert.ok(survivor.x < 6);
+    if (second) assert.equal(first.x, 6);
+    h.check();
+  }
+});
+
+test('a direct seal or a mismatched summon skips the template-specific birth update', () => {
+  const { b, spawn, step, rolls, check } = arena();
+  b.start();
+  const host = spawn(mirror[0], { pos: [10, 6] });
+  const route = { motion: 'WALK', start: [10, 6], steps: [], end: [10, 2] };
+  rolls(0.5, 0.5);
+  scheduleDeathChild(b, host, seal[1], [10, 6], route, 0, 0.5);
+  step();
+  const child = b.aliveEnemies().find(e => e.defId === seal[1]);
+  const direct = spawn(seal[1], { pos: [10, 6], route });
+  step();
+  for (const e of [direct, child]) {
+    assert.ok(e.x < e.spawnX);
+    assert.ok(!e._openingMotion);
+  }
+  check();
 });
