@@ -14,6 +14,14 @@ import { PrecisePeriodicTimer, fpPeriodFromRate } from '../periodicTimer.js';
 import { fin } from './util.js';
 import { regulationWave, scheduleWave } from './waveTiming.js';
 
+// Ground prefabs verified with zero initial velocity, steering gain 8 and force limit 10.
+const STEERING_FROM_REST = new Set([
+  'enemy_1043_zomsbr', 'enemy_1046_agent', 'enemy_1116_liprr', 'enemy_1116_liprr_2',
+  'enemy_1166_dusbr', 'enemy_1166_dusbr_2', 'enemy_1195_sfyin', 'enemy_1195_sfyin_2',
+  'enemy_1229_darmy', 'enemy_1229_darmy_2', 'enemy_1251_lysyta', 'enemy_1251_lysyta_2',
+  'enemy_1305_mhslim', 'enemy_1305_mhslim_2', 'enemy_1422_lrsldr', 'enemy_1422_lrsldr_2',
+]);
+
 const FALLBACK_ENEMY = Object.freeze({
   type: 'enemy', id: 'enemy_unknown', key: 'enemy_unknown', name: '未知敌人', rank: 'NORMAL', maxHp: 2000, atk: 200, def: 100, res: 0,
   aspd: 100, bat: 2, rangeRadius: 0, moveSpeed: 1, massLevel: 1, lpr: 1, motion: 'WALK', applyWay: 'MELEE', dmgType: 'phys',
@@ -195,7 +203,12 @@ export class BattleSpawns {
     e.inTotal = opts.inTotal === true && e.counted;
     // A runtime summon can share a stage enemy's record, even its inTotal flag.
     if (opts._scheduled && e.inTotal && !e.tag && !e.bounty && regulationWave(this) && !ov
-      && def.raw === this.data.raw?.enemies?.[def.key] && isPlainMelee(def)) e._lockBlockerLife = true;
+      && def.raw === this.data.raw?.enemies?.[def.key]) {
+      if (isPlainMelee(def)) e._lockBlockerLife = true;
+      if (opts.bornTicks === 1 && def.rank === 'NORMAL' && def.motion === 'WALK' && STEERING_FROM_REST.has(def.key)) {
+        e._openingMotion = { tick: e.bornUntilTick + 1, x: e.x, y: e.y, point: null, target: 0, speed: 0 };
+      }
+    }
     if (e.inTotal && !opts._precounted) {
       this.total++;
       const pp = this._pp(e.ownerId);

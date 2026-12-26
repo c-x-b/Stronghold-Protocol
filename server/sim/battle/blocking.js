@@ -212,6 +212,7 @@ export class BattleBlocking {
    * attack interval.
    */
   _blockEnded(e, blocker, checkStealth = true) {
+    if (e._openingMotion) e._openingMotion = null;
     openingContacts.delete(e);
     if (checkStealth) this._stealthSwitch(e);
     if (this._hooks.unblocked) this.emit('unblocked', { blocker, enemy: e });

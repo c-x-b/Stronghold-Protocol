@@ -40,7 +40,7 @@
 // moveFeared; a self-inflicted fear flutters inside its own tile); an `attract` (诱导) status walks it to the status
 // point instead (moveAttracted); both re-plan the route when released (恐惧 outranks 诱导).
 
-import { ATTACK_PAUSE, ALLY_COLLIDER_RADIUS, MOVE_SCALE, PROJECTILE_SPEEDS, PROJECTILE_SPEED, BOOMERANG_RETURN_SPEED, COLS, CHAIN_RADIUS, TICK } from './constants.js';
+import { ATTACK_PAUSE, ALLY_COLLIDER_RADIUS, FIXED_STEP, MOVE_SCALE, PROJECTILE_SPEEDS, PROJECTILE_SPEED, BOOMERANG_RETURN_SPEED, COLS, CHAIN_RADIUS, TICK } from './constants.js';
 import { attackDue, foeDue, leaveAttack, rescaleClock, runClock, startClock, swingPlan, waitTicks } from './attackClock.js';
 export { attackCountdown, attackDue, clipScale, clipTicks, intervalOver, leaveAttack, reachTicks, startClock, strikeFrames, swingPlan, waitTicks } from './attackClock.js';
 import { sortEnemyTargets, sortAllyTargets, canTargetEnemy, canTargetAlly, tileKeyOf, birthLocalTargets } from './targeting.js';
@@ -1040,6 +1040,26 @@ function moveAttracted(b, e, dt) {
   if (moved && e.route) e.route.pts = null;
 }
 
+// Only the uninterrupted first straight segment has a known initial velocity.
+// Stop using the scalar steering rule on a pause, displacement, replan or speed change.
+function openingSpeed(b, e, R, speed, budget) {
+  const m = e._openingMotion, point = R.pts[0];
+  if (m.tick !== b.tickCount || budget !== TICK || R.legIdx || R.ptIdx || !point ||
+    m.x !== e.x || m.y !== e.y || (m.point && (m.point !== point || m.target !== speed))) {
+    e._openingMotion = null;
+    return speed;
+  }
+  m.point = point;
+  m.target = speed;
+  m.tick++;
+  const f = Math.fround;
+  const target = f(speed);
+  const force = Math.min(10, 8 * f(target - m.speed));
+  m.speed = Math.min(target, f(m.speed + f(force * FIXED_STEP)));
+  // The route spends a TICK budget. Integrate the new velocity over the fixed step.
+  return f(m.speed * FIXED_STEP) / TICK;
+}
+
 /**
  * One tick along the route legs. `standing` (an attack clip, attackStand): the time-based legs go on — a WAIT runs
  * down, DISAPPEAR / APPEAR happen (leaving the field ends the clip) — and a MOVE leg holds (GitHub #58 review).
@@ -1080,7 +1100,8 @@ function advanceRoute(b, e, dt, R, standing = false) {
     // move
     if (standing) { e.moving = false; return; }   // the walking waits for the attack clip
     if (!R.pts || R.version !== b.grid.version) planLeg(b, e, leg);
-    const speed = e.s.moveSpeed * MOVE_SCALE;
+    let speed = e.s.moveSpeed * MOVE_SCALE;
+    if (e._openingMotion && speed > 0) speed = openingSpeed(b, e, R, speed, budget);
     if (speed <= 0) { e.moving = false; return; }
     let dist = speed * budget;
     e.moving = true;
@@ -1100,6 +1121,7 @@ function advanceRoute(b, e, dt, R, standing = false) {
         e.y += (dy / d) * dist;
         dist = 0;
       }
+      if (e._openingMotion) { e._openingMotion.x = e.x; e._openingMotion.y = e.y; }
       if (b._checkBlock(e, 'movement')) return;
     }
     budget = dist / speed;
