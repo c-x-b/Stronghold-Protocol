@@ -292,6 +292,8 @@ export class BattleLifecycle {
           }
           if (this._openingLanes) resumeOpening(this);
           const triggerStart = FIRST_MANUAL_SCAN - MANUAL_SCAN_PERIOD;
+          // Mode change follows the half-second wait even when no wave is queued.
+          if (this.tickCount === triggerStart - 1 && regulationWave(this) && this._hooks.normalModeStart) this.emit('normalModeStart', {});
           if (this._waveAfterObjects && this.tickCount === triggerStart - 1 && tasks.wave == null) {
             tasks.wave = ++tasks.seq;
           }
