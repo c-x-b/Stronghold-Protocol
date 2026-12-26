@@ -48,3 +48,22 @@ test('other boards retain immediate persistent Victoria damage', () => {
     assert.ok(a.findBuff('bond:victoria')?.persist);
   }
 });
+
+test('the alternate effect reads once per holder independently of six-member lending', () => {
+  const overrides = { bondeffect_victoria: 'bondeffect_victoria_2' };
+  for (const count of [3, 6]) {
+    const { b, a, v, add, step, renew } = field({ count, overrides });
+    close(a.s.atk, 1000);
+    close(a.s.dmgDealtMul, 1.25);
+    close(v.s.dmgDealtMul, 1);
+    renew(a);
+    assert.equal(a._bondPolls.entries.length, 1);
+    step(8);
+    add(10);
+    close(a.s.dmgDealtMul, 1.25);
+    step();
+    close(a.s.dmgDealtMul, 1.33);
+    close(a.s.atk, 1000);
+    assert.equal(b.errorCount, 0);
+  }
+});

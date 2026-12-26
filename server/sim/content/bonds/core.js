@@ -50,7 +50,7 @@ import { bbCap } from '../../../../shared/plugins/officialBounds.js';
 import { textFinite } from '../../../../shared/plugins/textNumber.js';
 import * as reg from './regulation.js';
 import { regulationWave } from '../../battle/waveTiming.js';
-import { installLayerReaders, watchBond } from './periodic.js';
+import { watchBond } from './periodic.js';
 
 const num = S.num;
 
@@ -286,16 +286,7 @@ function lendAround(battle, from, share, L) {
 // 维多利亚
 
 function installVictoria(battle, pid, bb, members) {
-  const damage = layers => ({ dmgDealtMul: num(bb.base_damage_scale, 1) + num(bb.damage_scale_per_stack) * layers });
-  const read = () => S.bondLayers(battle, pid, 'victoriaShip');
-  const holders = regulationWave(battle) && S.playerBondRecord(battle, pid, 'victoriaShip')?.effectId === 'bondeffect_victoria'
-    ? installLayerReaders(battle, members.filter(u => S.itemsOf(u).length), read, 'bond:victoria', damage) : null;
-  const apply = () => {
-    const mods = damage(read());
-    for (const u of members) {
-      if (!holders?.has(u) && S.itemsOf(u).length) S.passiveBuff(battle, u, 'bond:victoria', mods);
-    }
-  };
+  const apply = reg.victoriaDamage(battle, pid, 'bondeffect_victoria', bb, members);
   apply();
   onLayers(battle, pid, 'victoriaShip', apply);
   S.onLateMember(battle, pid, 'victoriaShip', members, apply);

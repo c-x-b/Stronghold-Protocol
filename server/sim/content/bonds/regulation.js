@@ -9,6 +9,8 @@
 // threshold is not reached on version data, same rule as core.reached.
 
 import * as S from '../support/index.js';
+import { installLayerReaders } from './periodic.js';
+import { regulationWave } from '../../battle/waveTiming.js';
 import { ursusTempExtra } from '../garrisons.js';
 import { lendItemEffects } from '../items.js';
 import { damageAttackType, isHpLoss } from '../../attack.js';
@@ -706,14 +708,24 @@ function installKazimierz2(battle, pid, effectId, members) {
   }, { priority: 0 });
 }
 
-function installVictoria2(battle, pid, effectId, members) {
-  const bb = bbOf('victoriaShip', effectId, K.victoria);
-  const apply = () => {
-    const mul = num(bb.base_damage_scale, 1) + num(bb.damage_scale_per_stack) * S.bondLayers(battle, pid, 'victoriaShip');
+// Both versions sample equipped holders the same way, with their own effect data.
+// Keep their independent layer hooks for unverified holders and late arrivals.
+export function victoriaDamage(battle, pid, effectId, bb, members) {
+  const damage = layers => ({ dmgDealtMul: num(bb.base_damage_scale, 1) + num(bb.damage_scale_per_stack) * layers });
+  const read = () => S.bondLayers(battle, pid, 'victoriaShip');
+  const holders = regulationWave(battle) && S.playerBondRecord(battle, pid, 'victoriaShip')?.effectId === effectId
+    ? installLayerReaders(battle, members.filter(u => S.itemsOf(u).length), read, 'bond:victoria', damage) : null;
+  return () => {
+    const mods = damage(read());
     for (const u of members) {
-      if (S.itemsOf(u).length >= 1) S.passiveBuff(battle, u, 'bond:victoria', { dmgDealtMul: mul });
+      if (!holders?.has(u) && S.itemsOf(u).length) S.passiveBuff(battle, u, 'bond:victoria', mods);
     }
   };
+}
+
+function installVictoria2(battle, pid, effectId, members) {
+  const bb = bbOf('victoriaShip', effectId, K.victoria);
+  const apply = victoriaDamage(battle, pid, effectId, bb, members);
   apply();
   onLayers(battle, pid, 'victoriaShip', apply);
   const set = new Set(members);
