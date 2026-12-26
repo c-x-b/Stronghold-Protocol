@@ -135,3 +135,100 @@ test('moving out is safe but a token entering the circle can be hit', () => {
     check();
   }
 });
+
+test('the mage hits both ground sides once with arts and one cold; the bug only hits opponents', () => {
+  for (const [key, n, amount, type] of cases) {
+    const { b, e, u, spawn, step, hits, check } = field(key);
+    const enemy = spawn('enemy_1046_agent', 6);
+    const statuses = [];
+    b.on('statusApplied', ({ source, target, status, duration }) => {
+      if (source === e) statuses.push([target.id, status, duration]);
+    });
+    b.kill(e, u);
+    step(n);
+    const expected = [[n - 1, e.id, u.id, amount, type]];
+    if (key === mage) expected.push([n - 1, e.id, enemy.id, 720, 'arts']); // RES 40
+    assert.deepEqual(hits, expected);
+    assert.deepEqual(statuses, expected.map(hit => [hit[2], 'cold', key === mage ? 5 : 10]));
+    assert.ok(!u.s.flags.freeze && !enemy.s.flags.freeze);
+    check();
+  }
+});
+
+test('a second cold can freeze either side, respecting immunity and resolving before damage', () => {
+  for (const immune of [false, true]) {
+    const { b, e, u, spawn, step, check } = field(mage);
+    const enemy = spawn('enemy_1046_agent', 6);
+    for (const t of [enemy, u]) {
+      if (immune) t.def = { ...t.def, immune: new Set(['frozen']) };
+      b.applyStatus(t, 'cold', { duration: 3 });
+    }
+    const seen = [];
+    b.on('damaged', ({ source, target }) => {
+      if (source === e) seen.push(!!target.s.flags.freeze);
+    });
+    b.kill(e);
+    step(37);
+    assert.deepEqual(seen, [!immune, !immune]);
+    assert.equal(!!enemy.s.flags.cold, immune);
+    check();
+  }
+});
+
+test('the 1.65 circle touches regular operators at 1.9 and enemies at 1.75', () => {
+  for (const delta of [0, 0.001]) {
+    const { b, e, u, v, step, spawn, hits, check } = field(mage);
+    e.x = u.x + 1.9 + delta;
+    const other = spawn('enemy_1046_agent', e.x + 1.75 + delta);
+    b.addBuff(u, { key: 'camouflage', flags: { camou: true } });
+    b.retreat(v);
+    b.kill(e);
+    step(37);
+    assert.deepEqual(hits.map(h => h[2]), delta ? [] : [u.id, other.id]);
+    check();
+  }
+});
+
+test('flying, untargetable and protected units are skipped; a ground death can chain only once', () => {
+  for (const flag of ['flying', 'untargetable', 'invulnerable']) {
+    const { b, e, u, spawn, hits, step, check } = field(mage);
+    const enemy = spawn('enemy_1046_agent', 6);
+    for (const t of [u, enemy]) {
+      if (flag === 'flying') { t.motion = 'FLY'; t.markDirty(); }
+      else b.addBuff(t, { key: 'hidden', flags: { [flag]: true } });
+    }
+    b.kill(e);
+    step(37);
+    assert.deepEqual(hits, []);
+    assert.ok(!u.s.flags.cold && !enemy.s.flags.cold);
+    check();
+  }
+  const { b, e, u, spawn, step, hits, check } = field(mage);
+  const other = spawn(mage, 6);
+  other.hp = 1;
+  const killers = [];
+  b.on('death', ({ unit, killer }) => { if (unit === other) killers.push(killer?.id); });
+  b.kill(e, u);
+  step(37);
+  assert.deepEqual(killers, [e.id]);
+  step(36);
+  assert.equal(hits.length, 2);
+  step(40);
+  assert.deepEqual(hits.map(h => h.slice(0, 3)), [[36, e.id, u.id], [36, e.id, other.id], [73, other.id, u.id]]);
+  assert.ok(u.s.flags.freeze);
+  check();
+});
+
+test('a replacement life cannot take the old hit when cold triggers retreat', () => {
+  const { b, e, u, hits, step, check } = field(mage);
+  b.on('statusApplied', ({ target, status }) => {
+    if (target !== u || status !== 'cold') return;
+    b.retreat(u);
+    b.redeploy(u, { free: true });
+  });
+  b.kill(e);
+  step(37);
+  assert.ok(u.alive && !u.s.flags.cold && !u.s.flags.freeze);
+  assert.deepEqual(hits, []);
+  check();
+});

@@ -221,32 +221,45 @@ function iceBlast(b, e, lifetime, resolve) {
   shot.stationarySteps = Math.ceil(fpFromFloat(lifetime) / Q32_STEP);
 }
 
-/** 冰爆源石虫·α: the 冰爆源石虫 death blast. boom.freeze is the cold duration. Radius is rawRangeRadius. */
+// Both ice HitBehaviours use a 1.65 collision circle and WALK_ONLY. Only
+// projectile_enemy_krgrg also targets the source's own side.
+function iceImpact(b, e, x, y, amount, cold, mage) {
+  const radius = 1.65;
+  const targets = areaAllies(b, e, x, y, radius + ALLY_COLLIDER_RADIUS);
+  if (mage) targets.push(...b.foesInColliderRadius(x, y, radius));
+  else b.fx('explode', { x, y, r: radius + ALLY_COLLIDER_RADIUS, kind: 'deathBoom', id: e.id });
+  const lives = targets.map(u => u._lifeSeq ?? u.deploySeq);
+  for (let i = 0; i < targets.length; i++) {
+    const u = targets[i];
+    if (!u.alive || !u.deployed || u.isFlying || u.s.flags.sleep || u.s.flags.invulnerable
+      || (u._lifeSeq ?? u.deploySeq) !== lives[i]) continue;
+    // ActionController.OnHitTarget attaches projectile buffs before running
+    // the damage action. The mage's template chooses one cold by target side.
+    if (cold > 0) b.applyStatus(u, 'cold', { duration: cold, source: e });
+    if (!u.alive || !u.deployed || (u._lifeSeq ?? u.deploySeq) !== lives[i]) continue;
+    b.dealDamage({ source: e, target: u, amount, type: mage ? 'arts' : 'phys',
+      attackType: 'SPLASH', applyWay: 'NONE', isSkill: true, canDodge: false, tags: ['enemyAbility'] });
+  }
+}
+
+/** 冰爆源石虫·α: boom.freeze is the cold duration. */
 function kitSnslime(ab, e, b) {
   const scale = tv(ab, 'boom.atk_scale', 0);
   const cold = tv(ab, 'boom.freeze', 0);
-  const raw = e.def && e.def.raw && e.def.raw.stats && e.def.raw.stats.rawRangeRadius;
-  const r = typeof raw === 'number' && raw > 0 ? raw : undefined;
   if (regulationWave(b) && e.defId === 'enemy_1067_snslime_2' && e.def.raw === b.data.raw.enemies?.[e.defId]) {
     return [{
       sil: true,
       death(c) {
-        if (c.reason !== 'killed') return;
-        iceBlast(b, e, 1, (x, y, atk) => {
-          b.fx('explode', { x, y, r, kind: 'deathBoom', id: e.id });
-          for (const u of areaAllies(b, e, x, y, r)) {
-            if (u.isFlying) continue;
-            hurt(b, e, u, atk * scale, 'phys');
-            if (cold > 0 && u.alive) b.applyStatus(u, 'cold', { duration: cold, source: e });
-          }
-        });
+        if (c.reason === 'killed') iceBlast(b, e, 1, (x, y, atk) => iceImpact(b, e, x, y, atk * scale, cold, false));
       },
     }];
   }
+  const raw = e.def?.raw?.stats?.rawRangeRadius;
+  const r = typeof raw === 'number' && raw > 0 ? raw : undefined;
   return [deathBoom({ scale, r, status: cold > 0 ? { key: 'cold', dur: cold } : null })];
 }
 
-/** 冰原卫法者: silenced death boom (cold and freeze); unbalanced self HP loss is not silenced. */
+/** 冰原卫法者 / 御法者: unbalanced self HP loss is independent of the silenceable death blast. */
 function kitKrgrg(ab) {
   const scale = tv(ab, 'boom.atk_scale', 1);
   const cold = tv(ab, 'boom.cold', 0);
@@ -258,17 +271,16 @@ function kitKrgrg(ab) {
       sil: true,
       death(c, b, e) {
         if (c.reason !== 'killed') return;
-        const explode = (x, y, atk) => {
-          for (const u of areaAllies(b, e, x, y, BOOM_RADIUS)) {
-            if (scale > 0) hurt(b, e, u, atk * scale, 'arts');
-            if (!u.alive) continue;
-            if (cold > 0) b.applyStatus(u, 'cold', { duration: cold, source: e });
-            if (freeze > 0 && u.alive) b.applyStatus(u, 'freeze', { duration: freeze, source: e });
-          }
-        };
         if (regulationWave(b) && e.defId === 'enemy_1191_krgrg_2' && e.def.raw === b.data.raw.enemies?.[e.defId]) {
-          iceBlast(b, e, 1.2, explode);
-        } else explode(e.x, e.y, e.s.atk);
+          iceBlast(b, e, 1.2, (x, y, atk) => iceImpact(b, e, x, y, atk * scale, cold, true));
+          return;
+        }
+        for (const u of areaAllies(b, e, e.x, e.y, BOOM_RADIUS)) {
+          if (scale > 0) hurt(b, e, u, e.s.atk * scale, 'arts');
+          if (!u.alive) continue;
+          if (cold > 0) b.applyStatus(u, 'cold', { duration: cold, source: e });
+          if (freeze > 0 && u.alive) b.applyStatus(u, 'freeze', { duration: freeze, source: e });
+        }
       },
     },
     {
