@@ -33,7 +33,7 @@
 //   enemy of her range, or one of her mines knocks out any enemy.
 // - S1 红桃K (MANUAL, data DEFAULT): "立即发射一枚榴弹…并使命中目标晕眩" — cast like an attack (prefab
 //   `_shouldCastLikeAttack`: when she is about to attack), a shot of its own clip (§37.548) at her target: atk_scale × ATK physical to every enemy within GRENADE_RADIUS (PRTS 备注 "榴弹爆炸范围半径为1.2"),
-//   air units too (selector `_targetMotion` 3), each stunned `stun` s after its hit.
+//   air units too (selector `_targetMotion` 3), each stunned `stun` s on impact.
 // - S2 惊吓盒子 (AUTO, data DEFAULT — "下次攻击变为…埋下地雷"): in place of that attack (a client ReplacementSkill: her interval starts at
 //   the cast) she plants a 此面向敌 on the strike frame of its clip, on a free deployable tile of her range (melee or ranged: 此面向敌 "部署位置=全部位"). PRTS 备注: "攻击范围内不存在可部署位时，技能不会
 //   发动" (the cast is refused and keeps its SP — prefab `_cancelIfSearchTargetFailed`), "召唤物部署优先级：可选敌人中点所在
@@ -221,7 +221,21 @@ export default {
     const blocked = num(tb.atk_scale, 1);
     const b1 = bbOf(chess, S1), b3 = bbOf(chess, S3);
     return {
-      trait: { splashRadius: SPLASH },
+      trait: { splashRadius: SPLASH, regularShot: {
+        charId: 'char_113_cqbw', normal: 10, skillId: S1, skill: 8,
+        bindShot(unit, _target, profile) {
+          if (!profile.isSkill || !profile.skillOnEachHit || unit.skill?.id !== S1) return profile;
+          // This grenade attaches its stun to each victim before running its damage action.
+          const { skillOnEachHit, ...shot } = profile;
+          shot.beforeProjectileHit = (battle, source, target) => {
+            if (target.s.flags.untargetable) return false;
+            const seq = target.deploySeq;
+            skillOnEachHit({ battle, unit: source, target });
+            return target.alive && target.deploySeq === seq;
+          };
+          return shot;
+        },
+      } },
       skills: {
         [S1]: {
           kind: 'instant',
