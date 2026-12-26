@@ -26,7 +26,7 @@
 //   attack@projectile_range of it (a 中点判定 like the profession splash [ASSUMED]) take the arrow's damage (its attack
 //   scale, physical splash; an S3 attack's stun too [ASSUMED: an attack's on-hit stun reaches its whole area]), and everyone
 //   it hits gets 虚弱 −attack@t2_atk (the catalogue status: 同名效果取最高) for attack@t2_buff_duration s and
-//   t2_magic_atk_scale × her current ATK as arts damage every second meanwhile (BUFF damage, not dodgeable; first tick at
+//   t2_magic_atk_scale × ATK as arts damage every second meanwhile (BUFF damage, not dodgeable; first tick at
 //   1 s, ticking on after she leaves, one per 冻河 [ASSUMED]); an arrow that fizzles spends it [ASSUMED]. The attack is
 //   chosen at launch: in the regulation S3 loadout only ordinary attacks read and consume the mark.
 //   The four S3 arrows use a separate attack without the snow burst or any interaction with the mark.
@@ -379,7 +379,7 @@ export default {
     }
 
     /** 雪的印痕's burst where one arrow of the armed attack landed on `main` (`hc`: resolveHit's per-victim context). */
-    const snowBurst = (battle, unit, main, hc) => {
+    const snowBurst = (battle, unit, main, hc, cachedAtk) => {
       const s3 = !!hc.isSkill && unit.skill?.id === S3; // an S3 attack: its scale and its stun
       const scale = (s3 ? num(b3['attack@atk_scale'], 1) : 1) * unit.s.atkScaleMul;
       const type = unit.profile?.dmgType === 'arts' ? 'arts' : 'phys';
@@ -396,9 +396,8 @@ export default {
       for (const e of hit) {
         if (weakVal > 0 && weakDur > 0) battle.applyStatus(e, 'weaken', { duration: weakDur, value: weakVal, source: unit });
         if (dotScale > 0 && weakDur > 0) {
-          // buff template tocka_mx_a[t2_dot]: the tick value is fixed at the buff's start (cached ATK × t2_magic_atk_scale) and a
-          // reapply EXTENDs it, keeping the higher value (AssignBuffBlackboard MAX) — round 107 kit audit: it read her live ATK
-          const amount = unit.s.atk * dotScale;
+          // tocka_mx_a[t2_dot] extends an existing DoT, keeping the higher value (AssignBuffBlackboard MAX).
+          const amount = (cachedAtk ?? unit.s.atk) * dotScale;
           const cur = e.findBuff(SNOW_DOT + unit.id);
           if (cur && cur.timeLeft > 1e-6) {
             cur.timeLeft = Math.max(cur.timeLeft, weakDur);
@@ -510,9 +509,10 @@ export default {
                 };
                 return shot;
               }
-              const snow = !!source.findBuff(SNOW_READY);
+              // Only the snow projectile's DoT reads cached_atk. Direct physical hits use live ATK.
+              const snowAtk = source.findBuff(SNOW_READY) ? source.s.atk : null;
               return { ...prof, onEachHit(b, u, victim, hc) {
-                if (snow && hc.kind === 'main' && victim.deploySeq === seq && u._lifeSeq === life) snowBurst(b, u, victim, hc);
+                if (snowAtk != null && hc.kind === 'main' && victim.deploySeq === seq && u._lifeSeq === life) snowBurst(b, u, victim, hc, snowAtk);
               } };
             },
           };

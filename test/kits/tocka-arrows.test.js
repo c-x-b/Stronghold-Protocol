@@ -64,6 +64,7 @@ test('a lost or replaced target and a new shooter life cannot inherit an armed b
     }
     fly(10);
     assert.equal(hits.length, change === 'source' ? 1 : 0);
+    assert.ok(!e.findBuff('tocka:snow:' + u.id));
     check();
   }
 });
@@ -268,4 +269,51 @@ test('ordinary arrows never stun and legacy S3 keeps its after-hit stun', () => 
     assert.equal(e.hasBuff('stun'), stun);
     check();
   }
+});
+
+function snowAt(h, e, launch, impact, u = h.u) {
+  u.atkCd = 999;
+  u.base.atk = launch;
+  u.markDirty();
+  h.b.addBuff(u, { key: 'tocka:snow' });
+  performAttack(h.b, u, effectiveProfile(u), [e]);
+  u.base.atk = impact;
+  u.markDirty();
+  h.fly(12);
+}
+
+test('snow DoT uses launch ATK for each victim, while direct hits read impact ATK', () => {
+  for (const grade of ['a', 'b']) for (const impact of [900, 1100]) {
+    const h = field({ grade });
+    const { b, spawn, hits, check, step } = h;
+    const main = spawn(), near = spawn(3.15);
+    b._buildEnemyIndex();
+    snowAt(h, main, 1000, impact);
+    assert.deepEqual(hits.map(c => c.dmg.amount), [impact, impact]);
+    step(29);
+    assert.equal(hits.length, 2);
+    step();
+    const dots = hits.filter(c => c.dmg.type === 'arts');
+    assert.deepEqual(dots.map(c => [c.target.id, c.dmg.amount]), [[main.id, 800], [near.id, 800]]);
+    check();
+  }
+});
+
+test('snow DoT keeps the highest launch value on refresh separately per shooter', () => {
+  const h = field({ units: [1, 2].map(uid => ({ uid, row: 9 + uid, col: 3, chessId: 'chess_char_5_25_a', skillIndex: 2 })) });
+  const { u, unit, spawn, b, check, step } = h;
+  const e = spawn(), second = unit(2);
+  b._buildEnemyIndex();
+  snowAt(h, e, 1000, 900);
+  snowAt(h, e, 500, 750, second);
+  step(30);
+  const dot = source => e.findBuff('tocka:snow:' + source.id);
+  const left = dot(u).timeLeft;
+  snowAt(h, e, 900, 1200);
+  assert.ok(dot(u).timeLeft > left);
+  assert.equal(dot(u).data.amount, 800);
+  snowAt(h, e, 1100, 800);
+  assert.equal(dot(u).data.amount, 880);
+  assert.equal(dot(second).data.amount, 400);
+  check();
 });
