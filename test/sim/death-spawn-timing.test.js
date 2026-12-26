@@ -198,3 +198,24 @@ test('the unit roll rounds to float before scaling the delay at the one-pass bou
   assert.deepEqual(births, [[0, mirror[1]]]);
   check();
 });
+
+test('each child draws x then y on resume, even when another parent dies on the same step', () => {
+  const { b, spawn, step, rolls, check } = arena();
+  b.start();
+  const a = spawn(seal[0], { pos: [10, 6] });
+  const c = spawn(mirror[0], { pos: [10, 5] });
+  const wait = n => n * FIXED_STEP / Math.fround(0.7);
+  const draws = rolls(wait(3), wait(1), wait(1), 0.75, 0.125, 0.5, 0.75, 0.25, 0.625);
+  const seen = [];
+  b.on('enemySpawn', ({ enemy }) => seen.push([b.tickCount, enemy.defId, enemy.spawnX, enemy.spawnY]));
+  b.kill(a);
+  b.kill(c);
+  assert.equal(draws.length, 6);
+  step();
+  assert.deepEqual(seen, [[0, seal[1], 6.25, 9.625], [0, mirror[1], 5, 10.25]]);
+  assert.equal(draws.length, 2);
+  step(2);
+  assert.deepEqual(seen[2], [2, seal[1], 5.75, 10.125]);
+  assert.equal(draws.length, 0);
+  check();
+});

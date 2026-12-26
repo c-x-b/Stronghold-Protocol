@@ -3,6 +3,7 @@
 // unbalanced, artsBarrier, husk, statue, bleed, pollution, dmgZone, skill(), blinkForward … and the archetype kits
 // reused by several keys (kitEp, kitTimes …).
 
+import { deathSpawnPosition } from './deathSpawnPosition.js';
 import { regulationWave } from '../../battle/waveTiming.js';
 import { fpRoundHalfEven } from '../../attackTiming.js';
 import { fpDiv, fpFromFloat, Q32_STEP } from '../../periodicTimer.js';
@@ -207,7 +208,7 @@ const deathSpawn = (key, cnt, extra = {}) => ({
     for (let i = 0; i < n; i++) {
       const delay = fpFromFloat(Math.fround(b.rng()) * Math.fround(0.7));
       const waits = Math.max(1, fpRoundHalfEven(fpDiv(delay, Q32_STEP)));
-      b._scheduleSummon(waits, () => spawnChildren(b, e, key, 1, { pos, route }));
+      b._scheduleSummon(waits, () => spawnChildren(b, e, key, 1, { pos: deathSpawnPosition(b, pos, route), route }));
     }
   },
 });
