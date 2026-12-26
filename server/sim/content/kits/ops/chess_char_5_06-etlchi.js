@@ -114,14 +114,20 @@ export default {
           battle.on('deploy', (c) => {
             if (c.unit === unit && (!c.move || !regular())) unit.mem.stolen = 0;
           }, { owner: unit });
+          const key = `etlchi:steal:${unit.id}`;
+          battle.on('death', ({ unit: e }) => {
+            if (e.side === 'enemy' && regular() && e.findBuff(key)) battle.removeBuff(e, key);
+          }, { owner: unit });
           const stealHp = (e) => {
             const stolen = num(unit.mem.stolen);
             // (a boss sharing the match HP pool keeps its max HP: the pool is owned by the match)
-            const n = Math.min(steal, cap - stolen, Math.floor(e.s.maxHp - 1)); // never below 1 max HP
+            // This ability does not cap the transfer at the victim's remaining HP.
+            // The unit stat calculation still enforces the minimum max HP of one.
+            const available = Math.min(steal, cap - stolen);
+            const n = regular() ? available : Math.min(available, Math.floor(e.s.maxHp - 1));
             if (n > 0 && !e.bossPool) {
               unit.mem.stolen = stolen + n;
               // the victim keeps an explicit running total (a 'stack' refresh would rescale every stack by the last n)
-              const key = `etlchi:steal:${unit.id}`;
               const lost = num(e.findBuff(key)?.data?.total) + n;
               const hp0 = e.hp;
               battle.addBuff(e, { key, mods: { hpFlat: -lost }, data: { total: lost } });

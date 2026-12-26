@@ -98,3 +98,24 @@ test('prior versions and other boards retain attack-only post-damage steal', () 
     assert.equal(b.errorCount, 0);
   }
 });
+
+test('small targets still contribute a full steal without dropping below one max HP', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, u, spawn, hit } = field({ grade });
+    const hp = u.s.maxHp, key = 'etlchi:steal:' + u.id;
+    for (let i = 1; i <= 19; i++) {
+      const e = spawn(50);
+      b.addBuff(e, { key: 'guard', shieldHits: 1 });
+      hit(e);
+      assert.deepEqual([e.s.maxHp, e.hp], i <= 18 ? [1, 1] : [50, 50]);
+      if (i % 2) b.kill(e);
+      else b.leak(e);
+      assert.equal(e.findBuff(key), null);
+      assert.equal(u.s.maxHp - hp, Math.min(i * 75, 1350));
+    }
+    assert.equal(b.errorCount, 0);
+  }
+  const { u, hit, spawn } = field({ round: 14 });
+  hit(spawn(50));
+  assert.equal(u.mem.stolen, 49);
+});
