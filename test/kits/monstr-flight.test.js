@@ -95,11 +95,11 @@ test('a missing, replaced or unhealable first patient cannot start the chain', (
 test('other boards retain native primary flight and chain healing', () => {
   for (const opts of [{ round: 14 }, { version: 'act3autochess@V3_1' }, { modeId: 'mode_single_17' },
     { modeId: 'mode_multi_abyss' }, { skillIndex: 2 }]) {
-    const { a, shoot, log, shots, fly } = field({ ...opts, token: false });
+    const { a, shoot, log, b, fly } = field({ ...opts, token: false });
     shoot(a);
     fly(15);
     assert.deepEqual(log.map(x => x[0]), [3, 4, 5]);
-    assert.equal(shots.length, 1);
+    assert.equal(b.projectiles.list.length, 0);
   }
 });
 

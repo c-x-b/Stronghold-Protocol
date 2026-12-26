@@ -136,11 +136,11 @@ test('S3 restores the living primary after a lost block, but stun and skill end 
   }
 });
 
-test('the old S3 still releases against the original swing list', () => {
+test('other rounds retain native S3 late targeting', () => {
   const { first, attacks, wind, enemy, step } = windup({ round: 14 });
-  enemy(5);
+  const second = enemy(5);
   step(wind);
-  assert.deepEqual(attacks, [[first.id]]);
+  assert.deepEqual(attacks, [[first.id, second.id]]);
 });
 
 test('S3 replaces the last pick even outside the block range, but never restores a dead or replaced life', () => {

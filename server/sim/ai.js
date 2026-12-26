@@ -557,6 +557,14 @@ export function acquireTargets(b, u, prof, state = null) {
   if (u.blocking.length && !prof.strictAttackRange) {
     for (const e of b.blockedTargets(u, prof)) if (!cands.includes(e)) cands.push(e);
   }
+  // A friendly block contributes only the blocked enemy, not the entire tile.
+  if (prof.blockedAllyGrid) {
+    for (const ally of b.unitsInGrid(u, prof.blockedAllyGrid, { side: "ally" })) {
+      for (const e of ally.blocking) {
+        if (e.blockedBy === ally && !e.s.flags.invulnerable && !cands.includes(e) && canTargetEnemy(u, e, prof)) cands.push(e);
+      }
+    }
+  }
   if (prof.lockTargets && cands.length) return prof.lockTargets(sortEnemyTargets(b, u, cands, prof.priority));
   // an ally target (Battle.setAllyTarget: 白铁's 铁钳号·原型机, an enemy-camp summon with 嘲讽等级 −2) after every enemy
   const extra = b._allyTargets && b._allyTargets.size ? b.allyTargetsInKeys(u.rangeKeys, u) : null;
