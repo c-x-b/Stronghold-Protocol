@@ -1157,7 +1157,7 @@ function kitGunsho(ab, enemy, battle) {
     };
     if (delayed) {
       // Skill, Skill_Up and Skill_Down have the same baked event at frame 31.
-      const wind = strikeFramesBaked(31 / 30, GUNSHO_CLIP, e.s.intervalExact);
+      const wind = swingPlan({ hit: 31 / 30, dur: GUNSHO_CLIP }, e.s.intervalExact).wind;
       volley = { next: b.tickCount + wind, left: GUNSHO_SHOTS, shoot };
       return;
     }
