@@ -106,6 +106,7 @@ const DAMAGE_RANGE_SKILLS = new Set(['skchr_branch_2', 'skchr_demkni_3', 'skchr_
 const DAMAGE_RANGE_OWNERS = new Map([
   ['skcom_def_up[3]', 'char_325_bison'],
   ['skchr_mcnist_3', 'char_4230_mcnist'],
+  ['skchr_acrbot_1', 'char_618_acrbot'],
 ]);
 /** True when a SkillSpec `targeting` changes the unit's range while the skill runs (Battle._refreshRange). */
 const changesRange = (tg) => !!(tg && (tg.rangeGrid || tg.rangeExtend || tg.noRangeExtend));
@@ -372,6 +373,9 @@ export class SkillRuntime {
    * had left (spent at its activation: 0 for a one-charge skill — PRTS 技能 "触发技能后…消耗相应的技力").
    */
   reset(carry = null, opening = null) {
+    // The kit's DEFAULT predates the two independent TANK channels. Only the selected
+    // board operator has manualChecks by deployment time, not at kit installation.
+    if (this.rule === 'DEFAULT' && this._usesAcrbotPair) this.rule = 'TAKE_DAMAGE';
     if (this._modeChange) this._cancelModeChange();
     this._normalLock = null;
     // A root talent runs through skill changes but belongs to this deployment alone.
@@ -888,13 +892,22 @@ export class SkillRuntime {
     return !!this.unit.manualChecks && this.manual && (this.rule === 'DEFAULT' || TICK_RULES.has(this.rule));
   }
 
+  get _presetTank() {
+    const u = this.unit, d = u.def;
+    return u.manualChecks && this.manual && !this.noSkill && this.kind !== 'passive'
+      && d.profession === 'TANK' && !d.standInFor && !d.diyFor && !u.form && d.skill === this.def;
+  }
+
+  get _usesAcrbotPair() {
+    return this.def.id === 'skchr_acrbot_1' && this.unit.def.charId === 'char_618_acrbot'
+      && this.spec.trigger === 'DEFAULT' && this.def.trigger?.rule === 'TAKE_DAMAGE' && this._presetTank;
+  }
+
   // Additional list eligibility only. A direct hit still follows its own operation cooldown.
   get usesDamageRangeCheck() {
-    const u = this.unit, d = u.def;
-    return this.rule === 'TAKE_DAMAGE' && u.manualChecks && this.manual && !this.noSkill && this.kind !== 'passive'
-      && d.profession === 'TANK' && !d.standInFor && !d.diyFor && !u.form && !this.spec.trigger
-      && d.skill === this.def && this.def.trigger?.rule === 'TAKE_DAMAGE' && (DAMAGE_RANGE_SKILLS.has(this.def.id)
-        || DAMAGE_RANGE_OWNERS.get(this.def.id) === d.charId && !!d.charId);
+    return this.rule === 'TAKE_DAMAGE' && this._presetTank && (!this.spec.trigger || this._usesAcrbotPair)
+      && this.def.trigger?.rule === 'TAKE_DAMAGE' && (DAMAGE_RANGE_SKILLS.has(this.def.id)
+        || DAMAGE_RANGE_OWNERS.get(this.def.id) === this.unit.def.charId && !!this.unit.def.charId);
   }
 
   get inRestartingMode() {

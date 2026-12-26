@@ -441,3 +441,45 @@ test('Mechanist S3 can be interrupted before the charge and its next life has a 
   assert.equal(sk._skipChecks, 0);
   assert.ok(!field([mechanic], { round: 14 }).sk.usesDamageRangeCheck);
 });
+
+const acrbot = ['5_22', 0];
+test('Acrbot S1 can react to a distant hit without gaining offensive SP', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, u, sk, step, enemy, starts } = field([acrbot], { grade });
+    assert.equal(sk.rule, 'TAKE_DAMAGE');
+    assert.deepEqual([sk.initSp, sk.spCost], grade === 'a' ? [5, 21] : [10, 18]);
+    const e = enemy([10, 10]);
+    step(90);
+    sk.setSpTotal(sk.spCost - 1);
+    hit(b, e, u);
+    assert.equal(sk.spTotal, sk.spCost - 1);
+    assert.equal(sk.activations, 0);
+    sk.gainSp(1, 'test');
+    hit(b, e, u);
+    assert.deepEqual(starts, [[90, 1, 'TAKE_DAMAGE']]);
+    assert.equal(sk._skipChecks, 0);
+    assert.equal(sk.charges, 0);
+  }
+});
+
+test('Acrbot S1 can spend the final attack SP on her list visit, preserving elite reach', () => {
+  for (const grade of ['a', 'b']) {
+    const { b, u, sk, step, enemy, starts } = field([acrbot], { grade });
+    u.atkCd = 999;
+    const e = enemy([10, grade === 'b' ? 7 : 6]);
+    sk.setSpTotal(sk.spCost - 1);
+    step(21);
+    assert.ok(b.forceAttack(u, [e]));
+    assert.ok(sk.ready);
+    step();
+    assert.deepEqual(starts, [[21, 1, 'SKILL_RANGE']]);
+    assert.equal(sk._skipChecks, 10);
+  }
+  for (const opts of [{ round: 14 }, { modeId: 'mode_multi_normal' }, { version: 'act3autochess@V3_1' }]) {
+    const h = field([acrbot], opts);
+    assert.equal(h.sk.rule, 'DEFAULT');
+    h.step(90);
+    hit(h.b, h.enemy([10, 10]), h.u);
+    assert.equal(h.sk.activations, 0);
+  }
+});
