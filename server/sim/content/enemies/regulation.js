@@ -130,15 +130,24 @@ function kitChghmr(ab) {
  *  「在沉郁变奏下，攻击使目标长时间晕眩」 — enemy_ltnclr[effect_ctlr] grants [effect] only in the Depressed audio state
  *  (round 107 kit audit: it used to stun on every stack-spending hit). */
 const LTNCLR_CHECK = 0.5;
-function kitLtnclr(ab) {
+function kitLtnclr(ab, enemy, battle) {
+  const regular = enemy.defId === 'enemy_1375_ltnclr' && regulationWave(battle)
+    && enemy.def.raw === battle.data.raw.enemies?.[enemy.defId];
+  const timer = regular ? new PrecisePeriodicTimer(fpFromFloat(LTNCLR_CHECK)) : null;
   const flat = tv(ab, 'atkboostCore.atk', 30);
   const cap = tv(ab, 'atkboostCore.max_stack_count', 30);
   return [{
     tick(b, e, a, dt) {
-      if (e.blockedBy) return;
-      a.acc = (a.acc ?? 0) + dt;
-      if (a.acc + 1e-9 < LTNCLR_CHECK) return;
-      a.acc -= LTNCLR_CHECK;
+      if (timer) {
+        // Regular wave spawns happen after object updates but before this hook.
+        if (b._waveAfterObjects && e.deployedAt === b.time) return;
+        if (!timer.advance() || e.blockedBy || a.stacks >= cap) return;
+      } else {
+        if (e.blockedBy) return;
+        a.acc = (a.acc ?? 0) + dt;
+        if (a.acc + 1e-9 < LTNCLR_CHECK) return;
+        a.acc -= LTNCLR_CHECK;
+      }
       a.stacks = Math.min(cap, (a.stacks ?? 0) + 1);
       b.addBuff(e, { key: 'reg:boost', persist: true, refresh: 'replace', mods: { atkFinal: flat * a.stacks } });
     },
