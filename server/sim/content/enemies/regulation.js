@@ -430,7 +430,8 @@ function kitKrgrg(ab) {
       sil: true,
       death(c, b, e) {
         if (c.reason !== 'killed') return;
-        if (regulationWave(b) && e.defId === 'enemy_1191_krgrg_2' && e.def.raw === b.data.raw.enemies?.[e.defId]) {
+        if (regulationWave(b) && (e.defId === 'enemy_1191_krgrg' || e.defId === 'enemy_1191_krgrg_2')
+          && e.def.raw === b.data.raw.enemies?.[e.defId]) {
           iceBlast(b, e, 1.2, (x, y, atk) => iceImpact(b, e, x, y, atk * scale, cold, true));
           return;
         }

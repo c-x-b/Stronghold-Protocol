@@ -11,7 +11,7 @@ after(() => { setGameData(null); resetData(); });
 const current = 'act3autochess@V3_1_1';
 const statuses = ['stun', 'freeze'];
 
-function field({ id = '3_22_a', version = current, items = [], skillIndex = 0, tile = 4, ...opts } = {}) {
+function field({ id = '3_22_a', version = current, items = [], skillIndex = 0, tile = 4, beforeTarget, ...opts } = {}) {
   const raw = getVersionData(version);
   setGameData(raw);
   const h = makeBattle({
@@ -27,6 +27,7 @@ function field({ id = '3_22_a', version = current, items = [], skillIndex = 0, t
   b.on('damaged', ({ source }) => { if (source === u) hits.push(b.tickCount); });
   b.on('unblocked', () => releases.push(b.tickCount));
   h.step(9);
+  beforeTarget?.(h);
   const target = h.spawn('enemy_1046_agent', { pos: [10, tile], mods: { atkMul: 0, speedMul: 0, hpMul: 100 } });
   h.step();
   const swing = u.swing;
@@ -205,10 +206,17 @@ test('a status removed by another buff after the state update still cancels the 
 });
 
 test('an Icefield caster death freezes a pending attack through the last control update', () => {
-  const h = field();
-  h.until(h.swing.at - 1);
-  const caster = h.spawn('enemy_1191_krgrg', { pos: [10, 3], mods: { atkMul: 0.1 } });
-  h.b.kill(caster);
+  const h = field({ beforeTarget({ b, spawn, step }) {
+    const caster = spawn('enemy_1191_krgrg', { pos: [10, 3], mods: { atkMul: 0.1 } });
+    b.kill(caster);
+    step(30);
+  } });
+  // A single delayed blast supplies the second Cold during the windup.
+  h.step(5);
+  assert.equal(h.u.swing, h.swing);
+  assert.ok(!h.u.hasBuff('freeze'));
+  h.b.applyStatus(h.u, 'cold', { duration: 3 });
+  h.step();
   assert.ok(h.u.hasBuff('freeze'));
   assert.ok(h.runUntil(() => !h.u.hasBuff('freeze'), 6));
   assert.deepEqual(h.attacks, []);

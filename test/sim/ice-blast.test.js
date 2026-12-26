@@ -5,9 +5,10 @@ import * as enemies from '../../server/sim/content/enemies.js';
 import { chessRec, makeBattle } from '../helpers/battleHarness.js';
 
 after(resetData);
+const guard = 'enemy_1191_krgrg';
 const mage = 'enemy_1191_krgrg_2';
 const bug = 'enemy_1067_snslime_2';
-const cases = [[mage, 37, 1200, 'arts'], [bug, 31, 740, 'phys']];
+const cases = [[guard, 37, 780, 'arts'], [mage, 37, 1200, 'arts'], [bug, 31, 740, 'phys']];
 const wall = chessRec({ id: 'wall', stats: { maxHp: 10000, def: 0, res: 0, atk: 0, blockCnt: 1 }, skill: null });
 
 function field(key, { version = 'act3autochess@V3_1_1', custom, ...opts } = {}) {
@@ -111,9 +112,9 @@ test('silence at death or a leak creates no delayed explosion', () => {
   }
 });
 
-test('other rulesets, replacement records and the ordinary grades keep their immediate explosion', () => {
+test('other rulesets, replacement records and the ordinary bug keep their immediate explosion', () => {
   for (const [key] of cases) for (const opts of [{ version: 'act3autochess@V3_1' }, { version: 'act3autochess@V3_1_2' },
-    { modeId: 'mode_multi_normal' }, { round: 14 }, { kind: 'unite' }, { custom: true }, { ordinary: true }]) {
+    { modeId: 'mode_multi_normal' }, { round: 14 }, { kind: 'unite' }, { custom: true }, ...(key === bug ? [{ ordinary: true }] : [])]) {
     const { b, e, hits, check } = field(opts.ordinary ? key.slice(0, -2) : key, opts);
     b.kill(e);
     assert.equal(hits.length, 1);
@@ -147,17 +148,17 @@ test('the mage hits both ground sides once with arts and one cold; the bug only 
     b.kill(e, u);
     step(n);
     const expected = [[n - 1, e.id, u.id, amount, type]];
-    if (key === mage) expected.push([n - 1, e.id, enemy.id, 720, 'arts']); // RES 40
+    if (key !== bug) expected.push([n - 1, e.id, enemy.id, amount * 0.6, 'arts']); // RES 40
     assert.deepEqual(hits, expected);
-    assert.deepEqual(statuses, expected.map(hit => [hit[2], 'cold', key === mage ? 5 : 10]));
+    assert.deepEqual(statuses, expected.map(hit => [hit[2], 'cold', key !== bug ? 5 : 10]));
     assert.ok(!u.s.flags.freeze && !enemy.s.flags.freeze);
     check();
   }
 });
 
 test('a second cold can freeze either side, respecting immunity and resolving before damage', () => {
-  for (const immune of [false, true]) {
-    const { b, e, u, spawn, step, check } = field(mage);
+  for (const key of [guard, mage]) for (const immune of [false, true]) {
+    const { b, e, u, spawn, step, check } = field(key);
     const enemy = spawn('enemy_1046_agent', 6);
     for (const t of [enemy, u]) {
       if (immune) t.def = { ...t.def, immune: new Set(['frozen']) };
@@ -190,8 +191,8 @@ test('the 1.65 circle touches regular operators at 1.9 and enemies at 1.75', () 
 });
 
 test('flying, untargetable and protected units are skipped; a ground death can chain only once', () => {
-  for (const flag of ['flying', 'untargetable', 'invulnerable']) {
-    const { b, e, u, spawn, hits, step, check } = field(mage);
+  for (const key of [guard, mage]) for (const flag of ['flying', 'untargetable', 'invulnerable']) {
+    const { b, e, u, spawn, hits, step, check } = field(key);
     const enemy = spawn('enemy_1046_agent', 6);
     for (const t of [u, enemy]) {
       if (flag === 'flying') { t.motion = 'FLY'; t.markDirty(); }
@@ -229,6 +230,19 @@ test('a replacement life cannot take the old hit when cold triggers retreat', ()
   b.kill(e);
   step(37);
   assert.ok(u.alive && !u.s.flags.cold && !u.s.flags.freeze);
+  assert.deepEqual(hits, []);
+  check();
+});
+
+test('releasing the guard or removing it without a kill does not create a blast', () => {
+  const { b, e, u, hits, step, check } = field(guard);
+  b.releaseBlocked(u);
+  e.x = 6;
+  step(40);
+  assert.equal(e.alive, true);
+  assert.deepEqual(hits, []);
+  b.retreat(e, { reason: 'expired' });
+  step(40);
   assert.deepEqual(hits, []);
   check();
 });
