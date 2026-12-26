@@ -66,3 +66,26 @@ test('a stun alone does not pause a natural SP period', () => {
   assert.equal(sk.spTotal, 5);
   assert.equal(b.errorCount, 0);
 });
+
+test('spending one instant charge after a full pause resumes the interrupted period', () => {
+  for (const charges of [1, 2]) for (const elapsed of [0, 1, 29]) {
+    const { b, sk, step } = field(charges);
+    if (elapsed) step(elapsed);
+    const before = sk.spProgress;
+    sk.gainSp(charges * 10 - 4, 'talent');
+    assert.equal(sk.charges, charges);
+    step(47);
+    assert.equal(sk.spProgress, 0);
+    assert.equal(sk.spTotal, charges * 10);
+    assert.ok(sk.activate('manual'));
+    assert.equal(sk.charges, charges - 1);
+    assert.equal(sk.spProgress, before);
+    if (elapsed < 29) step(29 - elapsed);
+    assert.equal(sk.spTotal, (charges - 1) * 10);
+    step();
+    assert.equal(sk.spTotal, (charges - 1) * 10 + 1);
+    step();
+    assert.equal(sk.spTotal, (charges - 1) * 10 + 1);
+    assert.equal(b.errorCount, 0);
+  }
+});
