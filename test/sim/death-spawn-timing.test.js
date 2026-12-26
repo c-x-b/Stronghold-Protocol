@@ -219,3 +219,30 @@ test('each child draws x then y on resume, even when another parent dies on the 
   assert.equal(draws.length, 0);
   check();
 });
+
+function splitScroll(pair, delay) {
+  const h = arena();
+  h.b.start();
+  const host = h.spawn(pair[0], { pos: [10, 6], route: { motion: 'WALK', start: [10, 6], steps: [], end: [10, 2] } });
+  h.rolls(...Array(3).fill(delay * FIXED_STEP / Math.fround(0.7)));
+  h.b.kill(host);
+  h.step(Math.max(1, delay));
+  assert.equal(h.b.aliveEnemies().length, 3);
+  return h;
+}
+
+test('both scroll children take a targetable BORN update after resumption, even with zero wait', () => {
+  for (const pair of cases.slice(2, 4)) for (const delay of [0, 4]) {
+    const h = splitScroll(pair, delay);
+    const [a, e] = h.b.aliveEnemies();
+    h.b.dealDamage({ source: null, target: a, amount: 100, type: 'true' });
+    assert.equal(a.hp, a.s.maxHp - 1);
+    h.b.kill(a);
+    h.step();
+    assert.equal(e.x, 6);
+    h.step();
+    assert.ok(e.x < 6);
+    assert.equal(a.x, 6);
+    h.check();
+  }
+});
