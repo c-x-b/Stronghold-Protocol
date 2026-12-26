@@ -103,7 +103,16 @@ function deployOpening(battle, lists) {
   }
 }
 
+function coroutineTasks(battle) {
+  return battle._coroTasks ??= { seq: 0, wave: null, triggers: null, ready: [], collecting: false };
+}
+
 export class BattleLifecycle {
+  _scheduleSummon(remaining, summon) {
+    const tasks = coroutineTasks(this);
+    tasks.ready.push({ order: ++tasks.seq, remaining, summon });
+  }
+
   _isAutoTriggerTick() {
     return this.tickCount >= FIRST_MANUAL_SCAN && (this.tickCount - FIRST_MANUAL_SCAN) % MANUAL_SCAN_PERIOD === 0;
   }
@@ -149,7 +158,7 @@ export class BattleLifecycle {
         ps.dpTimer = new PrecisePeriodicTimer(period);
         ps._dpRate = rate;
       }
-      this._coroTasks = { seq: 0, wave: null, triggers: null, ready: [], collecting: false };
+      coroutineTasks(this);
       // Ordinary retreats, moves and redeploys keep board order. Hand reserves wait off field until switched in.
       this._operationOrder = lists.map((list) => list.filter((u) => u.kind === 'op'));
       for (const list of this._operationOrder) for (const u of list) u.manualChecks = true;
@@ -317,6 +326,12 @@ export class BattleLifecycle {
           ready.sort((a, b) => a.order - b.order);
           for (const item of ready) {
             if (this._endReq) break;
+            if (item.summon) {
+              // Only this snapshot advances. A death during a resume joins the next pass.
+              if (--item.remaining > 0) tasks.ready.push(item);
+              else this._safe(item.summon, 'summon');
+              continue;
+            }
             if (item.wave) {
               this._phase('spawns', () => this._processSpawns());
               continue;
@@ -395,6 +410,8 @@ export class BattleLifecycle {
   }
 
   _hasPendingEnemySchedules() {
+    // [ASSUMED] A pending managed child keeps the battle open even before registration.
+    if (this._coroTasks?.ready.some(item => item.summon)) return true;
     for (const s of this._sched) if (!s.cancelled && s.holdsBattle) return true;
     return false;
   }

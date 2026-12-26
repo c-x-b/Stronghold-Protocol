@@ -1,0 +1,200 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { getVersionData, resetData } from '../../server/data.js';
+import { DataSource } from '../../server/sim/simdata.js';
+import { setGameData } from '../../server/sim/content/support/index.js';
+import { FIXED_STEP } from '../../server/sim/constants.js';
+import { makeBattle } from '../helpers/battleHarness.js';
+
+after(() => { setGameData(null); resetData(); });
+
+const cases = [
+  ['enemy_1195_sfyin', 'enemy_1196_msfyin', 2],
+  ['enemy_1195_sfyin_2', 'enemy_1196_msfyin_2', 2],
+  ['enemy_1197_sfshu', 'enemy_1198_msfshu', 3],
+  ['enemy_1197_sfshu_2', 'enemy_1198_msfshu_2', 3],
+  ['enemy_1199_sfjin', 'enemy_1200_msfjin', 1],
+  ['enemy_1209_sfden', 'enemy_1210_msfden', 1],
+];
+const [seal, book, mirror, lamp] = [cases[0], cases[2], cases[4], cases[5]];
+
+function arena({ version = 'act3autochess@V3_1_1', ...opts } = {}) {
+  const data = getVersionData(version);
+  setGameData(data);
+  const h = makeBattle({
+    data: new DataSource(data), modeId: 'mode_multi_abyss', round: 5, hooks: [], autoFinish: true, ...opts,
+  });
+  const { b } = h;
+  const births = [];
+  b.on('enemySpawn', ({ enemy }) => {
+    if (cases.some(([, key]) => key === enemy.defId)) births.push([b.tickCount, enemy.defId]);
+  });
+  function rolls(...values) {
+    b.rng = Object.assign(() => values.shift() ?? 0.5, b.rng);
+    return values;
+  }
+  function check() { h.invariants(); assert.equal(b.errorCount, 0); }
+  return { ...h, births, rolls, check };
+}
+
+test('each verified template draws once per child at death and waits after the last host is removed', () => {
+  for (const [key, child, n] of cases) {
+    const { b, step, enemy, births, rolls, check } = arena({
+      enemies: [{ key, pos: [10, 6], sourcePlayerId: 'p2', mods: { speedMul: 0, bountyId: 'card', bountyCoins: 3 } }],
+    });
+    step();
+    const values = rolls(...Array(n).fill(0.99999));
+    b.kill(enemy(key));
+    assert.equal(values.length, 0, key);
+    assert.deepEqual(births, []);
+    step(20);
+    assert.equal(b.finished, false);
+    assert.deepEqual(births, []);
+    step();
+    assert.deepEqual(births, Array(n).fill([21, child]));
+    for (const e of b.aliveEnemies()) {
+      assert.equal(e.inTotal, false);
+      assert.equal(e.ownerId, 'p1');
+      assert.equal(e.sourcePlayerId, 'p2');
+      assert.deepEqual(e.mods, { speedMul: 0 });
+      b.kill(e);
+    }
+    step();
+    assert.equal(b.finished, true);
+    assert.deepEqual([b.total, b.killedInTotal], [1, 1]);
+    check();
+  }
+});
+
+test('same-pass deaths draw all waits first, resume by due pass and break ties by registration', () => {
+  const { b, spawn, step, rolls, births, check } = arena();
+  const a = spawn(book[0]), c = spawn(mirror[0]);
+  const wait = n => n * FIXED_STEP / Math.fround(0.7);
+  const values = rolls(wait(3.5), 0, wait(2.5), wait(2));
+  // A death before start also survives setup. The first pass advances a wait of zero once.
+  b.kill(a);
+  b.kill(c);
+  assert.equal(values.length, 0);
+  assert.deepEqual(births, []);
+  step(4);
+  assert.deepEqual(births, [[0, book[1]], [1, book[1]], [1, mirror[1]], [3, book[1]]]);
+  check();
+});
+
+test('a death during a resume waits for the next snapshot, even at zero delay', () => {
+  const { b, spawn, step, rolls, births, check } = arena();
+  b.start();
+  const a = spawn(mirror[0]), c = spawn(lamp[0]);
+  rolls(0);
+  b.on('enemySpawn', ({ enemy }) => {
+    if (enemy.defId === mirror[1]) { rolls(0); b.kill(c); }
+  });
+  b.after(0, () => b.kill(a));
+  step();
+  assert.deepEqual(births, [[0, mirror[1]]]);
+  step();
+  assert.deepEqual(births, [[0, mirror[1]], [1, lamp[1]]]);
+  check();
+});
+
+test('control and silence do not cancel a death summon or change its saved route', () => {
+  const { b, spawn, step, rolls, check } = arena();
+  b.start();
+  const a = spawn(seal[0], { pos: [10, 6], route: {
+    motion: 'WALK', start: [10, 6], steps: [{ t: 'wait', s: 5 }, { t: 'move', p: [11, 5] }], end: [9, 2],
+  } });
+  a.route.waitLeft = 2;
+  for (const status of ['silence', 'stun']) b.applyStatus(a, status, { duration: 1 });
+  assert.ok(a.s.flags.silence && !a.canAct);
+  rolls(0.2, 0.2);
+  b.kill(a);
+  a.route.legs.length = 0;
+  a.x = 9;
+  step(4);
+  assert.equal(b.aliveEnemies().length, 2);
+  for (const e of b.aliveEnemies()) {
+    assert.equal(e.route.legs[0].time, 2);
+    assert.deepEqual(e.route.legs.slice(1).map(l => [l.r, l.c]), [[11, 5], [9, 2]]);
+    assert.ok(Math.abs(e.x - 6) <= 0.5 && Math.abs(e.y - 10) <= 0.5);
+  }
+  check();
+});
+
+test('a leak, removal or averted death never registers a summon', () => {
+  const { b, spawn, step, rolls, births, check } = arena();
+  b.start();
+  const a = spawn(seal[0]), c = spawn(book[0]), d = spawn(mirror[0]);
+  const values = rolls(0);
+  b.leak(a);
+  b._remove(c, 'expired');
+  b.on('kill', ({ victim }) => { victim.hp = 1; }, { once: true });
+  b.kill(d);
+  assert.equal(d.alive, true);
+  step(22);
+  assert.deepEqual(births, []);
+  assert.equal(values.length, 1);
+  check();
+});
+
+test('one leaked child cannot clear the wave while its sibling is still pending', () => {
+  const { b, spawn, step, rolls, births, check } = arena({ round: 13 });
+  b.start();
+  const a = spawn(seal[0], { inTotal: true });
+  rolls(0, 0.2);
+  b.kill(a);
+  step();
+  b.leak(b.aliveEnemies()[0]);
+  step(2);
+  assert.equal(b.finished, false);
+  assert.deepEqual(births, [[0, seal[1]]]);
+  step();
+  assert.deepEqual(births, [[0, seal[1]], [3, seal[1]]]);
+  b.kill(b.aliveEnemies()[0]);
+  step();
+  assert.equal(b.finished, true);
+  assert.deepEqual([b.total, b.killedInTotal, b.leakedInTotal], [1, 1, 0]);
+  check();
+});
+
+test('a force end during a resume or a timeout discards later summons', () => {
+  for (const force of [true, false]) {
+    const { b, spawn, step, rolls, births, check } = arena({ timeLimit: 0.1 });
+    b.start();
+    const a = spawn(seal[0]);
+    rolls(0, force ? 0 : 0.99);
+    if (force) b.on('enemySpawn', () => b.forceEnd());
+    b.kill(a);
+    step(25);
+    assert.equal(b.finished, true);
+    assert.deepEqual(births, [[0, seal[1]]]);
+    check();
+  }
+});
+
+test('other templates, versions, rounds and modes retain immediate spawning', () => {
+  for (const [key, n, opts] of [
+    ['enemy_1207_sfji', 4, {}], ['enemy_1207_sfji_2', 4, {}], ['enemy_1209_sfden_2', 1, {}],
+    [seal[0], 2, { version: 'act3autochess@V3_1' }], [seal[0], 2, { round: 14 }],
+    [seal[0], 2, { modeId: 'mode_multi_normal' }], [seal[0], 2, { kind: 'unite' }],
+  ]) {
+    const { b, spawn, rolls, check } = arena(opts);
+    b.start();
+    const a = spawn(key);
+    const values = rolls(0);
+    b.kill(a);
+    assert.equal(b.aliveEnemies().length, n, key);
+    assert.equal(values.length, 1);
+    check();
+  }
+});
+
+test('the unit roll rounds to float before scaling the delay at the one-pass boundary', () => {
+  const { b, spawn, step, rolls, births, check } = arena();
+  b.start();
+  const a = spawn(mirror[0]);
+  rolls(306783080 / 4294967296);
+  b.kill(a);
+  step();
+  assert.deepEqual(births, [[0, mirror[1]]]);
+  check();
+});

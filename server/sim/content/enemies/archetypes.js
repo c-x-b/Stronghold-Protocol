@@ -3,10 +3,13 @@
 // unbalanced, artsBarrier, husk, statue, bleed, pollution, dmgZone, skill(), blinkForward … and the archetype kits
 // reused by several keys (kitEp, kitTimes …).
 
+import { regulationWave } from '../../battle/waveTiming.js';
+import { fpRoundHalfEven } from '../../attackTiming.js';
+import { fpDiv, fpFromFloat, Q32_STEP } from '../../periodicTimer.js';
 import { MOVE_SCALE, COLS, STEALTH_RESTORE } from '../../constants.js';
 import {
   HUSK_REBIRTH, BOOM_RADIUS, POLLUTION_INTERVAL, STEALTH_RESTORE_BY_KEY, DUCK_STEALTH_RESTORE, nthOf, stOf, safe, num, T, elem, hurt,
-  areaAllies, areaAlliesInTiles, zone, spawnChildren, stepToward, setHits, hitCount, setForm, auraBuff,
+  areaAllies, areaAlliesInTiles, zone, remainingRoute, spawnChildren, stepToward, setHits, hitCount, setForm, auraBuff,
   unbalancedNow, castSlot,
 } from './helpers.js';
 import { hypot } from '../../detmath.js';
@@ -183,9 +186,30 @@ const lowHpBuff = (ratio, mods, key = 'ab:lowhp') => ({
   },
 });
 
+// These six DeadSpawn prefabs use enemy_dead_spawn. The blade variants have a different template.
+const DELAYED_DEATH_SPAWNS = new Set([
+  'enemy_1195_sfyin', 'enemy_1195_sfyin_2', 'enemy_1197_sfshu', 'enemy_1197_sfshu_2',
+  'enemy_1199_sfjin', 'enemy_1209_sfden',
+]);
+
 /** Death spawn ("被击倒后生成N个<X>"). */
 const deathSpawn = (key, cnt, extra = {}) => ({
-  death(c, b, e) { if (c.reason === 'killed' && key && cnt > 0) spawnChildren(b, e, key, cnt, extra); },
+  death(c, b, e) {
+    if (c.reason !== 'killed' || !key || !(cnt > 0)) return;
+    if (!DELAYED_DEATH_SPAWNS.has(e.defId) || !regulationWave(b) || e.def.raw !== b.data.raw.enemies?.[e.defId]) {
+      spawnChildren(b, e, key, cnt, extra);
+      return;
+    }
+    // SummonEnemiesFollowMyRoute captures the death point and cursor before waiting.
+    // The scheduler owns the wait even after the host has been released.
+    const pos = [e.y, e.x], route = remainingRoute(e);
+    const n = Math.min(20, Math.floor(cnt));
+    for (let i = 0; i < n; i++) {
+      const delay = fpFromFloat(Math.fround(b.rng()) * Math.fround(0.7));
+      const waits = Math.max(1, fpRoundHalfEven(fpDiv(delay, Q32_STEP)));
+      b._scheduleSummon(waits, () => spawnChildren(b, e, key, 1, { pos, route }));
+    }
+  },
 });
 
 /**
