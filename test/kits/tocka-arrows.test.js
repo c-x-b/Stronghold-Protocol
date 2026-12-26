@@ -317,3 +317,46 @@ test('snow DoT keeps the highest launch value on refresh separately per shooter'
   assert.equal(dot(second).data.amount, 400);
   check();
 });
+
+test('each snow victim receives DoT then weaken before its own physical hit, even on lethal damage', () => {
+  for (const grade of ['a', 'b']) {
+    const { u, b, spawn, shoot, fly, check } = field({ grade });
+    const main = spawn(2), near = spawn(3.5), far = spawn(3.51), hidden = spawn(2.2);
+    b.addBuff(hidden, { key: 'untargetable', flags: { untargetable: true } });
+    b._buildEnemyIndex();
+    main.hp = near.hp = 1;
+    const dot = 'tocka:snow:' + u.id;
+    const order = [];
+    b.on('statusApplied', ({ target, status, duration }) => {
+      if (status === 'weaken') order.push([target.id, status, target.findBuff(dot)?.timeLeft, duration]);
+    });
+    b.on('hit', ({ target, dmg }) => order.push([target.id, dmg.type, target.findBuff('weaken')?.mods.atkMul]));
+    b.addBuff(u, { key: 'tocka:snow' });
+    shoot(main);
+    fly(5);
+    assert.deepEqual(order, []);
+    fly(2);
+    assert.deepEqual(order, [main, near].flatMap(e => [[e.id, 'weaken', 8, 8], [e.id, 'phys', 0.8]]));
+    assert.ok(!main.alive && !near.alive);
+    for (const e of [far, hidden]) assert.ok(!e.findBuff(dot) && !e.findBuff('weaken'));
+    check();
+  }
+});
+
+test('snow status callbacks cannot pass damage to a replacement main or splash life', () => {
+  for (const swapMain of [true, false]) {
+    const { u, b, spawn, shoot, fly, hits, check } = field();
+    const main = spawn(), near = spawn(3.15);
+    b._buildEnemyIndex();
+    const replace = swapMain ? main : near;
+    b.on('statusApplied', ({ target, status }) => {
+      if (target === replace && status === 'weaken') target.deploySeq++;
+    });
+    b.addBuff(u, { key: 'tocka:snow' });
+    shoot(main);
+    fly(9);
+    assert.ok(replace.findBuff('weaken'));
+    assert.deepEqual(hits.map(c => c.target.id), swapMain ? [] : [main.id]);
+    check();
+  }
+});

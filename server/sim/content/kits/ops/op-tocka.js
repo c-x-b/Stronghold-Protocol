@@ -378,39 +378,53 @@ export default {
       if (arm && up(tocka)) battle.addBuff(tocka, { key: SNOW_READY, tags: ['talent'] });
     }
 
+    const weaken = (battle, unit, e) => {
+      if (weakVal > 0 && weakDur > 0) battle.applyStatus(e, 'weaken', { duration: weakDur, value: weakVal, source: unit });
+    };
+    const snowDot = (battle, unit, e, atk) => {
+      if (!(dotScale > 0 && weakDur > 0)) return;
+      // tocka_mx_a[t2_dot] extends an existing DoT, keeping the higher value (AssignBuffBlackboard MAX).
+      const amount = atk * dotScale;
+      const cur = e.findBuff(SNOW_DOT + unit.id);
+      if (cur && cur.timeLeft > 1e-6) {
+        cur.timeLeft = Math.max(cur.timeLeft, weakDur);
+        cur.duration = Math.max(cur.duration, weakDur);
+        cur.data.amount = Math.max(num(cur.data.amount), amount);
+      } else {
+        battle.addBuff(e, {
+          key: SNOW_DOT + unit.id, duration: weakDur, interval: 1, source: unit, tags: ['talent', 'dot'], data: { amount },
+          onTick: ({ battle: b, unit: t, buff }) => b.dealDamage({ source: unit, target: t, amount: num(buff.data.amount), type: 'arts',
+            attackType: 'BUFF', dodgeMode: 'ignore', tags: ['talent', 'dot', 'tocka:snow'] }),
+        });
+      }
+    };
+    // The snow projectile attaches t2_dot and attr_down[atk] to each victim before its own damage action.
+    const beforeSnowHit = (battle, unit, e, cachedAtk) => {
+      const seq = e.deploySeq;
+      snowDot(battle, unit, e, cachedAtk);
+      weaken(battle, unit, e);
+      return e.alive && e.deploySeq === seq;
+    };
+
     /** 雪的印痕's burst where one arrow of the armed attack landed on `main` (`hc`: resolveHit's per-victim context). */
     const snowBurst = (battle, unit, main, hc, cachedAtk) => {
       const s3 = !!hc.isSkill && unit.skill?.id === S3; // an S3 attack: its scale and its stun
       const scale = (s3 ? num(b3['attack@atk_scale'], 1) : 1) * unit.s.atkScaleMul;
       const type = unit.profile?.dmgType === 'arts' ? 'arts' : 'phys';
-      const hit = main.alive ? [main] : [];
+      const hit = cachedAtk == null && main.alive ? [main] : []; // legacy shots attach to survivors after damage
       if (snowRadius > 0) {
         for (const e of battle.foesInRadius(main.x, main.y, snowRadius, true)) {
           if (e === main) continue;
+          if (cachedAtk != null && (!e.alive || !beforeSnowHit(battle, unit, e, cachedAtk))) continue;
           battle.dealDamage(unit, e, { amount: unit.s.atk * scale, type, isAttack: true, isSplash: true, isSkill: !!hc.isSkill,
             attackId: hc.attackId, tags: ['talent', 'tocka:snow'] });
-          if (e.alive) hit.push(e);
+          if (cachedAtk == null && e.alive) hit.push(e);
         }
         battle.fx('aoe', { x: main.x, y: main.y, radius: snowRadius, id: unit.id, skill: 'tocka:snow' });
       }
       for (const e of hit) {
-        if (weakVal > 0 && weakDur > 0) battle.applyStatus(e, 'weaken', { duration: weakDur, value: weakVal, source: unit });
-        if (dotScale > 0 && weakDur > 0) {
-          // tocka_mx_a[t2_dot] extends an existing DoT, keeping the higher value (AssignBuffBlackboard MAX).
-          const amount = (cachedAtk ?? unit.s.atk) * dotScale;
-          const cur = e.findBuff(SNOW_DOT + unit.id);
-          if (cur && cur.timeLeft > 1e-6) {
-            cur.timeLeft = Math.max(cur.timeLeft, weakDur);
-            cur.duration = Math.max(cur.duration, weakDur);
-            cur.data.amount = Math.max(num(cur.data.amount), amount);
-          } else {
-            battle.addBuff(e, {
-              key: SNOW_DOT + unit.id, duration: weakDur, interval: 1, source: unit, tags: ['talent', 'dot'], data: { amount },
-              onTick: ({ battle: b, unit: t, buff }) => b.dealDamage({ source: unit, target: t, amount: num(buff.data.amount), type: 'arts',
-                attackType: 'BUFF', dodgeMode: 'ignore', tags: ['talent', 'dot', 'tocka:snow'] }),
-            });
-          }
-        }
+        weaken(battle, unit, e);
+        snowDot(battle, unit, e, unit.s.atk);
         // [ASSUMED] the attack's on-hit stun reaches every victim of its area (the main target has it from the attack)
         if (s3 && e !== main) battle.applyStatus(e, 'stun', { duration: num(b3['attack@stun']), source: unit });
       }
@@ -510,10 +524,18 @@ export default {
                 return shot;
               }
               // Only the snow projectile's DoT reads cached_atk. Direct physical hits use live ATK.
-              const snowAtk = source.findBuff(SNOW_READY) ? source.s.atk : null;
-              return { ...prof, onEachHit(b, u, victim, hc) {
-                if (snowAtk != null && hc.kind === 'main' && victim.deploySeq === seq && u._lifeSeq === life) snowBurst(b, u, victim, hc, snowAtk);
-              } };
+              if (!source.findBuff(SNOW_READY)) return prof;
+              const snowAtk = source.s.atk;
+              return {
+                ...prof,
+                beforeProjectileHit(b, u, victim) {
+                  if (victim !== target || victim.deploySeq !== seq) return false;
+                  return u._lifeSeq !== life || beforeSnowHit(b, u, victim, snowAtk);
+                },
+                onEachHit(b, u, victim, hc) {
+                  if (hc.kind === 'main' && victim.deploySeq === seq && u._lifeSeq === life) snowBurst(b, u, victim, hc, snowAtk);
+                },
+              };
             },
           };
         }
