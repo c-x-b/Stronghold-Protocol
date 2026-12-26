@@ -1999,7 +1999,27 @@ function kitLtndru(ab) {
 
 const same = (kit) => kit;
 
+// ColdShield attaches in the default mode. These waves have no heater
+// switching the owner to the separate MeltShield mode.
+function kitColdShield(ab, enemy, battle) {
+  if (enemy.defId !== 'enemy_1387_winshd' || !regulationWave(battle) || enemy.def.raw !== battle.data.raw.enemies?.[enemy.defId]) return [];
+  const timer = new PrecisePeriodicTimer(fpFromFloat(ab.t['ColdShield.interval']));
+  const cap = ab.t['ColdShield.max_stack_cnt'];
+  let layers = 0;
+  return [{
+    tick(b, e) {
+      if (b._waveAfterObjects && e.deployedAt === b.time) return;
+      if (layers >= cap || !timer.advance()) return;
+      layers++;
+      b.addBuff(e, { key: 'reg:coldShield', refresh: 'replace', mods: {
+        defPct: ab.t['ColdShield.def'] * layers, resFlat: ab.t['ColdShield.magic_resistance'] * layers,
+      } });
+    },
+  }];
+}
+
 export const REGULATION_KITS = Object.freeze({
+  enemy_1387_winshd: kitColdShield,
   enemy_10077_mpbarr: kitMealTerminal,
   enemy_2135_shkrbt: kitWindHunter,
   enemy_10003_trwlpl_2: kitDevourPlant,
