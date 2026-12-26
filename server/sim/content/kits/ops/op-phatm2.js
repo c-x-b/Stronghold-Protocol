@@ -64,7 +64,7 @@
 import { regulationWave } from '../../../battle/waveTiming.js';
 import { cutSwing } from '../../../ai.js';
 import { num, up, traitBb, talentBb, skillRec, once } from '../shared/tier1.js';
-import { isElite, onElementHit, elementDmg } from '../shared/tier6.js';
+import { bstate, isElite, onElementHit, elementDmg } from '../shared/tier6.js';
 import { releaseSkillSummon, startCountdown } from '../../tokens.js';
 import { absoluteRangeKeys } from '../../../targeting.js';
 import { bodyInRange } from '../../../body.js';
@@ -84,6 +84,36 @@ export const DREAM = 'phatm2:dream';
 /** The client's trigger period of her field / range effects. */
 const IV = 0.1;
 const HOLD = IV + 0.05;
+
+// The strongest attached source wins while the target is recovering. A rebirth
+// cleanse keeps this derived modifier for as long as it keeps the recovery itself.
+function installDream(battle, unit, value) {
+  const sources = bstate(battle)[DREAM] ??= new Map();
+  const refresh = e => {
+    const held = e.findBuff(DREAM);
+    let source, strength = 0;
+    if (e.alive && e.findBuff('neuralBurst')) {
+      for (const [u, speed] of sources) if (speed > strength && up(u)) {
+        source = u;
+        strength = speed;
+      }
+    }
+    if (!source) {
+      if (held && sources.has(held.source)) battle.removeBuff(e, held);
+    } else if (held?.source !== source) {
+      battle.addBuff(e, { key: DREAM, source, persist: true, mods: { aspd: -strength } });
+    }
+  };
+  if (!sources.size) battle.on('neuralRecovery', ({ target }) => refresh(target));
+  sources.set(unit, value);
+  const sync = c => {
+    if (c.unit !== unit || c.move) return;
+    for (const e of battle.enemies) refresh(e);
+  };
+  battle.on('deploy', sync, { owner: unit });
+  battle.on('death', sync, { owner: unit });
+}
+
 /** 本能的召唤 / 迷狂牢笼 numbers the token records may lack (PRTS 本能的召唤: 10 s, 0.4; the S3 cooldown 30 s). */
 const CALL_LIFE = 10, CALL_ARRIVE = 0.4, CAGE_AFTER = 30;
 /** 本能的召唤's area when its record carries no grid: x-1 (range_table: the 13-tile diamond). */
@@ -320,7 +350,10 @@ export default {
           }, { owner: unit, priority: -1000 });
         } },
         { install(battle, unit) { // 堕梦: ASPD cut in a 神经损伤 burst (the field); 神经损伤 on a normal attack (her range)
-          if (dreamAspd > 0) {
+          if (dreamAspd > 0 && regulationWave(battle) && unit.def.charId === 'char_1042_phatm2'
+            && !unit.def.standInFor && !unit.def.diyFor) {
+            installDream(battle, unit, dreamAspd);
+          } else if (dreamAspd > 0) {
             const slow = (e) => battle.applyStrongest(e, DREAM, { duration: HOLD, value: dreamAspd, mods: (v) => ({ aspd: -v }), source: unit });
             battle.every(IV, () => {
               if (!up(unit)) return;
