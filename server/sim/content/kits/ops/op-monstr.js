@@ -261,11 +261,24 @@ export default {
         } },
       ],
       install(battle, unit) {
+        // This solo board uses the S2 loadout's ordinary and skill heal projectiles.
+        // The chain starts on valid output, including a full first patient.
+        const solo = picked === S2 && battle.kind === 'normal' && battle.modeId === 'mode_single_18'
+          && battle.data.raw?.config?.version?.id === 'act3autochess@V3_1_1'
+          && Number.isInteger(battle.round) && battle.round >= 1 && battle.round <= 13
+          && battle.data.raw.chess?.[unit.defId]?.charId === 'char_4179_monstr';
+        const flight = u => solo && u.skill?.id === S2 && !u.form && !u.def.diyFor && !u.def.standInFor;
+        if (solo) unit.profile.regularHeal = {
+          basic: true, speed: 10, accepts: flight,
+          onOutput(source, target) {
+            chainFrom(battle, source, target, source.s.atk * source.s.atkScaleMul, { ...chain, mainDone: true });
+          },
+        };
         // the chain heals: as a heal attack of hers lands, a chain from its target(s); under S3 every attack starts one on her
         battle.on('healLanded', (c) => {
           if (c.healer !== unit || !unit.alive) return;
           const t = c.target;
-          chainFrom(battle, unit, t, c.amount, { ...chain, count: c.isSkill && picked === S1 ? s1Count : chain.count, mainDone: true });
+          if (!flight(unit)) chainFrom(battle, unit, t, c.amount, { ...chain, count: c.isSkill && picked === S1 ? s1Count : chain.count, mainDone: true });
           // S2: 0.6 s after her attack healed her 重构体, a second chain on it (her ATK × 1)
           if (skillOn(unit, S2) && isProstsOf(t, unit)) {
             battle.after(S2_EXTRA_DELAY, () => {

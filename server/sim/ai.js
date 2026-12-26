@@ -643,8 +643,8 @@ export function performAttack(b, u, prof, targets, opts = null) {
     b._ev(['atk', u.id, t.id, vis, flightTime(flight, u, t)]);
     if (isHeal) {
       const heal = prof.regularHeal;
-      if (isSkill && heal?.accepts(u)) {
-        const life = u._lifeSeq;
+      if (heal && (isSkill || heal.basic) && heal.accepts(u)) {
+        const life = u._lifeSeq ?? u.deploySeq;
         // [ASSUMED] Use live stats while the caster remains. After withdrawal the bolt still heals
         // from its launch values, without borrowing a replacement's stats or active skill.
         const stored = u.s.atk * (prof.atkScale ?? 1) * (prof.healScale ?? 1) * u.s.atkScaleMul * u.s.healingDealtMul;
@@ -652,7 +652,7 @@ export function performAttack(b, u, prof, targets, opts = null) {
           onHit: ({ target }) => {
             if (!target) return;
             const output = { targetSeq: target.deploySeq, life, onOutput: heal.onOutput };
-            if (u.alive && u.deployed && u._lifeSeq === life) doHeal(b, u, prof, target, cure, output);
+            if (u.alive && u.deployed && (u._lifeSeq ?? u.deploySeq) === life) doHeal(b, u, prof, target, cure, output);
             else b.heal(null, target, stored, { healShot: output });
           } });
         shot.regularTrace = true;
