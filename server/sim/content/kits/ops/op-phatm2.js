@@ -56,7 +56,7 @@
 //   phatm2_s_3[token_cooldown].interval (30) s more; her leaving withdraws them.
 //   迷狂牢笼 (kit below): 孤立 + 禁疗, no attack, 迷彩 (only the enemies it blocks target it), every damage it takes from
 //   one of them is 1, any other damage (无来源 too) none — 3 HP: three hits; at its spawn / refresh it blocks every unblocked
-//   enemy on its tile, ground or air, whatever its capacity — none holding 不可阻挡 (恐惧, 诱导, 浮空, 沉睡: DESIGN §24.9) —,
+//   enemy within reach, ground or air, whatever its capacity — none holding 不可阻挡 (恐惧, 诱导, 浮空, 沉睡: DESIGN §24.9) —,
 //   back to full HP, block count = their weight; it takes no other enemy by contact (flag `noNewBlock`); with nobody blocked
 //   it leaves at once.
 // Statuses: 束缚 (S1), 停顿 + 诱导 (本能的召唤); 神经损伤 bursts (engine: 3 麻痹 + 6000 元素伤害).
@@ -69,7 +69,7 @@ import { releaseSkillSummon, startCountdown } from '../../tokens.js';
 import { absoluteRangeKeys } from '../../../targeting.js';
 import { bodyInRange } from '../../../body.js';
 import { hasHp, burstLocked } from '../../../attack.js';
-import { MIN_DAMAGE_RATIO } from '../../../constants.js';
+import { BLOCK_RADIUS_SQ, MIN_DAMAGE_RATIO } from '../../../constants.js';
 import { hypot } from '../../../detmath.js';
 
 const S1 = 'skchr_phatm2_1';
@@ -230,23 +230,34 @@ function cageKit() {
   };
 }
 
+// PropLikeStaticBlockToken searches by CheckInBlockRange. The cage ignores the
+// ground/air mode but still compares the squared planar distance as floats.
+function inCageReach(cage, e, regular) {
+  if (!regular) return Math.round(e.y) === cage.tileR && Math.round(e.x) === cage.tileC;
+  const f = Math.fround;
+  const dx = f(f(e.x) - f(cage.x)), dy = f(f(e.y) - f(cage.y));
+  return f(f(dx * dx) + f(dy * dy)) <= f(BLOCK_RADIUS_SQ.ground);
+}
+
 /**
- * A 牢笼 blocks every unblocked enemy on its tile (spawn / refresh): full HP again, block count = their weight. Never one
+ * A 牢笼 blocks every unblocked enemy within reach (spawn / refresh): full HP again, block count = their weight. Never one
  * holding 不可阻挡 — as Battle._checkBlock: the flag (恐惧 / 诱导 carry it), 浮空, 沉睡 (SLEEPING = 无法行动+无敌+不可阻挡, DESIGN
  * §24.9: a sleeper on its tile stays free and is not counted).
  */
-function cageBlock(battle, cage, rebuild = false) {
+function cageBlock(battle, cage, regular, refresh = false) {
+  const rebuild = regular && refresh;
+  const seq = cage.deploySeq;
   if (rebuild) {
     // A forced search clears every old contact before testing the cage itself.
     battle.removeBuff(cage, 'cage:block');
     battle.releaseBlocked(cage);
-    if (!up(cage) || cage.s.flags.noBlock || cage.s.flags.sleep) return 0;
+    if (!up(cage) || cage.deploySeq !== seq || cage.s.flags.noBlock || cage.s.flags.sleep) return 0;
     cage.hp = cage.s.maxHp;
   }
   const held = cage.blocking;
   let added = 0;
   for (const e of battle.enemies) {
-    if (!e.alive || e.hidden || e.blockedBy || Math.round(e.y) !== cage.tileR || Math.round(e.x) !== cage.tileC) continue;
+    if (!e.alive || e.hidden || e.blockedBy || !inCageReach(cage, e, regular)) continue;
     const f = e.s.flags;
     if (f.unblockable || f.levitate || f.fear || f.sleep) continue;
     e.blockedBy = cage;
@@ -254,7 +265,7 @@ function cageBlock(battle, cage, rebuild = false) {
     e.moving = false;
     added++;
     if (battle.hasHook('blocked')) battle.emit('blocked', { blocker: cage, enemy: e });
-    if (rebuild && (!up(cage) || cage.blocking !== held)) return 0;
+    if (regular && (!up(cage) || cage.deploySeq !== seq || cage.blocking !== held)) return 0;
   }
   if (added) {
     let w = 0;
@@ -270,16 +281,17 @@ function cageAt(battle, owner, e, refresh) {
   const r = Math.round(e.y), c = Math.round(e.x);
   if (!battle.grid.inRect(r, c)) return null;
   const there = battle.allyUnits.find((t) => t.alive && t.deployed && t.kind === 'token' && t.defId === CAGE && t.tileR === r && t.tileC === c);
+  const regular = regulationWave(battle) && owner.skill?.id === S3 && owner.def.charId === 'char_1042_phatm2'
+    && !owner.form && !owner.def.standInFor && !owner.def.diyFor && battle.data.raw.chess?.[owner.defId]?.charId === owner.def.charId;
   if (there) {
-    if (refresh) cageBlock(battle, there, regulationWave(battle) && owner.def.charId === 'char_1042_phatm2'
-      && !owner.form && !owner.def.standInFor && !owner.def.diyFor && battle.data.raw.chess?.[owner.defId]?.charId === owner.def.charId);
+    if (refresh) cageBlock(battle, there, regular, true);
     return there;
   }
   if (!battle.grid.isLow(r, c) || battle.unitAt(r, c)) return null;
   const cage = battle.spawnToken(owner, CAGE, r, c, { kit: cageKit() });
   if (!cage) return null;
   if (!skillOn(owner, S3)) cage.mem.cageUntil = battle.time + CAGE_AFTER;
-  cageBlock(battle, cage);
+  cageBlock(battle, cage, regular);
   battle.fx('summon', { x: cage.x, y: cage.y, id: cage.id, token: CAGE });
   return cage;
 }

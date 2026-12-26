@@ -6,7 +6,7 @@ import { makeBattle } from '../helpers/battleHarness.js';
 
 after(() => { setGameData(null); resetData(); });
 
-function field({ version = 'act3autochess@V3_1_1', gold = false, ...opts } = {}) {
+function field({ version = 'act3autochess@V3_1_1', gold = false, beforeFirst, ...opts } = {}) {
   const data = getVersionData(version);
   setGameData(data);
   const h = makeBattle({ data, modeId: 'mode_multi_abyss', round: 11, autoFinish: false,
@@ -20,6 +20,7 @@ function field({ version = 'act3autochess@V3_1_1', gold = false, ...opts } = {})
   const spawn = () => h.spawn('enemy_1046_agent', { pos: [10, 6], mods: { speedMul: 0, hpMul: 100 } });
   const burst = e => b.emit('elementBurst', { element: 'neural', target: e });
   const first = spawn();
+  beforeFirst?.({ b, u, first, spawn });
   burst(first);
   const cage = first.blockedBy;
   assert.equal(cage?.defId, 'token_10055_phatm2_mndclv');
@@ -119,4 +120,75 @@ test('after a refresh only the new occupant attacks the cage', () => {
   assert.deepEqual(targets[0], [next.id, cage.id]);
   assert.equal(u.hp, hp);
   check();
+});
+
+test('S3 cage uses the same single-precision inclusive radius on first capture and refresh', () => {
+  for (const refresh of [false, true]) {
+    const setup = ({ b, spawn }) => {
+      const at = (x, y) => Object.assign(spawn(), { x, y });
+      const near = at(6.6, 10);
+      near.motion = 'FLY';
+      near.blockWeight = 3;
+      const edge = at(6.0003, 10.7071); // float square sum equals the limit
+      const outside = at(6.0004, 10.7071);
+      const corner = at(5.5, 9.5); // same rounded tile, outside the circle
+      const asleep = at(5.4, 10);
+      b.addBuff(asleep, { key: 'asleep', flags: { sleep: true } });
+      return { near, edge, outside, corner, asleep };
+    };
+    let group;
+    const h = field({ beforeFirst(ctx) { if (!refresh) group = setup(ctx); } });
+    if (refresh) {
+      group = setup(h);
+      h.burst(h.first);
+    }
+    const { near, edge, outside, corner, asleep } = group;
+    assert.equal(near.blockedBy, h.cage);
+    assert.equal(edge.blockedBy, h.cage);
+    assert.equal(h.cage.s.blockCnt, 5);
+    for (const e of [outside, corner, asleep]) assert.equal(e.blockedBy, null);
+    h.check();
+  }
+});
+
+test('an interrupted cage search stops before attaching any new contacts to a replacement', () => {
+  for (const refresh of [false, true]) {
+    const { b, cage, first, spawn, burst, check } = field();
+    const anchor = refresh ? first : spawn();
+    if (!refresh) anchor.x = 5;
+    const next = spawn();
+    next.x = anchor.x - 0.6;
+    let changed = false;
+    b.on('blocked', ({ blocker, enemy }) => {
+      if (enemy !== anchor) return;
+      changed = true;
+      b.releaseBlocked(blocker);
+      blocker.deploySeq++;
+    });
+    burst(anchor);
+    assert.ok(changed);
+    assert.equal(next.blockedBy, null);
+    assert.equal(anchor.blockedBy, null);
+    if (refresh) assert.equal(cage.s.blockCnt, 0);
+    check();
+  }
+});
+
+test('cages outside regulation keep tile-based contact on spawn and refresh', () => {
+  for (const opts of [{ round: 14 }, { modeId: 'mode_multi_normal' }, { version: 'act3autochess@V3_1' }]) {
+    let near, corner;
+    const h = field({ ...opts, beforeFirst({ spawn }) {
+      near = spawn();
+      near.x = 6.6;
+      corner = spawn();
+      corner.x = 5.5;
+      corner.y = 9.5;
+    } });
+    assert.equal(near.blockedBy, null);
+    assert.equal(corner.blockedBy, h.cage);
+    h.burst(h.first);
+    assert.equal(near.blockedBy, null);
+    assert.equal(corner.blockedBy, h.cage);
+    h.check();
+  }
 });
