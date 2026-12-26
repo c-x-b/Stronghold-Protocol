@@ -333,11 +333,11 @@ export default {
         if (!up(tocka)) return;
         decayingAtk(battle, tocka, ATK + tocka.id, init, dec, dur, tocka);
         const next = byRatio(battle, tocka, holder)[0];
-        if (next) place(battle, tocka, next, 's3', false); // 转移: no 施加 for 雪的印痕
+        if (next) place(battle, tocka, next, 's3', false);
       },
     };
 
-    /** Place 冻河 `tocka`'s effect `kind` on `holder`; `applied` (施加, not a 转移) arms 雪的印痕. */
+    /** Place the effect on its holder. A transfer uses the same S3 trigger creation event. */
     function place(battle, tocka, holder, kind, applied = true) {
       const buff = {
         key: effectKey(kind, tocka), source: tocka, tags: ['skill', 'tocka:effect'],
@@ -371,9 +371,11 @@ export default {
           }
         };
       }
-      battle.addBuff(holder, buff);
+      const placed = battle.addBuff(holder, buff);
       battle.fx('buff', { x: holder.x, y: holder.y, id: holder.id, kind: 'tocka' });
-      if (applied && up(tocka)) battle.addBuff(tocka, { key: SNOW_READY, tags: ['talent'] });
+      // The S3 trigger calls the source's unique mark listener on creation, including a transfer.
+      const arm = kind === 's3' && timedGift(battle, tocka) && !tocka.form ? placed : applied;
+      if (arm && up(tocka)) battle.addBuff(tocka, { key: SNOW_READY, tags: ['talent'] });
     }
 
     /** 雪的印痕's burst where one arrow of the armed attack landed on `main` (`hc`: resolveHit's per-victim context). */

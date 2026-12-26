@@ -216,3 +216,21 @@ test('an interrupted ordinary windup keeps the snow mark until a projectile is l
   assert.ok(u.findBuff('tocka:snow'));
   check();
 });
+
+test('an already released ordinary snow arrow still bursts after S3 enters its active mode', () => {
+  const { b, u, spawn, shoot, step, hits, fly, check } = field();
+  assert.ok(u.skill.activate('test', { free: true }));
+  step(23);
+  assert.ok(!u.skill.active);
+  const e = spawn(), neighbor = spawn(3.15);
+  b._buildEnemyIndex();
+  b.addBuff(u, { key: 'tocka:snow' });
+  shoot(e);
+  step(2);
+  assert.ok(u.skill.active);
+  assert.equal(hits.length, 0);
+  fly(9);
+  assert.deepEqual(hits.map(h => h.target.id), [e.id, neighbor.id]);
+  assert.ok(hits.every(h => !h.dmg.isSkill));
+  check();
+});

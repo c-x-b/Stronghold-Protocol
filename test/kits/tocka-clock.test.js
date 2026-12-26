@@ -292,3 +292,48 @@ test('Night checks ground eligibility at healing time, after granting SP even wi
     assert.equal(b.errorCount, 0);
   }
 });
+
+test('a successful S3 transfer rearms a single snow mark without changing arrows in flight', () => {
+  for (const grade of ['a', 'b']) {
+    const { u, a, next, b, spawn } = field({ grade });
+    const e = spawn('enemy_1046_agent', { pos: [10, 5.2], mods: { hpMul: 1000 } });
+    const other = spawn('enemy_1046_agent', { pos: [10, 5.4], mods: { hpMul: 1000 } });
+    b._buildEnemyIndex();
+    const hits = [];
+    b.on('damaged', ({ source, target }) => { if (source === u) hits.push(target.id); });
+    const fly = () => { for (let i = 0; i < 8; i++) b.projectiles.update(b.dt); };
+    u.skill.end('test');
+    assert.ok(u.findBuff('tocka:snow'));
+    assert.ok(b.forceAttack(u, [e]));
+    assert.ok(!u.findBuff('tocka:snow'));
+    fly();
+    assert.deepEqual(hits.splice(0), [e.id, other.id]);
+    assert.ok(b.forceAttack(u, [e]));
+    assert.ok(a.skill.activate('test', { free: true }));
+    assert.ok(next.findBuff('tocka:s3:' + u.id));
+    assert.ok(u.findBuff('tocka:snow'));
+    assert.ok(next.skill.activate('test', { free: true }));
+    assert.ok(a.findBuff('tocka:s3:' + u.id));
+    assert.equal(u.buffs.filter(x => x.key === 'tocka:snow').length, 1);
+    fly();
+    assert.deepEqual(hits.splice(0), [e.id]);
+    assert.ok(b.forceAttack(u, [e]));
+    assert.ok(!u.findBuff('tocka:snow'));
+    fly();
+    assert.deepEqual(hits, [e.id, other.id]);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('no new mark without a recipient, after source retreat, or from a legacy transfer', () => {
+  for (const why of ['none', 'gone', 'legacy']) {
+    const { b, u, a, next } = field({ round: why === 'legacy' ? 14 : 11 });
+    b.removeBuff(u, 'tocka:snow');
+    if (why === 'none') b.retreat(next);
+    if (why === 'gone') b.retreat(u);
+    assert.ok(a.skill.activate('test', { free: true }));
+    assert.equal(!!next.findBuff('tocka:s3:' + u.id), why === 'legacy');
+    assert.ok(!u.findBuff('tocka:snow'));
+    assert.equal(b.errorCount, 0);
+  }
+});
