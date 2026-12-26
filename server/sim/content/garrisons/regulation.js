@@ -11,6 +11,7 @@ import * as S from '../support/index.js';
 import { absoluteRangeKeys } from '../../targeting.js';
 import { COLS } from '../../constants.js';
 import { isHpLoss } from '../../attack.js';
+import { regulationWave } from '../../battle/waveTiming.js';
 
 const ids = (s) => String(s ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 
@@ -506,6 +507,8 @@ export const REGULATION_INSTALLERS = {
       if (!(amount > 0) || !target) return;
       // Paying HP does not output damage.
       if (source === target && target.manualChecks && isHpLoss(dmg) && dmg.tags.includes('hpCost')) return;
+      // Devour skips modifier events for the victim and the credited marker.
+      if (isHpLoss(dmg) && dmg.tags.includes('bond:egir:devour') && regulationWave(battle)) return;
       for (const it of list) {
         const steps = bondSteps(battle, it);
         if (!(steps > 0)) continue;
