@@ -155,3 +155,48 @@ test('landing recovery cannot ground a new S2 or a new life, even across the ori
     assert.equal(b.errorCount, 0);
   }
 });
+
+test('S2 selects two ground enemies then a fourth-ranked flyer at windup and ignores late taunts', () => {
+  const { b, u, step, cast, enemy, attacks } = field();
+  cast();
+  step(31);
+  const a = enemy(), c = enemy(), third = enemy(), flyer = enemy(1, true);
+  for (const g of [a, c, third]) b.addBuff(g, { key: 'priority', mods: { taunt: 1 } });
+  step();
+  assert.deepEqual(u.swing.targets.map(t => t.id), [a.id, c.id, flyer.id]);
+  b.addBuff(enemy(), { key: 'priority', mods: { taunt: 10 } });
+  step(u.swing.wind);
+  assert.deepEqual(attacks, [true]);
+  assert.deepEqual(b.projectiles.list.map(p => p.target.id), [a.id, c.id, flyer.id]);
+  assert.equal(b.errorCount, 0);
+});
+
+test('S2 never fills an empty or lost lock during windup, including a new life of the same target', () => {
+  for (const loss of ['none', 'first', 'all']) {
+    const { b, u, step, cast, enemy, attacks } = field();
+    cast();
+    step(31);
+    const a = enemy();
+    const second = loss === 'first' ? enemy() : null;
+    step();
+    if (second) b.kill(a);
+    if (loss === 'all') a.deploySeq++;
+    enemy();
+    enemy(1, true);
+    step(u.swing.wind);
+    assert.deepEqual(attacks, loss === 'all' ? [] : [true]);
+    assert.deepEqual(b.projectiles.list.map(p => p.target.id), loss === 'all' ? [] : [(second ?? a).id]);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('the blocked flyer is selected once even when also in range', () => {
+  const { b, u, step, cast, enemy } = field();
+  cast();
+  step(31);
+  const a = enemy(), c = enemy(), flyer = enemy(0, true);
+  assert.ok(b._checkBlock(flyer));
+  step();
+  assert.deepEqual(u.swing.targets.map(t => t.id), [flyer.id, a.id, c.id]);
+  assert.equal(b.errorCount, 0);
+});

@@ -55,6 +55,17 @@ function ctrail(_bb, chess) {
   const s2 = skillRec(chess, S2)?.bb ?? {};
   const maxWalk = Math.max(0, Math.floor(num(s2['attack@max_walk_target'], 2)));
   const maxT = Math.max(1, Math.floor(num(s2['attack@max_target'], 3)));
+  // Apply the ground cap before truncating the whole list so a later flyer can fill the last slot.
+  function lockTargets(cands) {
+    let ground = 0;
+    const out = [];
+    for (const e of cands) {
+      if (out.length >= maxT) break;
+      if (!e.isFlying) { if (ground >= maxWalk) continue; ground++; }
+      out.push(e);
+    }
+    return out;
+  }
   const airScale = num(t0.atk_scale, 1);
   const groundDef = num(t0.def);
   const { skills, skill } = kitSkills(chess, null, (id, rec, sbb) => {
@@ -100,6 +111,7 @@ function ctrail(_bb, chess) {
       if (regular) {
         const spec = { ...unit.skill.spec };
         delete spec.flags;
+        spec.attack = { ...spec.attack, lockTargets };
         spec.onStart = () => changeFlight(battle, unit, true, groundDef);
         spec.onEnd = () => changeFlight(battle, unit, false, groundDef);
         unit.skill.spec = spec;
@@ -118,19 +130,16 @@ function ctrail(_bb, chess) {
         if (ctx.attacker !== unit) return;
         if (regular && unit.findBuff(TRANSITION)) { ctx.targets = []; return; }
         if (!unit.skill?.active || unit.skill.id !== S2) return;
+        // An ordinary S2 windup already selected its volley. Preserve the
+        // previous behavior for direct orders and other boards.
+        if (ctx.profile?.lockTargets && ctx.startedAt < battle.time) return;
         const prof = ctx.profile || unit.profile;
         const cands = battle.enemiesInKeys(unit.rangeKeys, unit, prof);
         for (const e of battle.blockedTargets(unit, prof)) if (!cands.includes(e)) cands.push(e);
         if (!cands.length) return;
         // One priority order, then a cap on ground targets; flyers fill the rest (予愿安洁莉娜 S3).
         sortEnemyTargets(battle, unit, cands, prof.priority);
-        let ground = 0;
-        const out = [];
-        for (const e of cands) {
-          if (out.length >= maxT) break;
-          if (!e.isFlying) { if (ground >= maxWalk) continue; ground++; }
-          out.push(e);
-        }
+        const out = lockTargets(cands);
         if (out.length) ctx.targets = out;
       }, { owner: unit });
     },
