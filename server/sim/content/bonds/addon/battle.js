@@ -843,11 +843,16 @@ export function install(battle) {
     const INDOM_EXITS = new Set(['killed', 'retreat', 'merchant']);
     const stOf = (u) => { const st = isGroundOp(u) ? byPid[u.ownerId] : null; return st && st.tiers[ID.indom] ? st : null; };
     const mainFinish = (st) => regulationWave(battle) && playerBondRecord(battle, st.pid, ID.indom)?.effectId === 'bondeffect_indom';
-    // Finish the old owner before an immediate command redeploy. Silent removal never rolls lowland.
+    // Raid and silent rebuilds finish the old main buff before redeployment, without a lowland roll.
     battle.on('death', ({ unit, reason }) => {
-      if (!INDOM_EXITS.has(reason) && reason !== 'silentWithdraw') return;
+      if (!INDOM_EXITS.has(reason) && reason !== 'silentWithdraw' && reason !== 'raid') return;
       const st = stOf(unit);
       if (!st || st.tiers[ID.indom] < 2 || !mainFinish(st)) return;
+      if (reason === 'raid') {
+        const raw = battle.data.raw.chess?.[unit.def.id];
+        if (!unit.manualChecks || unit.form || unit.def.standInFor || unit.def.diyFor || !raw?.charId
+          || raw.charId !== unit.def.charId || !raw.skills?.some(s => s.skillId === unit.skill?.id)) return;
+      }
       const sp = num(st.bb[ID.indom].sp);
       if (sp > 0) for (const o of st.ops) if (o !== unit && onField(o) && o.skill) o.skill.gainSp(sp, 'bond');
     }, { priority: 13 });
