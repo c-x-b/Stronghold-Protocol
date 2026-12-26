@@ -52,7 +52,8 @@
 //                      operator lies on (player report F5, members landed on a fallen teammate). A real redeployment
 //                      (retreat + free redeploy on the landing tile, full HP, `deploy` fires — 部署时 traits such as
 //                      史尔特尔, 突袭手雷, 卡西米尔, 叙拉古) with its SP / charges kept (engine redeploy tile + keepSp);
-//                      ATK/HP +(base + per·L) until it leaves the field; knocked out after a jump it lies where it fell
+//                      verified Raid skill holders sample ATK/HP while the skill is affecting them (otherwise the
+//                      landing bonus lasts until departure); knocked out after a jump it lies where it fell
 //                      and comes back there (the engine's rest tile, Battle._layBody — PRTS 卫戍协议/帮助 "原地留下一个
 //                      “倒地干员”…自动部署至该位置"; its own home when it fell on another board piece's home);
 //                      L ≥ power_bond_stack_cnt: every operator ASPD +power_attack_speed.
@@ -80,9 +81,11 @@ import { isHpLoss, reserveTransfer } from '../../../attack.js';
 import { BOSS_ROW_OFFSET } from '../../../constants.js';
 import { GEO } from '../../../../../shared/constants.js';
 import {
-  num, bondRecord, buffParams, bondTier, bondLayers, isMember, isElite, isGroundOp, isRangedOp, onField, playerOps, passiveBuff,
+  num, bondRecord, playerBondRecord, buffParams, bondTier, bondLayers, isMember, isElite, isGroundOp, isRangedOp, onField, playerOps, passiveBuff,
   fxOn, N4, N8, directMods, COLS, isFirstPeriod,
 } from '../../support/index.js';
+import { regulationWave } from '../../../battle/waveTiming.js';
+import { watchBond } from '../periodic.js';
 import { installArcaneExtra, arcaneRider } from '../regulation.js';
 
 export const ID = Object.freeze({
@@ -178,6 +181,7 @@ function applyPassives(battle, st) {
     }
     st.raidMods = raidMods(bb, lv);
     for (const u of st.members[ID.raid]) {
+      if (st.raidHolders?.has(u)) continue;
       const b = u.findBuff(KEY.raid);
       if (b) { b.mods = st.raidMods; u.markDirty(); }
     }
@@ -209,6 +213,42 @@ function raidMods(bb, lv) {
   const aspd = num(bb.base_attack_speed) + num(bb.attack_speed_per_stack) * lv;
   if (aspd) mods.aspd = aspd;
   return mods;
+}
+
+// CastSkill / AppearSkill with ActiveBuffAbility, and Blemishine S2's sequence.
+// Their active window starts after the lead. Do not infer it from SP, a jump,
+// a pending attack, or the active flag of a permanent passive.
+const RAID_DURATION = new Set([
+  'skchr_jaksel_2', 'skchr_sidero_2', 'skcom_quickattack[3]', 'skchr_skadi_2', 'skchr_skadi_3',
+  'skchr_blemsh_2', 'skchr_blemsh_3', 'skchr_ethan_2', 'skchr_helage_2', 'skchr_helage_3',
+  'skchr_hodrer_3', 'skchr_demetr_2', 'skchr_nearl2_2', 'skchr_nearl2_3', 'skchr_surtr_2',
+]);
+
+function installRaidSkill(battle, st) {
+  const holders = new Set();
+  st.raidHolders = holders;
+  battle.on('deploy', ({ unit: u, move }) => {
+    if (move || !st.members[ID.raid].has(u) || !u.manualChecks || !onField(u)) return;
+    holders.delete(u);
+    const skill = u.skill;
+    const raw = battle.data.raw.chess?.[u.def.id];
+    if (!skill || !raw || raw.charId !== u.def.charId || u.def.standInFor || u.def.diyFor
+      || !raw.skills?.some(s => s.skillId === skill.id)) return;
+    // Ethan S1 only attaches EmptyAbility. It never casts.
+    const passive = skill.id === 'skchr_ethan_1' && skill.kind === 'passive';
+    if (!passive && !(skill.kind === 'duration' && RAID_DURATION.has(skill.id))) return;
+    holders.add(u);
+    if (passive || u.s.flags.untargetable) return;
+    watchBond(battle, u, 0.3, () => {
+      if (u.skill !== skill || !skill.active) return;
+      const mods = raidMods(st.bb[ID.raid], L(battle, st, ID.raid));
+      // A zero stored count also passes the change check, including the first read at zero layers.
+      if (u.findBuff(KEY.raid)?.mods.atkPct !== mods.atkPct) battle.addBuff(u, { key: KEY.raid, mods });
+    });
+  });
+  battle.on('skillEnd', ({ unit, skill }) => {
+    if (holders.has(unit) && unit.skill === skill && !battle._startDeploying) battle.removeBuff(unit, KEY.raid);
+  }, { priority: 100 });
 }
 
 /** Layer-independent passives (协防 / 独行 / 绝技), applied once. */
@@ -470,7 +510,7 @@ function raidPoll(battle, st) {
       if (!res) continue;
       u.mem[KEY.raid] = battle.time; // with deployedAt: the idle time starts again from the landing
       if (res === 'raid') {
-        battle.addBuff(u, { key: KEY.raid, mods: st.raidMods });
+        if (!st.raidHolders?.has(u)) battle.addBuff(u, { key: KEY.raid, mods: st.raidMods });
         fxOn(battle, 'blink', u, KEY.raid, 'relocate', { target: list[i].id });
       }
       break;
@@ -547,6 +587,9 @@ export function install(battle) {
   if (has(ID.raid)) {
     const raid = states.filter((st) => st.tiers[ID.raid] && st.members[ID.raid].size);
     if (raid.length) {
+      if (regulationWave(battle)) for (const st of raid) {
+        if (playerBondRecord(battle, st.pid, ID.raid)?.effectId === 'bondeffect_raid') installRaidSkill(battle, st);
+      }
       battle.on('deploy', (c) => {
         const u = c.unit;
         // Only a revive: the previous exit was a knock-out and the operator is back before its respawn timer.
