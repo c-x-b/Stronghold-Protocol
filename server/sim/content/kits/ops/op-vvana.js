@@ -224,15 +224,20 @@ export default {
               battle.fx('shieldBreak', { x: unit.x, y: unit.y, id: unit.id });
             } });
           };
-          battle.on('hit', (c) => {
-            if (c.source !== unit || !isElite(c.target) || !up(unit)) return;
+          const tryShield = (c, output) => {
+            if (c.source !== unit || !up(unit) || !isElite(c.target) || !!regularS2(battle, unit) !== output) return;
             const have = layers();
-            if (have >= max) return;
+            if (!output && have >= max) return;
             const prob = p * (unit.skill?.active && unit.skill.id === S3 ? s3Scale : 1);
-            if (!(prob > 0) || !battle.rng.chance(prob)) return;
+            // vvana_t_2 rolls on each eligible output before UNIQUE / STACK limits the grant.
+            if (!(prob > 0) || !battle.rng.chance(prob) || have >= max) return;
             setLayers(have + 1);
             battle.fx('shield', { x: unit.x, y: unit.y, id: unit.id });
-          }, { owner: unit, priority: OUTPUT_PRIORITY });
+          };
+          battle.on('hit', c => tryShield(c, false), { owner: unit, priority: OUTPUT_PRIORITY });
+          if (unit.skill?.id === S2 && regulationWave(battle)) {
+            battle.on('damageOutput', c => tryShield(c, true), { owner: unit, priority: OUTPUT_PRIORITY });
+          }
 
         } },
       ],
