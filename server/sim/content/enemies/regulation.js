@@ -705,14 +705,26 @@ function kitAccrit(ab) {
 
 // --- REBORN (death replacement — not the reborn() archetype, except 1104_3) ----------------------------
 
-/** Child soldiers / mechanics: their unsilenceable deathrattle uses the pinned key and delay. */
+// Other templates may reference these kits without sharing their summon settings.
+const BLOODSUCKER_HOSTS = new Set([
+  'enemy_1222_dpvt', 'enemy_1222_dpvt_2', 'enemy_1223_dmech', 'enemy_1223_dmech_2',
+  'enemy_1225_dkmage', 'enemy_1225_dkmage_2',
+]);
+
+/** Soldiers, mechanics and chain casters use the pinned key and delay even when silenced. */
 function kitDeathrattle(ab) {
   const key = sv(ab.tS, 'deathrattle.enemy_key');
   const delay = tv(ab, 'deathrattle.delay', 1);
-  return [{ death(c, b, e) { if (c.reason === 'killed') replaceLater(b, e, key, delay); } }];
+  return [{
+    death(c, b, e) {
+      if (c.reason !== 'killed') return;
+      const replace = BLOODSUCKER_HOSTS.has(e.defId) ? replaceSarkaz : replaceLater;
+      replace(b, e, key, delay);
+    },
+  }];
 }
 
-// enemy_dthrow_summon[dzoms] uses the nearest WALK tile, unlike the
+// The bombardier and bloodsucker summons use the nearest WALK tile, unlike the
 // continuous map position of enemy_dead_spawn. Dynamic obstacles are
 // checked later by the route, not by the terrain mask. [ASSUMED] The
 // walking surface is level, so world distance reduces to the board plane.
@@ -937,8 +949,6 @@ function kitDkmage(ab) {
   const jumps = Math.max(0, tv(ab, 'epdamage.attack@max_target', 4) - 1);
   const scale = tv(ab, 'epdamage.attack@chain.atk_scale', 0.85);
   const range = tv(ab, 'epdamage.attack@projectile_range', 1.6);
-  const key = sv(ab.tS, 'deathrattle.enemy_key');
-  const delay = tv(ab, 'deathrattle.delay', 1);
   return [
     ratio > 0 ? ep('apoptosis', ratio) : null,
     {
@@ -958,7 +968,7 @@ function kitDkmage(ab) {
         }
       },
     },
-    { death(c, b, e) { if (c.reason === 'killed') replaceLater(b, e, key, delay); } },
+    ...kitDeathrattle(ab),
   ];
 }
 

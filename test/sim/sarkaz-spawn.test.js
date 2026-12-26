@@ -8,9 +8,12 @@ import { makeBattle } from '../helpers/battleHarness.js';
 after(resetData);
 const thrower = 'enemy_1361_dthrow', punisher = 'enemy_1362_dfat';
 const touch = 'enemy_1220_dzoms', gift = 'enemy_1221_dzomg';
-function field({ version = 'act3autochess@V3_1_1', ...opts } = {}) {
+const soldiers = [['enemy_1222_dpvt', touch], ['enemy_1223_dmech', touch], ['enemy_1225_dkmage', gift]];
+function field({ version = 'act3autochess@V3_1_1', alias, ...opts } = {}) {
+  const raw = getVersionData(version);
+  const data = alias ? { ...raw, enemies: { ...raw.enemies, alias: { ...raw.enemies[alias], key: 'alias', effectRef: alias } } } : raw;
   const h = makeBattle({
-    data: new DataSource(getVersionData(version)), content: 'generic', extraContent: [enemies],
+    data: new DataSource(data), content: 'generic', extraContent: [enemies],
     modeId: 'mode_multi_abyss', round: 7, autoFinish: true, ...opts,
   });
   const { b } = h;
@@ -29,7 +32,7 @@ function field({ version = 'act3autochess@V3_1_1', ...opts } = {}) {
 }
 
 test('both grades use the nearest WALK tile before applying the small offset on resume', () => {
-  for (const suffix of ['', '_2']) for (const [key, child, passes] of [[punisher, gift, 1], [thrower, touch, 30]]) {
+  for (const suffix of ['', '_2']) for (const [key, child, passes = 30] of [[punisher, gift, 1], [thrower, touch, 30], ...soldiers]) {
     const { b, host, step, draws, births, invariants } = field();
     const e = host(key + suffix);
     e.route.legIdx = 1;
@@ -105,4 +108,77 @@ test('a wall at the death point is skipped before waiting and the child moves on
   assert.notDeepEqual([u.x, u.y], [u.spawnX, u.spawnY]);
   assert.equal(b.errorCount, 0);
   invariants();
+});
+
+test('simultaneous soldier deaths save the nearest tile and draw two offsets each when due', () => {
+  const { b, host, step, draws, births, invariants } = field({ flat: { rows: { 10: '##hrrrr#rrfrrrrrrrf##' } } });
+  const a = host(soldiers[0][0], [10.5, 5.5]), c = host(soldiers[2][0], [10.1, 6.75]);
+  b.kill(a);
+  b.kill(c);
+  b.grid.setObstacle(10, 6, true);
+  step(29);
+  assert.equal(draws.length, 4);
+  assert.deepEqual(births, []);
+  step();
+  assert.deepEqual(births, [[29, touch, Math.fround(5.05), Math.fround(9.925)], [29, gift, 6, 10]]);
+  assert.equal(draws.length, 0);
+  assert.equal(b.errorCount, 0);
+  invariants();
+});
+
+test('fallen soldiers leave no replacement and each scheduled leak costs its owner one LP', () => {
+  for (const suffix of ['', '_2']) for (const [key, child] of soldiers) {
+    const { b, host, step, draws, births, invariants } = field();
+    b._remove(host(key + suffix), 'falldown');
+    b.kill(host(key + suffix));
+    step(30);
+    assert.equal(draws.length, 2);
+    assert.equal(births.length, 1);
+    const [e] = b.aliveEnemies();
+    b.leak(e);
+    step();
+    const row = b.result().perPlayer[e.ownerId];
+    assert.deepEqual(row.leaked.map(x => [x.enemyKey, x.lpr, x.counted]), [[child + suffix, 1, true]]);
+    assert.equal(e.sourcePlayerId, 'source');
+    assert.equal(b.errorCount, 0);
+    invariants();
+  }
+});
+
+test('old rules, copied records and the lord retain the original death position and draw nothing', () => {
+  for (const opts of [{ version: 'act3autochess@V3_1' }, { round: 14 }, { modeId: 'mode_multi_normal' },
+    { custom: true }, { lord: true }]) {
+    const { b, spawn, step, draws, births } = field(opts);
+    const key = opts.lord ? 'enemy_1226_dklord' : soldiers[2][0];
+    b.kill(spawn(key, { pos: [10.4, 6.625], ...(opts.custom ? { def: { ...b.data.raw.enemies[key] } } : {}) }));
+    step(32);
+    assert.deepEqual(births.map(row => row.slice(1)), [[gift, 6.625, 10.4]]);
+    assert.equal(draws.length, 4);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('no walkable tile means no delayed soldier or offset draws', () => {
+  const { b, host, step, draws, births } = field();
+  const e = host(soldiers[1][0]);
+  b.grid.walkable = () => false;
+  b.kill(e);
+  step(31);
+  assert.ok(b.finished);
+  assert.deepEqual(births, []);
+  assert.equal(draws.length, 4);
+  assert.equal(b.errorCount, 0);
+});
+
+test('a different template referencing a soldier kit keeps its original death position', () => {
+  for (const [alias, child] of soldiers) {
+    const { b, host, step, draws, births } = field({ alias });
+    const e = host('alias');
+    assert.equal(e.def.raw, b.data.raw.enemies.alias);
+    b.kill(e);
+    step(32);
+    assert.deepEqual(births.map(row => row.slice(1)), [[child, 6.625, 10.4]]);
+    assert.equal(draws.length, 4);
+    assert.equal(b.errorCount, 0);
+  }
 });
