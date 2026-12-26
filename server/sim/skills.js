@@ -1257,7 +1257,7 @@ export class SkillRuntime {
 
   /** The attack override to use for the next attack, or null. */
   attackOverride() {
-    if (!this.active || this._openingMode?.attached === false) return null;
+    if (!this.active || this._modeChange || this._openingMode?.attached === false) return null;
     if (this._openingMode?.onLocate && this.spec.openingAttack) return this.spec.openingAttack;
     if (this.isTimed || this.kind === 'passive') return this.spec.attack || null;
     return this.pending ? (this.spec.attack || null) : null;

@@ -12,6 +12,7 @@ const S1 = 'skchr_brigid_1';
 const S2 = 'skchr_brigid_2';
 
 function brigid(_bb, chess, def) {
+  const ownS2 = def?.charId === 'char_4177_brigid' && def.skill?.id === S2 && !def.standInFor && !def.diyFor;
   const tb = traitBb(chess);
   const t0 = talentBb(chess, 0);
   const { skills, skill } = kitSkills(chess, def, (id, rec, sbb) => {
@@ -50,6 +51,7 @@ function brigid(_bb, chess, def) {
     };
     if (id === S2) return {
       kind: 'duration', duration: posDur(rec),
+      switchAttackMode: ownS2 && { restart: true },
       mods: { atkPct: num(sbb.atk) },
       attack: {
         ...(num(sbb['attack@sluggish']) > 0 ? { onHitStatus: { key: 'sluggish', duration: num(sbb['attack@sluggish']) } } : {}),
