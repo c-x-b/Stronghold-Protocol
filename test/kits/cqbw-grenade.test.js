@@ -55,15 +55,17 @@ test('Red Heart stuns the primary and flying splash victim immediately before th
   }
 });
 
-test('a lethal grenade uses one aura even with two Ws and an existing stun', () => {
+test('a lethal grenade uses both card auras exactly once with an existing stun', () => {
   const { b, spawn, hits, launch, land } = field({ pair: true });
   const e = spawn();
   b.applyStatus(e, 'stun', { duration: 5 });
+  let actual;
+  b.on('hpDamage', c => { actual = c.amount; });
   e.hp = 1;
   launch();
   land();
   assert.equal(hits.length, 1);
-  assert.equal(hits[0].dmg.mul, 1.21);
+  assert.ok(Math.abs(actual - hits[0].dmg.amount * 1.21 ** 2) < 1e-6);
   assert.ok(!e.alive);
 });
 
@@ -168,4 +170,68 @@ test('ordinary W shots and earlier wave grenades retain centre-based splash', ()
   older.spawn(7.25);
   older.land();
   assert.deepEqual(older.hits.map(c => c.target.id), [first.id]);
+});
+
+function overlap({ potential = [6, 6], second = 0, ...opts } = {}) {
+  const h = field({ units: potential.map((p, i) => ({ uid: i + 1, chessId: 'chess_char_4_17_a',
+    skillIndex: i ? second : 0, potential: p, row: 10 + i, col: 3, dir: 'RIGHT' })), ...opts });
+  const e = h.spawn(5);
+  const hit = (amount, src = null, type = 'phys') => h.b.dealDamage(src, e, { amount, type, canDodge: false });
+  return { ...h, e, hit };
+}
+
+test('stun scaling uses the two actual S1 cards once each, including physical hits from others', () => {
+  for (const [potential, scale] of [[[2, 2], 1.18 ** 2], [[2, 6], 1.18 * 1.21], [[6, 6], 1.21 ** 2]]) {
+    const { b, e, hit, u, unit } = overlap({ potential });
+    assert.equal(hit(1000), 1000);
+    const arts = hit(1000, null, 'arts');
+    b.applyStatus(e, 'stun', { duration: 5 });
+    assert.equal(hit(1000, null, 'arts'), arts);
+    for (const src of [u, unit(2), null]) assert.ok(Math.abs(hit(1000, src) - 1000 * scale) < 1e-6);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('each injury multiplier keeps its position around a shield and retires with its source', () => {
+  const { b, e, hit, unit, step } = overlap();
+  const peer = unit(2);
+  b.applyStatus(e, 'stun', { duration: 5 });
+  b.retreat(peer);
+  assert.equal(hit(1000), 1210);
+  b.addBuff(e, { key: 'middle', shield: 100 });
+  assert.ok(b.redeploy(peer, { free: true }));
+  assert.ok(Math.abs(hit(1000) - (1210 - 100) * 1.21) < 1e-6);
+  b.addBuff(e, { key: 'late', shield: 100 });
+  assert.ok(Math.abs(hit(1000) - (1464.1 - 100)) < 1e-6);
+  assert.ok(b.relocate(peer, 11, 0));
+  assert.equal(hit(1000), 1210);
+  assert.ok(b.relocate(peer, 11, 3));
+  e.x = 9;
+  step();
+  assert.equal(hit(1000), 1000);
+  e.x = 5;
+  step(2);
+  assert.ok(Math.abs(hit(1000) - 1464.1) < 1e-6);
+  assert.equal(b.errorCount, 0);
+});
+
+test('mixed skills and other waves keep the shared physical multiplier', () => {
+  for (const opts of [{ second: 1 }, { round: 14 }, { version: 'act3autochess@V3_1' }]) {
+    const { b, e, hit } = overlap(opts);
+    b.applyStatus(e, 'stun', { duration: 5 });
+    assert.equal(hit(1000), 1210);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('a synchronous S1 redeployment acquires a new injury position after the shield', () => {
+  const { b, e, hit, unit } = overlap();
+  const peer = unit(2);
+  b.applyStatus(e, 'stun', { duration: 5 });
+  b.addBuff(e, { key: 'late', shield: 100 });
+  b.on('death', c => { if (c.unit === peer) b.redeploy(peer, { free: true }); }, { priority: 100 });
+  b.retreat(peer);
+  assert.ok(peer.deployed);
+  assert.ok(Math.abs(hit(1000) - (1210 - 100) * 1.21) < 1e-6);
+  assert.equal(b.errorCount, 0);
 });
