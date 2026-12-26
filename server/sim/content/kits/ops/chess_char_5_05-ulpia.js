@@ -20,6 +20,10 @@ import {
  * 不可阻挡 meanwhile (he lets go of the enemies he blocks), the blast, the 【移动】 and the 25 s on arrival.
  */
 export const S3_THROW = 16 / 30;
+// Skill_3_Begin uses its own unscaled attack event, not the normal attack's frame 16.
+const BEGIN_THROW = 13 / 30;
+const regularAnchor = (battle, u) => regulationWave(battle) && u.def.charId === 'char_4145_ulpia'
+  && u.skill?.id === 'skchr_ulpia_3' && !u.form && !u.def.standInFor && !u.def.diyFor;
 
 /**
  * S1 必须促成的接触's clip in the client (skchr_ulpia_1, DESIGN §37.548): the anchor leaves on frame 23 of Skill_1_Begin at the
@@ -152,13 +156,19 @@ export default {
           }
           const [sr, sc] = frontOf(unit.tileR, unit.tileC, unit.dir, stop);
           const fromX = unit.x, fromY = unit.y;
-          const w = S3_THROW + stop / ANCHOR_SPEED;
+          const regular = regularAnchor(battle, unit);
+          const life = unit._lifeSeq;
+          const release = regular ? BEGIN_THROW : S3_THROW;
+          const w = release + stop / ANCHOR_SPEED;
           unit.mem.ulpiaAnchor = { stop, sr, sc, fromX, fromY };
           // one tick past the windup, removed in onStart: buffs tick before the enemies act and the 黄条 begins in the allies
           // phase, so a buff of exactly `w` would be gone for the enemy phase of the arrival tick (Grok review, round 115)
           battle.addBuff(unit, { key: THROW_KEY, duration: w + battle.dt, flags: { invulnerable: true, noBlock: true }, tags: ['skill'] });
           battle.releaseBlocked(unit);
-          battle.after(S3_THROW, () => { if (unit.alive) battle.fx('anchor', { x: sc, y: sr, id: unit.id, fromX, fromY, r: radius, dur: stop / ANCHOR_SPEED }); }, { owner: unit });
+          battle.after(release, () => {
+            if (!unit.alive || (regular && unit._lifeSeq !== life)) return;
+            battle.fx('anchor', { x: sc, y: sr, id: unit.id, fromX, fromY, r: radius, dur: stop / ANCHOR_SPEED });
+          }, { owner: unit });
           return w;
         },
         onStart({ battle, unit }) {
