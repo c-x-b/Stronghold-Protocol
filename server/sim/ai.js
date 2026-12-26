@@ -238,9 +238,9 @@ function strikeIfDue(b, u) {
     }
   }
   const known = c && (c.shot != null || c.life != null);
-  let targets = known ? c.late === 1 : prof.rangeAoe || prof.allInRange;
+  let targets = prof.drawAtWindup || prof.lockTargets ? false : known ? c.late === 1 : prof.rangeAoe || prof.allInRange;
   targets = targets ? acquireTargets(b, u, prof) : sw.targets.filter((t, i) => t.deploySeq === sw.seqs[i] && stillLocked(b, u, prof, t));
-  if (!targets.length && c?.late === 2) targets = acquireTargets(b, u, prof);
+  if (!targets.length && !prof.drawAtWindup && !prof.lockTargets && c?.late === 2) targets = acquireTargets(b, u, prof);
   if (targets.length) performAttack(b, u, prof, targets, { windup: sw.wind * TICK, clip: c, volley, attackPct: sw.attackPct, projectileTag: sw.projectileTag });
   else if (!c?.empty) { leaveAttack(u); u.atkCd = 0; }
   return true;
@@ -355,6 +355,12 @@ export function updateAlly(b, u, _dt, resuming = false) {
   }
   // Attack survives its hit and recovery until the ability can search again.
   if (sk?.spec?.checkAttackState && sk.usesManualChecks && !u.form) u._attackStateSeq = u.deploySeq;
+  // Draw only when a real swing starts, never during a readiness probe.
+  // Without a hit frame the draw and release share the same update.
+  if (prof.drawAtWindup) {
+    targets = prof.drawAtWindup(targets);
+    prof = { ...prof, allInRange: false };
+  }
   // the swing starts (抬手): its interval runs from now, and it strikes `wind` ticks later at the targets locked now (strikeIfDue) —
   // PRTS 作战机制 §AOE伤害判定 「在抬手时选取…目标」; a stun before then cuts it (cutSwing)
   const clip = allyClip(b, u), T = prof.attackTime ?? playbackInterval(b, u);

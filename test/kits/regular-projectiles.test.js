@@ -227,3 +227,61 @@ test('Leto checks lord distance per target on ordinary and S2 releases', () => {
   shoot(spawn());
   assert.equal(shots.list[0].speed, 14);
 });
+
+test('Volcano locks its list at windup, without adding newcomers or replacement lives', () => {
+  for (const count of [2, 7]) {
+    const { u, b, spawn, shots, step, runUntil, check } = field('4_02', { skillIndex: 2 });
+    // The shipped Skill_Loop has no hit event. Supply a windup to exercise
+    // the gap separately without inventing a release frame in the kit.
+    u.def = { ...u.def, skillAnims: { 2: { dur: 1.2, hit: 0.4 } } };
+    const enemies = Array.from({ length: count }, () => spawn(2));
+    assert.ok(u.skill.activate('test', { free: true }));
+    let draws = 0;
+    b.rng.shuffle = list => { draws++; return list.reverse(); };
+    assert.ok(runUntil(() => u.swing?.prof.drawAtWindup, 2));
+    const chosen = u.swing.targets.slice();
+    assert.equal(chosen.length, Math.min(count, 4));
+    assert.equal(draws, count > 4 ? 1 : 0);
+    const late = spawn(1);
+    b.addBuff(late, { key: 'priority', mods: { taunt: 5 } });
+    if (count > 4) {
+      assert.ok(!chosen.includes(enemies[0]));
+      chosen.shift().deploySeq++;
+    }
+    step(u.swing.at - b.tickCount + 1);
+    const bolts = shots.list.filter(p => p.source === u);
+    assert.deepEqual(bolts.map(p => p.target.id), chosen.map(t => t.id));
+    assert.ok(bolts.every(p => p.speed === 6));
+    assert.equal(draws, count > 4 ? 1 : 0);
+    check();
+  }
+});
+
+test('ordinary attacks and boss rounds do not draw Volcano targets at windup', () => {
+  for (const round of [11, 14]) {
+    const { u, spawn, runUntil, check } = field('4_02', { skillIndex: 2, round });
+    spawn(2);
+    if (round === 14) {
+      u.def = { ...u.def, skillAnims: { 2: { dur: 1.2, hit: 0.4 } } };
+      assert.ok(u.skill.activate('test', { free: true }));
+    }
+    assert.ok(runUntil(() => u.swing, 2));
+    assert.equal(u.swing.prof.drawAtWindup, undefined);
+    check();
+  }
+});
+
+test('real Volcano without a hit event selects once before dispatching beforeAttack', () => {
+  const { u, b, spawn, runUntil, check } = field('4_02', { skillIndex: 2 });
+  for (let i = 0; i < 7; i++) spawn(2);
+  assert.ok(u.skill.activate('test', { free: true }));
+  let draws = 0, seen;
+  b.rng.shuffle = list => { draws++; return list.reverse(); };
+  b.on('beforeAttack', c => {
+    if (c.attacker === u) seen = [draws, c.targets.length, new Set(c.targets).size];
+  }, { priority: 500 });
+  assert.ok(runUntil(() => seen, 1));
+  assert.deepEqual(seen, [1, 4, 4]);
+  assert.equal(draws, 1);
+  check();
+});
