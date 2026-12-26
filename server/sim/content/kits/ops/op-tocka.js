@@ -88,11 +88,15 @@
 //   [ASSUMED] the effect on the 黄条's frame (the chart's 25 is one frame later, as her S1 buff is one frame after her
 //   skeleton's hit), the first attack as the engine makes it (ally attacks have no wind-up here).
 
+import { regulationWave } from '../../../battle/waveTiming.js';
+import { PrecisePeriodicTimer, Q32_ONE } from '../../../periodicTimer.js';
 import { num, talentBb, skillRec, up, giveSp, alliesInGridOf, once } from '../shared/tier1.js';
 
 const S1 = 'skchr_tocka_1', S2 = 'skchr_tocka_2', S3 = 'skchr_tocka_3';
 /** PRTS 冻河 S2 备注 "每0.2秒检测一次": how often a held S2 effect checks whether its holder's skill can open. */
 const S2_POLL = 0.2;
+const timedGift = (battle, u) => regulationWave(battle) && u.def.charId === 'char_4244_tocka'
+  && !u.def.standInFor && !u.def.diyFor && u.skill?.id === S3;
 /**
  * S1 / S2 cast clips (header), in the convention of 莫菲丝 S1 (op-morphs.js `S1_CAST`): the hit on the frame the chart gives,
  * the clip over on the frame before 可以回复sp.
@@ -322,6 +326,17 @@ export default {
           b.after(S2_POLL, () => fire(b, unit, held, { reason: 'ready' }), { owner: unit });
         };
       }
+      if (kind === 's3' && timedGift(battle, tocka)) {
+        // Each trigger owns its own skill_add_sp. Transferring the trigger
+        // discards its phase. A failed skill or SP check still spends the tick.
+        const timer = new PrecisePeriodicTimer(Q32_ONE);
+        const life = tocka._lifeSeq;
+        buff.onTick = () => {
+          if (timer.advance() && up(tocka) && tocka._lifeSeq === life && tocka.skill.active && tocka.skill.id === S3) {
+            holder.skill?.gainSp(num(b3.bonus_sp), 'skill', false, { deployment: holder.deploySeq });
+          }
+        };
+      }
       battle.addBuff(holder, buff);
       battle.fx('buff', { x: holder.x, y: holder.y, id: holder.id, kind: 'tocka' });
       if (applied && up(tocka)) battle.addBuff(tocka, { key: SNOW_READY, tags: ['talent'] });
@@ -391,7 +406,7 @@ export default {
           targeting: { maxTargets: Math.max(1, Math.floor(num(b3['attack@max_target'], 1))) },
           attack: { atkScale: num(b3['attack@atk_scale'], 1), onHitStatus: { key: 'stun', duration: num(b3['attack@stun']) } },
           onStart({ battle, unit }) {
-            unit.mem.tockaSpAcc = 0;
+            if (!timedGift(battle, unit)) unit.mem.tockaSpAcc = 0;
             const held = heldEffect(battle, unit, 's3');
             if (held) { fire(battle, held.holder, held.buff, { reason: 'tocka' }); return; }
             const a = byRatio(battle, unit, null)[0];
@@ -399,6 +414,7 @@ export default {
           },
           // 冻河技能期间拥有该效果的干员每秒获得1点技力
           onTick({ battle, unit, dt }) {
+            if (timedGift(battle, unit)) return;
             unit.mem.tockaSpAcc = (unit.mem.tockaSpAcc ?? 0) + dt;
             while (unit.mem.tockaSpAcc >= 1 - 1e-9) { // loop-cap: one-second step
               unit.mem.tockaSpAcc -= 1;
