@@ -1,6 +1,7 @@
 // server/sim/content/kits/ops/chess_char_2_11-kazema.js — 风丸 (char_4016_kazema) kit, tier 2.
 // Conventions of the tier-2 kits: ../shared/tier2.js; kit contract and rules: ../README.md.
 
+import { regulationWave } from '../../../battle/waveTiming.js';
 import { num, talentBb, traitBb, up, cheb, freeTileAround } from '../shared/tier1.js';
 
 export default {
@@ -32,13 +33,24 @@ export default {
       trait: { dollHitsFly: true },
       skill: {
         kind: 'duration', mods: { atkPct: num(bb.atk) },
-        onStart({ battle, unit }) {
+        onStart({ battle, unit, skill }) {
           const loss = unit.hp * num(bb.hp_ratio);
           if (loss > 0 && unit.hp - loss >= 1) battle.loseHp(unit, loss, { source: unit });
           const tile = freeTileAround(battle, unit, (r, c) => battle.grid.canStand(r, c));
           if (!tile) return;
           const doll = battle.spawnToken(unit, tokId, tile[0], tile[1], {});
           if (!doll) return;
+          // The skill applies its own ATK modifier to the spawned token before
+          // its talent reads ATK. The owner's substitute form is a separate path.
+          if (regulationWave(battle) && unit.manualChecks && !unit.def.standInFor && !unit.def.diyFor
+            && skill.id === 'skchr_kazema_2' && doll.defId === 'token_10022_kazema_shadow') {
+            if (!up(doll)) return;
+            if (!up(unit) || !skill.active) {
+              battle.retreat(doll, { reason: 'expired', permanent: true });
+              return;
+            }
+            if (num(bb.atk)) battle.addBuff(doll, { key: 'kazema_s_2[token]', duration: skill.duration, mods: { atkPct: num(bb.atk) } });
+          }
           unit.mem.doll = doll;
           battle.fx('summon', { x: doll.x, y: doll.y, id: doll.id, token: tokId });
           origami(battle, doll, doll.s.atk);
