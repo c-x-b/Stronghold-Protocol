@@ -33,6 +33,7 @@ export class BattleTiles {
     this._occ[k] = unit;
     if (unit.obstacle) this.grid.setObstacle(r, c, true, unit.obstacleKind);
     this._refreshRange(unit); // current + base range, CUSTOM_RANGE trigger keys
+    if (ok !== k && this._hooks.relocate) this.emit('relocate', { unit });
     return true;
   }
 
