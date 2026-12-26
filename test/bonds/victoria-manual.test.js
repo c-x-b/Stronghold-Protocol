@@ -41,6 +41,7 @@ test('Victoria lends the hammer once to neighbours at Jessica S2 start, after th
     step(21);
     const before = near.s.atk, outside = far.s.atk;
     assert.ok(giver.skill.ready);
+    assert.ok(giver.skill.activate('test'));
     step();
     assert.equal(giver.skill.spTotal, 0);
     step(5);
@@ -63,7 +64,9 @@ test('Victoria lends the hammer once to neighbours at Jessica S2 start, after th
 test('leaving during the S2 lead prevents an early or stale Victoria loan', () => {
   for (const elapsed of [22, 27]) {
     const { b, giver, near, starts, step, lent, invariants } = field();
-    step(elapsed);
+    step(21);
+    assert.ok(giver.skill.activate('test'));
+    step(elapsed - 21);
     assert.ok(giver.skill.cast);
     b.retreat(giver);
     step(8);
@@ -76,7 +79,9 @@ test('leaving during the S2 lead prevents an early or stale Victoria loan', () =
 
 test('the alternate Victoria loan expires without restarting the lender’s layer timer', () => {
   const { b, giver, near, step, lent } = field();
-  step(28);
+  step(21);
+  assert.ok(giver.skill.activate('test'));
+  step(7);
   const grant = itemGrants(b, near).find(g => g.id === hammer && g.lent);
   assert.ok(Math.abs(grant.until - (27 / 30 + 30 + 0.1 * 213)) < 1e-6);
   const holder = giver._bondPolls;
