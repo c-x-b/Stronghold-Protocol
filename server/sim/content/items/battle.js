@@ -49,7 +49,7 @@ import {
 import { FIXED_STEP } from '../../constants.js';
 import { watchBond } from '../bonds/periodic.js';
 import { regulationWave } from '../../battle/waveTiming.js';
-import { bodyInRange } from '../../body.js';
+import { bodyInRange, bodyInRangeTile } from '../../body.js';
 import { mitigate, hasHp, periodicDamage, isHpLoss, damageAttackType } from '../../attack.js';
 import { hypot } from '../../detmath.js';
 
@@ -1009,7 +1009,7 @@ const BY_EFFECT = {
       u.skill.gainSp(each * (1 + n), 'item');
     });
   },
-  // 歌利亚头盔 (chess_item_3_06_e): HP +init_max_hp; deploy with no operator on the tile in front ⇒ HP +ex_max_hp (until it leaves)
+  // 歌利亚头盔: HP +init_max_hp and, when the front tile is free of operators, HP +ex_max_hp.
   eff_acarm049(battle, u, rec, S) {
     const p = bp(rec, 'act1autochess_equip_acarm049_global_buff');
     if (!p) return;
@@ -1017,18 +1017,25 @@ const BY_EFFECT = {
     const ex = num(p.ex_max_hp);
     if (!ex) return;
     const key = S.key('front');
+    const regular = ownedRegular(battle, u, S);
     const check = (initial) => {
       const [fr, fc] = frontTile(u);
       let occupied = false;
       for (const a of battle.allyUnits) {
         if (a === u || a.kind !== 'op' || a.removed) continue;
-        const here = initial ? a.homeR === fr && a.homeC === fc : onField(a) && a.tileR === fr && a.tileC === fc;
+        const here = regular ? onField(a) && bodyInRangeTile(a, fr, fc)
+          : initial ? a.homeR === fr && a.homeC === fc : onField(a) && a.tileR === fr && a.tileC === fc;
         if (here) { occupied = true; break; }
       }
       if (!occupied) S.buff(u, { key, mods: directMods({ hp: ex }), refresh: 'replace' });
       else battle.removeBuff(u, key);
     };
-    S.on('deploy', (c) => { if (c.unit === u) check(!!c.initial); });
+    // The holder samples registered characters on enable and on mode change.
+    // Moving an existing holder does not enable the buff again.
+    S.on('deploy', ({ unit, move, initial }) => {
+      if (unit === u && !(regular && move)) check(initial);
+    });
+    if (regular) S.on('normalModeStart', () => { if (onField(u)) check(false); });
     if (onField(u)) check(false);
   },
   // 突袭手雷 (chess_item_3_11_e): within `duration` s after each deploy, attacks stun the target `stun` s
