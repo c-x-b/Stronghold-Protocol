@@ -3,6 +3,7 @@
 
 import { bstate } from '../shared/tier6.js';
 import { regulationWave } from '../../../battle/waveTiming.js';
+import { watchBond } from '../../bonds/periodic.js';
 import { COLS } from '../../../constants.js';
 import { absoluteRangeKeys } from '../../../targeting.js';
 import {
@@ -141,6 +142,18 @@ export default {
       talents: [
         { install(battle, unit) { // 莱茵充能护服
           const iv = Math.max(1, num(t0.interval, 20)), max = Math.max(1, num(t0.max_stack_cnt, 5));
+          if (regular(battle, unit)) {
+            const bonus = mods({ atkPct: num(t0.atk), defPct: num(t0.def) });
+            battle.on('deploy', ({ unit: u, move }) => {
+              if (u !== unit || move || !on(unit)) return;
+              watchBond(battle, unit, iv, () => {
+                if ((unit.findBuff('saria:suit')?.stacks ?? 0) < max) {
+                  battle.addBuff(unit, { key: 'saria:suit', refresh: 'stack', maxStacks: max, mods: bonus });
+                }
+              }, iv);
+            }, { owner: unit });
+            return;
+          }
           whileOn(battle, unit, 1, () => {
             const n = Math.min(max, Math.floor((battle.time - unit.deployedAt + 1e-6) / iv));
             const cur = unit.findBuff('saria:suit');
