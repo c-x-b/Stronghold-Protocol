@@ -117,7 +117,7 @@ test('S3 adds a new ally-blocked target on release but keeps its legal primary i
   }
 });
 
-test('a blocker lost during windup cannot preserve its old target; stun and skill end cut the strike', () => {
+test('S3 restores the living primary after a lost block, but stun and skill end still cut the strike', () => {
   for (const stop of ['blocker', 'stun', 'end']) {
     const { b, u, step, enemy, runUntil } = field();
     const old = enemy();
@@ -126,12 +126,12 @@ test('a blocker lost during windup cannot preserve its old target; stun and skil
     b.on('attack', c => { if (c.attacker === u) attacks.push(c.targets.map(t => t.id)); });
     assert.ok(runUntil(() => !!u.swing, 1));
     const wind = u.swing.wind;
-    const fresh = enemy(5);
+    enemy(5);
     if (stop === 'blocker') b.kill(old.blockedBy);
     if (stop === 'stun') b.applyStatus(u, 'stun', { duration: 1 });
     if (stop === 'end') u.skill.stop();
     step(wind);
-    assert.deepEqual(attacks, stop === 'blocker' ? [[fresh.id]] : []);
+    assert.deepEqual(attacks, stop === 'blocker' ? [[old.id]] : []);
     assert.equal(b.errorCount, 0);
   }
 });
@@ -141,4 +141,31 @@ test('the old S3 still releases against the original swing list', () => {
   enemy(5);
   step(wind);
   assert.deepEqual(attacks, [[first.id]]);
+});
+
+test('S3 replaces the last pick even outside the block range, but never restores a dead or replaced life', () => {
+  for (const mode of ['empty', 'full', 'dead', 'replaced']) {
+    const { b, u, enemy, runUntil, step } = field();
+    const old = enemy();
+    assert.ok(b._checkBlock(old));
+    const hits = [];
+    b.on('attack', c => { if (c.attacker === u) hits.push(c.targets.map(t => t.id)); });
+    assert.ok(runUntil(() => !!u.swing, 1));
+    const wind = u.swing.wind;
+    b.retreat(old.blockedBy);
+    assert.equal(old.blockedBy, null);
+    const expected = [];
+    if (mode !== 'empty') {
+      const next = enemy(5);
+      b.addBuff(next, { key: 'priority', mods: { taunt: 10 } });
+      expected.push(next.id);
+      if (mode === 'full') enemy(5);
+    }
+    if (mode === 'dead') b.kill(old);
+    else if (mode === 'replaced') old.deploySeq++;
+    else expected.push(old.id);
+    step(wind);
+    assert.deepEqual(hits, [expected], mode);
+    assert.equal(b.errorCount, 0);
+  }
 });
