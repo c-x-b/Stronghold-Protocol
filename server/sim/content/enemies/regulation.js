@@ -455,6 +455,44 @@ function kitKrgrg(ab) {
   ];
 }
 
+// 寻路者狙击手: HeadShot only has a ranged attack, even when blocked. ShotBuff spends
+// the owner's SP on SpellOn, so an interrupted windup costs nothing and a miss is final.
+function kitMtrsnp(ab, e, b) {
+  if (b.data.raw.config?.version?.id !== 'act3autochess@V3_1_1') return [];
+  const def = e.def, sp = def.raw.sp;
+  const scale = tv(ab, 'shotbuff.attack@headshot_atk_scale', 2);
+  const delta = tv(ab, 'shotbuff.attack@headshot_sp', -1);
+  let rounds = Math.min(sp.initSp, sp.maxSp);
+  return [{
+    spawn() {
+      e.def = { ...def, attackAnim: { ...def.attackAnim, blocked: null } };
+      e.profile.melee = false;
+      e.profile.deferHit = true;
+      e.profile.shot = 'enemy';
+    },
+    attack(c) {
+      if (rounds <= 0 || !c.targets.length) return;
+      rounds += delta;
+      if (rounds <= 0) e.profile.deferHit = false;
+      b.addProjectile({
+        from: e, target: c.targets[0], speed: 10, visual: 'enemy', source: e,
+        onHit({ target }) {
+          b.dealDamage(e, target, {
+            amount: e.s.atk * scale * (e.profile.atkScale ?? 1), type: 'phys',
+            isAttack: true, attackId: c.attackId, isProjectile: true,
+          });
+        },
+      });
+    },
+    tick() {
+      // attackStand still reads the firing clip in the launch tick.
+      if (rounds > 0 || e.def.attackAnim.blocked) return;
+      const blocked = { ...def.attackAnim.blocked, clip: 'Attack_2', hit: 16 / 30 };
+      e.def = { ...def, attackAnim: { ...def.attackAnim, blocked } };
+    },
+  }];
+}
+
 /** 寻路者信使: one headshot (handbook ammo cap; no ammo key), then melee. */
 function kitMtrbty(ab) {
   const scale = tv(ab, 'shotbuff.attack@headshot_atk_scale', 1.5);
@@ -2082,6 +2120,7 @@ export const REGULATION_KITS = Object.freeze({
   enemy_1191_krgrg_2: same(kitKrgrg),
   enemy_1064_snsbr: kitSnsbr,
   enemy_1067_snslime_2: kitSnslime,
+  enemy_1213_mtrsnp: kitMtrsnp,
   enemy_1219_mtrbty: kitMtrbty,
   enemy_1409_bdguad_2: kitBdguad,
   enemy_1429_lrwzrd: kitLrwzrd,

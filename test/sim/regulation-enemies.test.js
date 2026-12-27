@@ -2,6 +2,7 @@
 // Battles use content 'generic' plus the enemy / boss modules (devices only for terrain) and the act3 enemy table.
 
 import { test } from 'node:test';
+import { DataSource } from '../../server/sim/simdata.js';
 import assert from 'node:assert/strict';
 import { makeBattle, chessRec, flatStage } from '../helpers/battleHarness.js';
 import * as enemiesMod from '../../server/sim/content/enemies.js';
@@ -2043,3 +2044,65 @@ for (const [label, version] of [['act1', getVersionData('act1autochess')], ['act
     }
   });
 }
+
+function ammoFight(data = V11, cells = [[10, 5]]) {
+  const h = fight({
+    data: new DataSource({ ...data, chess: { ...data.chess, ...CHESS } }, null),
+    modeId: 'mode_single_17', round: 9,
+    units: cells.map(([row, col], i) => ({ uid: i + 1, chessId: 't_wall', row, col })),
+  });
+  h.step();
+  return h;
+}
+
+const SNIPER = 'enemy_1213_mtrsnp';
+test('寻路者狙击手: interrupted windup keeps the round, launch spends it even before impact', () => {
+  const h = ammoFight(), u = h.unit(1), hp = u.hp;
+  const e = put(h, SNIPER, [10, 7]);
+  h.step(9);
+  h.b.applyStatus(e, 'stun', { duration: 1, source: u });
+  h.step(25);
+  assert.equal(e.stats.attacks, 0);
+  h.runUntil(() => e.stats.attacks === 1, 3);
+  assert.equal(u.hp, hp);
+  assert.equal(e.profile.deferHit, false);
+  h.step(12);
+  assert.equal(hp - u.hp, 600);
+  h.run(3);
+  assert.equal(hp - u.hp, 900);
+});
+
+test('寻路者狙击手: ammo is per spawn, even in a group, with no changes to other tables', () => {
+  const h = ammoFight(), u = h.unit(1), hp = u.hp;
+  for (let i = 0; i < 10; i++) put(h, SNIPER, [10, 7]);
+  h.run(2);
+  assert.equal(hp - u.hp, 6000);
+  h.run(3);
+  assert.equal(hp - u.hp, 9000);
+  const old = ammoFight(V);
+  if (V.enemies[SNIPER]) assert.ok(!put(old, SNIPER, [10, 7]).profile.deferHit);
+});
+
+test('寻路者狙击手: blocked first shot still flies, subsequent combat uses the melee clip', () => {
+  const h = ammoFight(), u = h.unit(1), hp = u.hp;
+  const e = put(h, SNIPER, [10, 5.45]);
+  h.runUntil(() => e.stats.attacks === 1, 2);
+  assert.equal(e.blockedBy, u);
+  assert.equal(u.hp, hp);
+  h.step(5);
+  assert.equal(hp - u.hp, 600);
+  assert.equal(e.def.attackAnim.blocked.clip, 'Attack_2');
+  h.runUntil(() => e.stats.attacks === 2, 4);
+  assert.equal(hp - u.hp, 900);
+});
+
+test('寻路者狙击手: losing the target in flight does not refund SP', () => {
+  const h = ammoFight(V11, [[10, 5], [11, 6]]);
+  const e = put(h, SNIPER, [10, 6]);
+  h.runUntil(() => e.stats.attacks === 1, 2);
+  const victim = h.b.projectiles.list.find(p => p.source === e).target;
+  h.b.retreat(victim, { reason: 'retreat', permanent: true });
+  const other = h.unit(victim === h.unit(1) ? 2 : 1), hp = other.hp;
+  h.run(4);
+  assert.equal(hp - other.hp, 300);
+});
