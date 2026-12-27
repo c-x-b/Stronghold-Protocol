@@ -33,7 +33,49 @@ function acceptsGroundPoll(e) {
   return !rejectsBlock(flags) && (flags.groundbind || (e.motion !== 'FLY' && !flags.float));
 }
 
+function pollDistance(e, u) {
+  const f = Math.fround;
+  const dx = f(f(e.x) - f(u.x)), dy = f(f(e.y) - f(u.y));
+  return f(f(dx * dx) + f(dy * dy));
+}
+
 export class BattleBlocking {
+  // SearchBlockee / FilterWithVolume: one query per operator. Select the whole
+  // batch before AddBlockee notifies content. A release cannot refill this batch.
+  _pollOpeningBlocks(list, n) {
+    const due = this.allyUnits.filter(u => {
+      const poll = u._openingBlock;
+      return poll && poll.deployment === u.deploySeq && u.ground && u.deployed && u.alive
+        && (poll.updates + this.tickCount) % 3 === 0;
+    });
+    for (const u of due.sort((a, b) => a.deploySeq - b.deploySeq)) {
+      const life = u._openingBlock.deployment, r = u.tileR, c = u.tileC;
+      if (u.deploySeq !== life || this._occ[r * COLS + c] !== u || !u.alive || !u.deployed) continue;
+      const candidates = [];
+      for (let i = 0; i < n; i++) {
+        const e = list[i];
+        if (!e.alive || e.kind === 'device' || e.hidden || e.mem.carrier || e.blockedBy || !(life < e.deploySeq)) continue;
+        const dx = e.x - c, dy = e.y - r;
+        if (!withinOpeningRange(e, u, c, r, dx * dx + dy * dy) || !acceptsGroundPoll(e)) continue;
+        if (this._blockerFor(u, e, e.blockWeight ?? 1, false, true)) candidates.push(e);
+      }
+      if (!candidates.length) continue;
+      // Equal weights keep list order [ASSUMED]. Do not reorder the enemy update list.
+      candidates.sort((a, b) => pollDistance(a, u) - pollDistance(b, u));
+      let free = u.readGroundBlockStats().blockCnt;
+      for (const e of u.blocking) free -= e.blockWeight ?? 1;
+      for (const e of candidates) {
+        if (this._endReq || u.deploySeq !== life || !u.deployed || !u.alive) break;
+        const weight = e.blockWeight ?? 1;
+        if (weight > free) continue;
+        free -= weight;
+        if (e.blockedBy || !e.alive || e.hidden || e.mem.carrier || !acceptsGroundPoll(e)
+          || !this._blockerFor(u, e, weight, false, true)) continue;
+        this._registerContact(u, e, true);
+      }
+    }
+  }
+
   /**
    * Try to block enemy `e` where it stands. Returns true if it is (now) blocked. Official contact rule (constants.js
    * BLOCK_RADIUS, PRTS 游戏数据基础 §阻挡半径): the enemy's position within the blocker's block radius of the blocker's
@@ -103,6 +145,11 @@ export class BattleBlocking {
       if (d2 < r2 && d2 < bd) { u = o; bd = d2; }
     }
     if (!u) return false;
+    this._registerContact(u, e, opening);
+    return true;
+  }
+
+  _registerContact(u, e, opening) {
     e.blockedBy = u;
     u.blocking.push(e);
     // The spawn flag identifies the inspected regular-wave ground templates
@@ -110,7 +157,6 @@ export class BattleBlocking {
     if (opening && e._lockBlockerLife) openingContacts.set(e, u._openingBlock);
     e.moving = false;
     if (this._hooks.blocked) this.emit('blocked', { blocker: u, enemy: e });
-    return true;
   }
 
   /**

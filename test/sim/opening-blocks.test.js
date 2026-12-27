@@ -317,3 +317,61 @@ test('other modes, rounds and versions keep the per-step contact rule', () => {
     checkInvariants(h.b);
   }
 });
+
+test('a due blocker takes the nearest fitting enemy regardless of arrival order', () => {
+  for (const reverse of [false, true]) {
+    const h = lane(), u = h.unit(1);
+    const [a, b] = (reverse ? [6.3, 5.4] : [5.4, 6.3]).map(x => h.foe(x));
+    const heavy = h.foe(6.1);
+    heavy.blockWeight = 2;
+    h.step(3);
+    assert.deepEqual(u.blocking.map(e => e.id), [reverse ? a.id : b.id]);
+    assert.equal(heavy.blockedBy, null);
+    checkInvariants(h.b);
+  }
+});
+
+test('each due blocker ranks the remaining enemies from its own tile', () => {
+  const h = overlap(), shared = h.foe(5.6), close = h.foe(5.2);
+  h.step();
+  assert.deepEqual(h.blocks, [[17, 4], [17, 1]]);
+  assert.equal(close.blockedBy, h.unit(4));
+  assert.equal(shared.blockedBy, h.unit(1));
+  checkInvariants(h.b);
+});
+
+test('an interrupted selection does not refill until the next poll or transfer to a new life', () => {
+  for (const replace of [false, true]) {
+    const h = lane(), u = h.unit(1), far = h.foe(6.6), near = h.foe(6.2);
+    h.b.on('blocked', ({ enemy }) => {
+      if (h.b.tickCount !== 2) return;
+      h.b.applyStatus(enemy, 'sleep');
+      if (replace) h.b.retreat(u);
+    });
+    h.step(3);
+    assert.equal(near.blockedBy, null);
+    assert.equal(far.blockedBy, null);
+    assert.deepEqual(u.blocking, []);
+    if (!replace) {
+      h.step(3);
+      assert.equal(far.blockedBy, u);
+    }
+    checkInvariants(h.b);
+  }
+});
+
+test('volume selection skips a non-fitting middle candidate and stops if the blocker retreats', () => {
+  for (const interrupt of [false, true]) {
+    const h = lane(), u = h.unit(1);
+    h.b.addBuff(u, { key: 'capacity', mods: { blockCnt: 1 } });
+    const far = h.foe(6.6), heavy = h.foe(6.4), near = h.foe(6.2);
+    heavy.blockWeight = 2;
+    if (interrupt) h.b.on('blocked', () => h.b.retreat(u));
+    h.step(3);
+    assert.equal(heavy.blockedBy, null);
+    assert.equal(near.blockedBy, interrupt ? null : u);
+    assert.equal(far.blockedBy, interrupt ? null : u);
+    assert.equal(h.blocks.length, interrupt ? 1 : 2);
+    checkInvariants(h.b);
+  }
+});

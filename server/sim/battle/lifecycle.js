@@ -258,7 +258,9 @@ export class BattleLifecycle {
         const list = this.enemies, n = list.length;
         // Opening operators check contact before later enemies attack or move. Keep the
         // same snapshot for both passes, including when a block callback spawns an enemy.
-        if (this._operationOrder) for (let i = 0; i < n && !this._endReq; i++) {
+        if (this._operationOrder?.length === 1) {
+          try { this._pollOpeningBlocks(list, n); } catch (err) { this._internalError('openingBlock', err); }
+        } else if (this._operationOrder) for (let i = 0; i < n && !this._endReq; i++) {
           const e = list[i];
           if (!e.alive || e.kind === 'device' || e.blockedBy || e.hidden || e.mem.carrier) continue;
           try { this._checkBlock(e, 'opening'); } catch (err) { this._internalError('openingBlock', err); }
