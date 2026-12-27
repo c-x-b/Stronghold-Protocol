@@ -212,3 +212,33 @@ test('other rounds, modes, releases, substitutions and forced attacks retain the
     assert.deepEqual(rolls, [hits[0].tick]);
   }
 });
+
+test('solo Meteorite adds the talent to other ATK bonuses once for the whole S1 shell', () => {
+  for (const modeId of ['mode_single_17', 'mode_single_19']) for (const charged of [false, true]) {
+    const { b, u, enemy, launch, step, hits, rolls } = field({ modeId, grade: 'b' });
+    enemy();
+    enemy(11);
+    b.addBuff(u, { key: 'other', mods: { atkPct: 0.3 } });
+    if (charged) u.skill.gainSp(u.skill.spCost, 'test');
+    assert.ok(launch());
+    assert.deepEqual(rolls, [0]);
+    step(10);
+    assert.deepEqual(hits.map(h => h.dmg.isSplash), [false, true]);
+    for (const hit of hits) close(hit.amount, 190 * (charged ? 1.7 : 1));
+    close(u.s.atk, 130);
+    assert.deepEqual(rolls, [0]);
+  }
+});
+
+test('solo interruption consumes the swing roll without a hit, outside the season it stays on impact', () => {
+  for (const version of [raw.config.version.id, 'act3autochess@V3_1']) {
+    const { b, u, step, hits, enemy, rolls } = field({ modeId: 'mode_single_17', version });
+    enemy();
+    step();
+    assert.ok(u.swing);
+    b.applyStatus(u, 'stun', { duration: 1 });
+    step(20);
+    assert.deepEqual(hits, []);
+    assert.deepEqual(rolls, version === raw.config.version.id ? [0] : []);
+  }
+});

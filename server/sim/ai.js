@@ -405,7 +405,7 @@ export function updateAlly(b, u, _dt, resuming = false) {
       u.swing.volley = { frames, next: 0, followups: [] };
     }
     const roll = prof.attackPctRoll;
-    if (roll && u.manualChecks && !u.form) u.swing.attackPct = Math.fround(b.rng()) <= roll.threshold ? roll.bonus : 0;
+    if (roll && (u.manualChecks || roll.solo) && !u.form) u.swing.attackPct = Math.fround(b.rng()) <= roll.threshold ? roll.bonus : 0;
     swingStarts(b, u, targets, shotKind(prof, flightOf(prof, clip)), plan.wind);
   }
 }

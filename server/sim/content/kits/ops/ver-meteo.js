@@ -53,7 +53,11 @@ function meteo(_bb, chess, def) {
       if (def?.charId === 'char_219_meteo' && !def.standInFor && !def.diyFor) {
         // The talent's Dice compares a single-precision sample to prob with the client's LE tolerance.
         const threshold = Math.fround(Math.fround(prob) + Math.fround(1e-5));
-        unit.profile.attackPctRoll = { threshold, bonus, tag: ROLLED };
+        // The solo S1 loadout uses the same ATK modifier, independently of manual skill polling.
+        const solo = battle.kind === 'normal' && battle.modeId?.startsWith('mode_single_')
+          && battle.data.raw.config?.version?.id === 'act3autochess@V3_1_1'
+          && Number.isInteger(battle.round) && battle.round >= 1 && battle.round <= 13 && def.skill?.id === S1;
+        unit.profile.attackPctRoll = { threshold, bonus, tag: ROLLED, solo };
       }
       // Other rulesets and attacks outside the normal swing path retain their hit-time roll.
       onHitBy(battle, unit, ({ dmg }) => {
