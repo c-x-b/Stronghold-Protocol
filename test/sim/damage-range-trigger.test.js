@@ -657,3 +657,30 @@ test('solo attack search stays on the selected regular owner and version', () =>
     assert.equal(sk.activations, 0);
   }
 });
+
+test('solo 塞雷娅 S3: use the selected grid without a block, skip a stunned scan and resume once', () => {
+  const { b, u, sk, step, starts, enemy } = field([saria], solo);
+  const e = enemy([10, 7]);
+  step(21);
+  b.applyStatus(u, 'stun', { duration: 0.1, source: e });
+  step();
+  assert.equal(sk.activations, 0);
+  step(6);
+  assert.equal(e.blockedBy, null);
+  assert.equal(u.hpRatio, 1);
+  assert.deepEqual(starts, [[27, 1, 'SKILL_RANGE']]);
+  assert.equal(sk.charges, 0);
+});
+
+test('solo 塞雷娅 S3: direct damage and a scan cannot spend twice, other skills keep their triggers', () => {
+  const { b, u, sk, step, starts, enemy } = field([saria], solo);
+  const e = enemy([10, 9]);
+  step(93);
+  assert.equal(sk.activations, 0);
+  enemy([10, 7]);
+  hit(b, e, u);
+  step();
+  assert.deepEqual(starts, [[93, 1, 'TAKE_DAMAGE']]);
+  const other = field([['5_17', 0]], solo);
+  assert.ok(!other.sk.usesDamageRangeCheck);
+});

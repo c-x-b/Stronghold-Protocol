@@ -895,7 +895,10 @@ export class SkillRuntime {
 
   get _presetTank() {
     const u = this.unit, d = u.def;
-    const solo = this.battle._soloTankOrder && this.def?.id === 'skchr_yak_1' && d.charId === 'char_199_yak';
+    const solo = this.battle._soloTankOrder && (
+      (this.def?.id === 'skchr_yak_1' && d.charId === 'char_199_yak') ||
+      (this.def?.id === 'skchr_demkni_3' && d.charId === 'char_202_demkni')
+    );
     return (u.manualChecks || solo) && this.manual && !this.noSkill && this.kind !== 'passive'
       && d.profession === 'TANK' && !d.standInFor && !d.diyFor && !u.form && d.skill === this.def;
   }
