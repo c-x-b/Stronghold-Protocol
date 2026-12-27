@@ -619,3 +619,41 @@ test('Cuora S2 searches while still able to attack, before the skill turns attac
   assert.ok(!field([cuora], { round: 14 }).sk.usesDamageRangeCheck);
   assert.ok(!field([['2_12', 0]]).sk.usesDamageRangeCheck);
 });
+
+const solo = { modeId: 'mode_single_18' };
+
+test('solo 角峰 S1: force a fresh attack search, not a full-SP cast or a damage prerequisite', () => {
+  const { sk, u, step, starts, enemy, b } = field([yak], solo);
+  step(93);
+  assert.equal(sk.activations, 0);
+  u.atkCd = 999;
+  const e = enemy([10, 4]);
+  b._checkBlock(e);
+  step();
+  assert.deepEqual(starts, [[93, 1, 'SKILL_RANGE']]);
+  assert.equal(u.hpRatio, 1);
+  assert.equal(sk._skipChecks, 10);
+});
+
+test('solo 角峰 S1: a lost blocker does not stick, a direct hit still starts the skill', () => {
+  const { sk, u, step, starts, enemy, b } = field([yak], solo);
+  step(93);
+  const e = enemy([10, 4]);
+  b._checkBlock(e);
+  b.kill(e, null);
+  step();
+  assert.equal(sk.activations, 0);
+  hit(b, enemy([10, 9]), u);
+  assert.equal(starts[0][2], 'TAKE_DAMAGE');
+  step(6);
+  assert.equal(sk.activations, 1);
+});
+
+test('solo attack search stays on the selected regular owner and version', () => {
+  for (const opts of [{ ...solo, round: 14 }, { ...solo, version: 'act3autochess@V3_1' }, { modeId: 'mode_single_17' }]) {
+    const { sk, step, enemy } = field([yak], opts);
+    enemy([10, 4]);
+    step(100);
+    assert.equal(sk.activations, 0);
+  }
+});

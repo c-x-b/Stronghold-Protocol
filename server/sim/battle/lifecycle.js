@@ -162,6 +162,11 @@ export class BattleLifecycle {
       // Ordinary retreats, moves and redeploys keep board order. Hand reserves wait off field until switched in.
       this._operationOrder = lists.map((list) => list.filter((u) => u.kind === 'op'));
       for (const list of this._operationOrder) for (const u of list) u.manualChecks = true;
+    } else if (this.kind === 'normal' && this.modeId === 'mode_single_18'
+      && this.data.raw?.config?.version?.id === 'act3autochess@V3_1_1'
+      && Number.isInteger(this.round) && this.round >= 1 && this.round <= 13) {
+      // Preserve the solo deployment and SP clocks. Only verified dual-trigger tanks join this scan.
+      this._soloTankOrder = lists.map(list => list.filter(u => u.kind === 'op'));
     }
     // a summon piece flagged `deferDeploy` by content (one its owner's loadout does not make — 赫默 on S1 with a drone
     // piece —, or a skill's summon when shared/constants.js SKILL_SUMMON_START_DEPLOY is off: content/tokens.js
@@ -296,6 +301,9 @@ export class BattleLifecycle {
       // number, and the view adopts that too - see render/units.js sync - so the event is a fast path, not the only one.)
       if (!this._coroTasks) this._phase('rate', () => this._emitRateChanges());
       this._phase('projectiles', () => this.projectiles.update(dt));
+      if (this._soloTankOrder && this._isAutoTriggerTick()) {
+        for (const list of this._soloTankOrder) checkManualPlayer(this, list);
+      }
       if (this._coroTasks) {
         this._phase('coroutines', () => {
           const tasks = this._coroTasks;
