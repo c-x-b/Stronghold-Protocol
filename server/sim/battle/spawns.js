@@ -27,6 +27,7 @@ const STEERING_FROM_REST = new Set([
   'enemy_1361_dthrow_2', 'enemy_1373_ltnhor', 'enemy_1375_ltnclr', 'enemy_1376_ltndru',
   'enemy_1381_winman', 'enemy_1381_winman_2', 'enemy_1422_lrsldr', 'enemy_1422_lrsldr_2',
   'enemy_1019_jshoot_2', 'enemy_1197_sfshu', 'enemy_1197_sfshu_2', 'enemy_1222_dpvt',
+  'enemy_1169_duphlx_2', 'enemy_9031_acrefd',
   'enemy_1361_dthrow', 'enemy_10031_cnvsld',
 ]);
 

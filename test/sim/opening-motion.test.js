@@ -40,13 +40,13 @@ function field({ key = walker, version = current, tag, speedMul = 1, route = fla
 
 test('regular walkers accelerate from rest after BORN on an uninterrupted first straight', () => {
   const speeds = [
-    [0.35, ['1288_duskls', '1288_duskls_2', '1376_ltndru']],
+    [0.35, ['1288_duskls', '1288_duskls_2', '1376_ltndru', '9031_acrefd']],
     [0.375, ['1329_cbshld_2']],
     [0.4, ['1267_nhpbr', '1267_nhpbr_2', '1305_mhslim', '1305_mhslim_2', '1361_dthrow', '1361_dthrow_2',
       '1373_ltnhor', '1375_ltnclr', '1422_lrsldr', '1422_lrsldr_2']],
     [0.45, ['1019_jshoot_2', '1043_zomsbr', '1158_divman', '1229_darmy', '1229_darmy_2', '1381_winman', '1381_winman_2', '1252_lysytb_2']],
     [0.5, ['1007_slime', '1067_snslime_2', '1071_dftman', '1166_dusbr', '1166_dusbr_2',
-      '1169_duphlx', '1222_dpvt', '1222_dpvt_2', '1249_lysdb_2']],
+      '1169_duphlx', '1169_duphlx_2', '1222_dpvt', '1222_dpvt_2', '1249_lysdb_2']],
     [0.55, ['1046_agent', '1064_snsbr', '1116_liprr', '1116_liprr_2', '1168_dumage']],
     [0.7, ['1197_sfshu', '1197_sfshu_2']],
     [0.75, ['10031_cnvsld', '1195_sfyin', '1195_sfyin_2', '1251_lysyta', '1251_lysyta_2']],
@@ -114,7 +114,7 @@ test('runtime summons, other records and fields keep their previous movement', (
   for (const opts of [{ version: 'act3autochess@V3_1' }, { modeId: 'mode_multi_normal' },
     { key, version: 'act3autochess@V3_1' }, { key, modeId: 'mode_multi_normal' }, { key, round: 14 },
     { key, tag: 'bounty' }, { key, enemyOverrides: { [key]: { stats: { moveSpeed: 1 } } } },
-    { key: 'enemy_1191_krgrg_2' }, { key: 'enemy_1254_lypa_2', round: 14 }, { key: 'enemy_1169_duphlx_2' },
+    { key: 'enemy_1191_krgrg_2' }, { key: 'enemy_1254_lypa_2', round: 14 }, { key: 'enemy_1169_duphlx_2', version: 'act3autochess@V3_1' },
     { round: 14 }, { key: 'enemy_1005_yokai' }, { key: 'enemy_1292_duskld', tag: 'bounty' }, { tag: 'bounty' }]) {
     const { b, e } = field(opts);
     const x = e.x;
@@ -136,7 +136,7 @@ test('runtime summons, other records and fields keep their previous movement', (
 test('an immediate block and voluntary retreat in the same tick end the acceleration', () => {
   const players = [{ playerId: 'p1', seat: 0, side: 'L', colOffset: 0,
     units: [{ uid: 1, chessId: 'guard', kind: 'chess', row: 9, col: 9 }], bonds: {}, playerEffects: [] }];
-  for (const [key, steps, speed] of [[walker, 15, 0.75], ['enemy_1249_lysdb_2', 21, 0.5]]) {
+  for (const [key, steps, speed] of [[walker, 15, 0.75], ['enemy_1249_lysdb_2', 21, 0.5], ['enemy_1169_duphlx_2', 21, 0.5]]) {
     const { b, e } = field({ players, key });
     for (let i = 0; i < steps; i++) b.step();
     const x = e.x;
