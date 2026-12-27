@@ -155,7 +155,7 @@ test('a target already present in preparation cannot cause an early jump', () =>
 
 test('regular Raid rounds the point to a single-precision even tile and checks it first', () => {
   for (const [x, expected] of [[6.5, 6], [6.50000001, 6], [6.500001, 7], [7.499999, 7], [7.5, 8]]) {
-    const { b, u, step, check, spawn } = field();
+    const { u, step, check, spawn } = field();
     spawn('enemy_1046_agent', { pos: [11, x], mods: { speedMul: 0 } });
     u.rangeGrid = [[0, 1]];
     step(17);
@@ -189,4 +189,27 @@ test('a failed pair of tiles never expands sideways and retries after the obstru
   step(15);
   assert.deepEqual([u.tileR, u.tileC], [11, 6]);
   check();
+});
+
+test('regular Raid ranks taunt ahead of remaining route distance', () => {
+  const { b, u, step, check, spawn, enemy } = field();
+  b.remainingDistance = (e) => e.x;
+  spawn('enemy_1046_agent', { pos: [11, 7], mods: { speedMul: 0 } });
+  b.addBuff(enemy(), { key: 'priority', mods: { taunt: 1 } });
+  step(2);
+  assert.deepEqual([u.tileR, u.tileC], [11, 8]);
+  check();
+});
+
+test('regular Raid tries a ninth candidate and includes only the first 128', () => {
+  for (const index of [9, 128, 129]) {
+    const { b, step, check, spawn, jumps, enemy } = field();
+    b.remainingDistance = (e) => e.x;
+    for (const col of [6, 7]) assert.ok(b.spawnDevice('box', 11, col, { hp: 100000 }));
+    for (let i = 1; i < index; i++) spawn('enemy_1046_agent', { pos: [11, 7], mods: { speedMul: 0 } });
+    enemy();
+    step(2);
+    assert.equal(jumps.length, index <= 128 ? 1 : 0, String(index));
+    check();
+  }
 });

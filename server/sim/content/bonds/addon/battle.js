@@ -104,7 +104,8 @@ const STEAD_CD = 'bond:steadShip:cd';
 const AURA_POLL = 0.25;
 const RAID_POLL = 0.25;
 const RAID_SEARCH = 2; // landing tiles within this Chebyshev distance of the target enemy
-const RAID_TARGETS = 8; // candidate enemies a poll tries per member, the most advanced first (raidTargets)
+const RAID_TARGETS = 8; // legacy search limit
+const REGULAR_RAID_TARGETS = 128; // AutoChessRebuildCharacterOnTile: Filter(maxNum=128, HATRED_DES)
 
 /** 奥术 vulnerability mods for a multiplier (battle.applyStrongest). */
 const arcaneMods = (v) => ({ artsTakenMul: v });
@@ -440,12 +441,8 @@ function updateAura(battle, st) {
 // =====================================================================================================================
 // 突袭 relocation
 //
-// Either trigger (技能就绪, or no attack for no_attack_duration s) jumps only to a landing tile from which the member's
-// attack range covers the enemy it jumps to: the first candidate (raidTargets order, the RAID_TARGETS most advanced)
-// that has one; when none has, the member stays where it is and the next poll looks again (its idle time keeps
-// counting, so it jumps as soon as one can be reached). The official text only says "再部署至一名地面敌人周围" —
-// "never a useless landing" is [ASSUMED] after GitHub issue #51 (up to 0.1.1 the idle trigger landed where nothing was
-// in range, hopped between such tiles every 10 s and ignored a second enemy it could have reached; DESIGN §22.2).
+// Regular checks try the fixed landing box for each ranked point target. Other rulesets
+// use the original attack-range search. If no tile qualifies, retry on the next poll.
 
 /**
  * The member's attack range as offsets from its tile: its own grid + rangeExtend (targeting.js extendedGrid, the
@@ -568,9 +565,8 @@ function raidStealthInRange(battle, u) {
 
 /**
  * Jump candidates of player `pid`: the ground enemies of raidGroundEnemy (visible, or 隐匿; not flying, asleep or
- * untargetable) — those of the player's own field (`ownerId`), the others only when it has none. Ordinary polls sort
- * by remaining path distance, then stable id. `taunt` is only the one reselect after a revive (maintainer 2026-10-10):
- * highest taunt, then that distance, then id. The two orders are not one shared list.
+ * untargetable) — those of the player's own field (`ownerId`), the others only when it has none. Regular checks and
+ * revive reselections sort by taunt, then remaining distance. Legacy checks omit taunt. Break ties by id.
  */
 function raidTargets(battle, u, pid, { taunt = false } = {}) {
   const own = [], other = [];
@@ -635,12 +631,13 @@ function raidPoll(battle, st, holder = null) {
     if (!(revived || ready || idleOk)) continue;
     // 「若范围内没有敌人」: a targetable enemy, or a 隐匿 ground one (the owner's decision of 2026-10-08, raidGroundEnemy)
     if (!revived && (battle.enemiesInKeys(u.rangeKeys || [], u, u.profile).length || raidStealthInRange(battle, u))) continue;
-    const list = revived ? (taunted ??= raidTargets(battle, u, st.pid, { taunt: true })) : (plain ??= raidTargets(battle, u, st.pid));
+    const list = (revived || st.raidTimers) ? (taunted ??= raidTargets(battle, u, st.pid, { taunt: true })) : (plain ??= raidTargets(battle, u, st.pid));
     if (!list.length) continue;
     // The regular effect uses a fixed box. Keep the existing footprint
     // search for multi-tile targets and other rulesets.
     const reach = raidReach(u);
-    for (let i = 0; i < list.length && i < RAID_TARGETS; i++) {
+    const limit = st.raidTimers ? REGULAR_RAID_TARGETS : RAID_TARGETS;
+    for (let i = 0; i < list.length && i < limit; i++) {
       const e = list[i];
       const tile = st.raidTimers && !e.hitArea ? regularRaidTile(battle, u, e) : raidTile(battle, u, e, reach);
       if (!tile) continue;
