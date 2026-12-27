@@ -890,12 +890,12 @@ export class SkillRuntime {
 
   // TAKE_DAMAGE also has a direct damage callback. Keep it, kit-specific triggers and AUTO skills independent.
   get usesManualChecks() {
-    return !!this.unit.manualChecks && this.manual && (this.rule === 'DEFAULT' || TICK_RULES.has(this.rule));
+    return (!!this.unit.manualChecks || !!this.soloManualScan) && this.manual && (this.rule === 'DEFAULT' || TICK_RULES.has(this.rule));
   }
 
   get _presetTank() {
     const u = this.unit, d = u.def;
-    const solo = this.battle._soloTankOrder && (
+    const solo = this.battle._soloManualOrder && (
       (this.def?.id === 'skchr_yak_1' && d.charId === 'char_199_yak') ||
       (this.def?.id === 'skchr_demkni_3' && d.charId === 'char_202_demkni')
     );

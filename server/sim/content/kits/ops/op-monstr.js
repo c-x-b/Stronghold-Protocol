@@ -65,6 +65,7 @@
 
 import { num, talentBb, traitBb, skillRec, batMod, installAura, up } from '../shared/tier1.js';
 import { regulationWave } from '../../../battle/waveTiming.js';
+import { absoluteRangeKeys } from '../../../targeting.js';
 import { COLS } from '../../../constants.js';
 import { chainHealNext, restartAttackCycle } from '../../../ai.js';
 
@@ -268,6 +269,19 @@ export default {
           && Number.isInteger(battle.round) && battle.round >= 1 && battle.round <= 13
           && battle.data.raw.chess?.[unit.defId]?.charId === 'char_4179_monstr';
         const flight = u => solo && u.skill?.id === S2 && !u.form && !u.def.diyFor && !u.def.standInFor;
+        // The medic list tries a normal heal search, then a healable ally in the skill grid.
+        // A full reconstruction is eligible for an active S2 attack, not for starting S2.
+        if (flight(unit)) {
+          const sk = unit.skill;
+          sk.soloManualScan = true;
+          sk.triggerAllies = true;
+          sk.triggerAllyTest = (b, u) => {
+            if (b.rangeChanged(u)) b._refreshRange(u);
+            if (b.injuredAlliesInKeys(u.rangeKeys, u).length) return true;
+            const keys = absoluteRangeKeys(sk.triggerGrid, u.tileR, u.tileC, u.dir);
+            return b.injuredAlliesInKeys(keys, u).some(a => !a.s.flags.noHeal && !a.profile?.noHeal);
+          };
+        }
         if (solo) unit.profile.regularHeal = {
           basic: true, speed: 10, accepts: flight,
           onOutput(source, target) {

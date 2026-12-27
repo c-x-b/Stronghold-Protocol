@@ -139,3 +139,56 @@ test('replacing the reconstruction before or during the extra heal cancels only 
     assert.equal(b.errorCount, 0);
   }
 });
+
+test('solo S2 waits for a wounded patient even with an enemy on the skill grid', () => {
+  const { u, b, a, step, spawn } = field({ token: false });
+  u.skill.gainSp(99, 'test');
+  const e = spawn('enemy_1251_lysyta', { pos: [10, 4], mods: { speedMul: 0 } });
+  e.atkCd = 999;
+  step(22);
+  assert.equal(u.skill.activations, 0);
+  a.hp -= 10;
+  b.applyStatus(u, 'stun', { duration: 0.1, source: e });
+  step(5);
+  assert.equal(u.skill.activations, 0);
+  step();
+  assert.equal(u.skill.activations, 1);
+  assert.equal(u.skill._skipChecks, 10);
+});
+
+test('solo S2 can start without enemies, excludes unavailable allies and rechecks the current patient', () => {
+  const { u, b, a, step } = field({ token: false });
+  u.skill.gainSp(99, 'test');
+  a.hp -= 10;
+  b.addBuff(a, { key: 'test:noheal', flags: { noHeal: true }, persist: true });
+  step(22);
+  assert.equal(u.skill.activations, 0);
+  b.removeBuff(a, 'test:noheal');
+  b.retreat(a, { reason: 'retreat', permanent: true });
+  step(6);
+  assert.equal(u.skill.activations, 0);
+  u.hp -= 10;
+  step(6);
+  assert.equal(u.skill.activations, 1);
+});
+
+test('solo S2 ally checks are isolated from other versions, modes and loadouts', () => {
+  for (const opts of [{ version: 'act3autochess@V3_1' }, { modeId: 'mode_multi_abyss' }, { round: 14 }, { skillIndex: 2 }]) {
+    const { u } = field(opts);
+    assert.equal(u.skill.triggerAllies, false);
+  }
+});
+
+test('solo S2 skips a stunned scan and cannot use a full reconstruction to start', () => {
+  const { b, u, a, step, r } = field();
+  r.hp = r.s.maxHp;
+  u.skill.gainSp(99, 'test');
+  step(22);
+  assert.equal(u.skill.activations, 0);
+  a.hp -= 10;
+  b.applyStatus(u, 'stun', { duration: 0.3, source: a });
+  step(6);
+  assert.equal(u.skill.activations, 0);
+  step(6);
+  assert.equal(u.skill.activations, 1);
+});
