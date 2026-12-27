@@ -962,7 +962,7 @@ test('规程 3.1.2 co-op 终极 follows the 2026-12-23 adjustment: the measured 
   // fallback in V3_1_2 independently of those lists.
   for (const [mode, m] of Object.entries(V12.config.modes)) {
     if (mode === 'mode_multi_abyss') continue;
-    const expected = mode === 'mode_single_17' || mode === 'mode_single_18' ? V : V11;
+    const expected = ['mode_single_17', 'mode_single_18', 'mode_single_19'].includes(mode) ? V : V11;
     assert.deepEqual(m.enemyScale, expected.config.modes[mode].enemyScale, mode);
   }
 });
@@ -991,7 +991,7 @@ test('第三期下半 solo 规程等级20 follows the server list of 20 live sol
   }
   assert.ok(scales[14].hp < abyss[14].hp - 1, 'HP is not co-op 终极 (R14 ×8.89 against ×10.36)');
   // the stack table stays where no list was measured, and 第三期上半 keeps its own
-  for (const id of ['mode_single_16', 'mode_single_19']) {
+  for (const id of ['mode_single_16']) {
     assert.deepEqual(V11.config.modes[id].enemyScale, V.config.modes[id].enemyScale, id);
     assert.ok(near(V11.config.modes[id].enemyScale[14].hp, 3.583181), id);
   }
@@ -2142,4 +2142,22 @@ test('寻路者阵地破坏者: interruption before launch preserves both splash
   assert.equal(e.def.attackAnim.hit, 0.833);
   assert.equal(hp - u.hp, 2400);
   assert.equal(hp - h.unit(2).hp, 1600);
+});
+
+test('V3_1_1 mode_single_19 applies the measured solo curve and supply exclusions', () => {
+  const scales = V11.config.modes.mode_single_19.enemyScale;
+  const hp = [1.2, 1.44, 1.44, 1.728, 1.9008, 2.052864, 2.217093, 2.549657, 3.187071, 3.824486, 4.589383, 5.507259, 6.057985, 6.663784, 7.196886];
+  const atk = [1.1, 1.21, 1.21, 1.331, 1.331, 1.4641, 1.4641, 1.4641, 1.4641, 1.61051, 1.771561, 1.771561, 1.948717, 2.143589, 2.143589];
+  const supplyHp = [null, null, null, null, 1.1, 1.188, 1.28304, 1.28304, 1.6038, 1.6038, 1.6038, 1.92456, 1.92456, 1.92456, 2.078525];
+  assert.equal(Object.keys(scales).length, 15);
+  for (let i = 0; i < 15; i++) {
+    const r = scales[i + 1];
+    assert.ok(near(r.hp, hp[i]), `HP R${i + 1}`);
+    assert.ok(near(r.atk, atk[i]), `ATK R${i + 1}`);
+    assert.equal(r.supplyHp ?? null, supplyHp[i]);
+    assert.equal(r.speed, 1);
+    assert.equal(r.aspdAdd, 0);
+    assert.equal(r.excludeEffect, 'aceffect_enemy_7');
+  }
+  assert.deepEqual(scales[3], scales[2]);
 });

@@ -114,6 +114,7 @@ export default Object.freeze({
       // V3_1_1 solo: successive differences of measured cumulative enemy effects.
       mode_single_17: roundEffects(['33', '7', null, '7', '2_5', '19', '2_3', '30', '11', '39', '7', '11', '27', '35', '2']),
       mode_single_18: roundEffects(['36', '7', null, '7', '2_3', '19', '11', '28', '16', '21', '7', '11', '21', '35', '2']),
+      mode_single_19: roundEffects(['7', '7', null, '7', '2_5', '19', '2', '30', '16', '7', '7', '2_3', '21', '21', '2']),
     }),
     hiddenCore: Object.freeze({ single: 350, multi: 1200 }),
     // Bonds greyed per match, from official recordings (2026-11-12). Add-ons: co-op 终极 greys 5 of 16 in all 15 briefings
