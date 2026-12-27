@@ -41,9 +41,10 @@ function field({ key = walker, version = current, tag, speedMul = 1, route = fla
 test('regular walkers accelerate from rest after BORN on an uninterrupted first straight', () => {
   const speeds = [
     [0.35, ['1288_duskls', '1288_duskls_2', '1376_ltndru']],
+    [0.375, ['1329_cbshld_2']],
     [0.4, ['1267_nhpbr', '1267_nhpbr_2', '1305_mhslim', '1305_mhslim_2', '1361_dthrow', '1361_dthrow_2',
       '1373_ltnhor', '1375_ltnclr', '1422_lrsldr', '1422_lrsldr_2']],
-    [0.45, ['1019_jshoot_2', '1043_zomsbr', '1158_divman', '1229_darmy', '1229_darmy_2', '1381_winman', '1381_winman_2']],
+    [0.45, ['1019_jshoot_2', '1043_zomsbr', '1158_divman', '1229_darmy', '1229_darmy_2', '1381_winman', '1381_winman_2', '1252_lysytb_2']],
     [0.5, ['1007_slime', '1067_snslime_2', '1071_dftman', '1166_dusbr', '1166_dusbr_2',
       '1169_duphlx', '1222_dpvt', '1222_dpvt_2', '1249_lysdb_2']],
     [0.55, ['1046_agent', '1064_snsbr', '1116_liprr', '1116_liprr_2', '1168_dumage']],
@@ -80,7 +81,7 @@ test('steering force reaches 10 at 1.25 tiles per second and stays capped above 
 });
 
 test('a pause, displacement, speed change or checkpoint ends the straight prefix permanently', () => {
-  for (const key of [walker, 'enemy_1267_nhpbr_2', 'enemy_1197_sfshu', 'enemy_1254_lypa_2']) for (const kind of ['pause', 'push', 'slow', 'wait', 'stun']) {
+  for (const key of [walker, 'enemy_1267_nhpbr_2', 'enemy_1197_sfshu', 'enemy_1329_cbshld_2', 'enemy_1254_lypa_2']) for (const kind of ['pause', 'push', 'slow', 'wait', 'stun']) {
     const route = flatRoutes()[0];
     if (kind === 'wait') route.checkpoints.push({ type: 'WAIT', time: 1 / 30 });
     const { b, e } = field({ key, route });
@@ -176,7 +177,7 @@ test('a turn onto the second leg does not start another acceleration', () => {
 });
 
 test('normal ground units read the wave multiplier once at the start of a straight', () => {
-  for (const key of ['enemy_1361_dthrow', 'enemy_1222_dpvt']) {
+  for (const key of ['enemy_1361_dthrow', 'enemy_1222_dpvt', 'enemy_1252_lysytb_2']) {
     const { b, e } = field({ key, speedMul: 1.5, content: 'full' });
     b.step();
     close(10 - e.x, e.def.moveSpeed * 0.75 * 8 * h * h);
