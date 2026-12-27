@@ -114,7 +114,7 @@ test('runtime summons, other records and fields keep their previous movement', (
   for (const opts of [{ version: 'act3autochess@V3_1' }, { modeId: 'mode_multi_normal' },
     { key, version: 'act3autochess@V3_1' }, { key, modeId: 'mode_multi_normal' }, { key, round: 14 },
     { key, tag: 'bounty' }, { key, enemyOverrides: { [key]: { stats: { moveSpeed: 1 } } } },
-    { key: 'enemy_1191_krgrg_2' }, { key: 'enemy_1254_lypa_2', round: 14 }, { key: 'enemy_1169_duphlx_2', version: 'act3autochess@V3_1' },
+    { key: 'enemy_9039_acrefm', tag: 'bounty' }, { key: 'enemy_1191_krgrg_2' }, { key: 'enemy_1254_lypa_2', round: 14 }, { key: 'enemy_1169_duphlx_2', version: 'act3autochess@V3_1' },
     { round: 14 }, { key: 'enemy_1005_yokai' }, { key: 'enemy_1292_duskld', tag: 'bounty' }, { tag: 'bounty' }]) {
     const { b, e } = field(opts);
     const x = e.x;
@@ -189,7 +189,7 @@ test('verified elite first lives steer only on the opening ground segment with t
   for (const [id, target] of [
     ['1254_lypa_2', 0.6], ['1387_winshd', 0.25], ['1362_dfat', 0.35], ['1362_dfat_2', 0.35],
     ['1118_lidbox_2', 0.8], ['1010_demon', 0.425], ['1010_demon_2', 0.425],
-    ['1191_krgrg', 0.35], ['1292_duskld', 0.25],
+    ['1191_krgrg', 0.35], ['1292_duskld', 0.25], ['9039_acrefm', 0.15],
   ]) {
     const key = 'enemy_' + id;
     const { b, e } = field({ key, content: 'full' });

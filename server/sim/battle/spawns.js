@@ -35,6 +35,7 @@ const STEERING_FROM_REST = new Set([
 const ELITE_STEERING_FROM_REST = new Set([
   'enemy_1254_lypa_2', 'enemy_1387_winshd', 'enemy_1362_dfat', 'enemy_1362_dfat_2',
   'enemy_1118_lidbox_2', 'enemy_1010_demon', 'enemy_1010_demon_2', 'enemy_1191_krgrg', 'enemy_1292_duskld',
+  'enemy_9039_acrefm',
 ]);
 
 // Default MeleeAttack with the same Attack key for duration and playback.
