@@ -957,11 +957,16 @@ test('规程 3.1.2 co-op 终极 follows the 2026-12-23 adjustment: the measured 
   // it reaches the match: a normal spawn takes all four, a 器物 unit's hits none of the HP, a leader no HP either
   const gd = new GameData(V12, 'mode_multi_abyss'), s = gd.enemyScale(12);
   assert.ok(near(s.hpMul, 8.788591) && near(s.atkMul, 1.864367) && near(s.speedMul, 1.15) && s.aspdAdd === 15 && near(s.supplyHpMul, s.hpMul), JSON.stringify(s));
-  // every other mode keeps 3.1.1's scale: the notice names 绝境 without numbers [ASSUMED], solo and 险境 / 标准 not at all
-  for (const [mode, m] of Object.entries(V12.config.modes)) if (mode !== 'mode_multi_abyss') assert.deepEqual(m.enemyScale, V11.config.modes[mode].enemyScale, mode);
+  // Solo 17 and 18 have measured lists only in V3_1_1. Pin the unchanged
+  // fallback in V3_1_2 independently of those lists.
+  for (const [mode, m] of Object.entries(V12.config.modes)) {
+    if (mode === 'mode_multi_abyss') continue;
+    const expected = mode === 'mode_single_17' || mode === 'mode_single_18' ? V : V11;
+    assert.deepEqual(m.enemyScale, expected.config.modes[mode].enemyScale, mode);
+  }
 });
 
-test('第三期下半 solo 规程等级20 follows the server list of 20 live solo matches; 规程等级16–19 keep the stack table (#1015)', () => {
+test('第三期下半 solo 规程等级20 follows the server list of 20 live solo matches; 规程等级16 and 19 keep the stack table (#1015)', () => {
   // GitHub #1015 (2026-12-12): global_effects of 20 CN solo 规程等级20 matches on 2.8.01, one list whatever the map:
   // 7, 7, —, 7, 2_3, 7, 11, —, 16, 38, 7, 2_3, 27, 27, 2
   const scales = V11.config.modes.mode_single_20.enemyScale;
@@ -1951,6 +1956,44 @@ test('第三期下半 solo 规程等级15 follows measured R1–R15 global effec
     assert.equal(r.aspdAdd, 0, `R${i + 1} aspdAdd`);
     assert.equal(r.excludeEffect, 'aceffect_enemy_31', `R${i + 1} excludeEffect`);
   }
+});
+
+// Measured cumulative modifiers for solo regulation. The third round carries
+// the previous effects, and supply HP excludes several of the ordinary steps.
+test('V3_1_1 mode_single_17 applies the measured solo curve and supply exclusions', () => {
+  const scales = V11.config.modes.mode_single_17.enemyScale;
+  const hp = [0.85, 1.02, 1.02, 1.224, 1.3464, 1.454112, 1.744934, 2.006675, 2.408009, 2.64881, 3.178573, 3.814287, 4.38643, 4.605752, 4.974212];
+  const atk = [1.1, 1.21, 1.21, 1.331, 1.331, 1.4641, 1.4641, 1.4641, 1.4641, 1.61051, 1.771561, 1.771561, 1.948717, 2.143589, 2.143589];
+  const supplyHp = [null, null, null, null, 1.1, 1.188, 1.4256, 1.4256, 1.4256, 1.56816, 1.56816, 1.56816, 1.56816, 1.56816, 1.693613];
+  assert.equal(Object.keys(scales).length, 15);
+  for (let i = 0; i < 15; i++) {
+    const r = scales[i + 1];
+    assert.ok(near(r.hp, hp[i]), `HP R${i + 1}`);
+    assert.ok(near(r.atk, atk[i]), `ATK R${i + 1}`);
+    assert.equal(r.supplyHp ?? null, supplyHp[i]);
+    assert.equal(r.speed, 1);
+    assert.equal(r.aspdAdd, 0);
+    assert.equal(r.excludeEffect, 'aceffect_enemy_33');
+  }
+  assert.deepEqual(scales[3], scales[2]);
+});
+
+test('V3_1_1 mode_single_18 applies the measured solo curve and supply exclusions', () => {
+  const scales = V11.config.modes.mode_single_18.enemyScale;
+  const hp = [0.9, 1.08, 1.08, 1.296, 1.5552, 1.679616, 2.015539, 2.217093, 2.771366, 3.048503, 3.658204, 4.389844, 4.828829, 5.07027, 5.475892];
+  const atk = [1.1, 1.21, 1.21, 1.331, 1.331, 1.4641, 1.4641, 1.4641, 1.4641, 1.61051, 1.771561, 1.771561, 1.948717, 2.143589, 2.143589];
+  const supplyHp = [null, null, null, null, 1.2, 1.296, 1.296, 1.296, 1.62, 1.62, 1.62, 1.62, 1.62, 1.62, 1.7496];
+  assert.equal(Object.keys(scales).length, 15);
+  for (let i = 0; i < 15; i++) {
+    const r = scales[i + 1];
+    assert.ok(near(r.hp, hp[i]), `HP R${i + 1}`);
+    assert.ok(near(r.atk, atk[i]), `ATK R${i + 1}`);
+    assert.equal(r.supplyHp ?? null, supplyHp[i]);
+    assert.equal(r.speed, 1);
+    assert.equal(r.aspdAdd, 0);
+    assert.equal(r.excludeEffect, 'aceffect_enemy_36');
+  }
+  assert.deepEqual(scales[3], scales[2]);
 });
 
 for (const [label, version] of [['act1', getVersionData('act1autochess')], ['act1 V1_1', getVersionData('act1autochess@V1_1')], ['V3_1', V], ['V3_1_1', V11]]) {

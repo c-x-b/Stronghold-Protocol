@@ -84,8 +84,8 @@ export default Object.freeze({
     // same ordinary-enemy HP and ATK as these three lists in every round (标准 R1–R14, 险境 and 绝境 R1–R15, 绝境 R15
     // from a second match whose R1–R14 agree), each round's new factor equal to that suffix's blackboard, and no ASPD
     // or move speed. [ASSUMED] each list applies on every battlefield of that co-op mode (the measurements do not name
-    // the battlefields). Solo 规程等级20 has its own server list (below); 规程等级15–19 stay on 下半's stack counts: no
-    // source has a list for them. Solo 规程等级15–20 share level_event_1 with co-op 险境/标准, while 绝境 and 终极 both
+    // the battlefields). Solo 规程等级20 has its own server list (below); 规程等级16 and 19 retain the fallback stack counts.
+    // Solo 规程等级15–20 share level_event_1 with co-op 险境/标准, while 绝境 and 终极 both
     // use level_event_2 and still differ, so the event id does not give a solo list. 标准 is 14 rounds in the preview
     // (no hidden round).
     enemyRoundEffects: Object.freeze({
@@ -111,6 +111,9 @@ export default Object.freeze({
       // HP follows the same curve as co-op 险境 (×0.80 → ×4.211895), ATK starts at ×0.95 (aceffect_enemy_31) and ends
       // at ×1.855489, with no 急行军 move-speed bonus and no attack-speed bonus.
       mode_single_15: roundEffects(['31', '7', null, '7', '2', '2', '24', '11', '32', '2', '7', '7', '7', '18', '2']),
+      // V3_1_1 solo: successive differences of measured cumulative enemy effects.
+      mode_single_17: roundEffects(['33', '7', null, '7', '2_5', '19', '2_3', '30', '11', '39', '7', '11', '27', '35', '2']),
+      mode_single_18: roundEffects(['36', '7', null, '7', '2_3', '19', '11', '28', '16', '21', '7', '11', '21', '35', '2']),
     }),
     hiddenCore: Object.freeze({ single: 350, multi: 1200 }),
     // Bonds greyed per match, from official recordings (2026-11-12). Add-ons: co-op 终极 greys 5 of 16 in all 15 briefings
