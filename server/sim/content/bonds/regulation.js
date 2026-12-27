@@ -1020,6 +1020,7 @@ function installLethania(battle, pid, effectId, members) {
     // mask is not WALK (highland wall, a hole) uses the nearest WALK tile instead of the death-cell centre.
     const u = battle.spawnToken(pid, id, row, col, {
       ...lethaniaSummon(id, raw), lethaniaPursuit: true, position: { x: col, y: row },
+      enemyHatred: regulationWave(battle),
     });
     if (!u) return;
     if (personalNotes) {

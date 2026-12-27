@@ -2,6 +2,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resetData } from '../../server/data.js';
 import { setGameData } from '../../server/sim/content/support/index.js';
+import { sortAllyTargets } from '../../server/sim/targeting.js';
 import { readers, close } from '../helpers/bondReaders.js';
 
 after(() => { setGameData(null); resetData(); });
@@ -130,4 +131,32 @@ test('legacy waves still summon for a nonmember ally death', () => {
   const { b, v, notes } = field({ count: 6, round: 14 });
   b.kill(v);
   assert.equal(notes().length, 1);
+});
+
+test('neutral notes and choruses rank after characters while blocker and taunt still win', () => {
+  for (const count of [3, 6]) {
+    const { b, a, summon, renew } = field({ count });
+    b.rng = () => 0;
+    const note = summon();
+    const ordinary = { kind: 'token', s: { taunt: 0 }, aggroSeq: a.aggroSeq + 0.5 };
+    assert.ok(note.aggroSeq > ordinary.aggroSeq);
+    const first = enemy => sortAllyTargets(enemy, [a, note, ordinary])[0];
+    assert.equal(first({}) === ordinary, true);
+    assert.equal(first({ blockedBy: note }) === note, true);
+    assert.equal(first({ blockedBy: note, profile: { blockFree: true } }) === ordinary, true);
+    b.addBuff(note, { key: 'taunt', mods: { taunt: 1 } });
+    assert.equal(first({}) === note, true);
+    b.removeBuff(note, 'taunt');
+    renew(a);
+    assert.equal(first({}) === a, true);
+    b.kill(note);
+    assert.equal(sortAllyTargets({}, [summon(), a])[0] === a, true);
+    assert.equal(b.errorCount, 0);
+  }
+});
+
+test('other rounds retain the deployment ordering of summons', () => {
+  const { a, summon } = field({ round: 14 });
+  const note = summon();
+  assert.equal(sortAllyTargets({}, [a, note])[0] === note, true);
 });

@@ -269,5 +269,8 @@ export function sortAllyTargets(enemy, cands) {
 export function aggroCmp(a, b) {
   const ta = a.s.taunt || 0, tb = b.s.taunt || 0;
   if (ta !== tb) return tb - ta;
+  // At neutral taunt an allied route enemy uses negative distance to exit.
+  // Characters (including ordinary summons) have positive deployment hatred.
+  if (!ta && !!a.mem?.enemyHatred !== !!b.mem?.enemyHatred) return a.mem?.enemyHatred ? 1 : -1;
   return (b.aggroSeq || b.deploySeq) - (a.aggroSeq || a.deploySeq);
 }
