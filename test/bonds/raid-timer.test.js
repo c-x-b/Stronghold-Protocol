@@ -152,3 +152,41 @@ test('a target already present in preparation cannot cause an early jump', () =>
   assert.deepEqual(jumps, [[1, 1]]);
   check();
 });
+
+test('regular Raid rounds the point to a single-precision even tile and checks it first', () => {
+  for (const [x, expected] of [[6.5, 6], [6.50000001, 6], [6.500001, 7], [7.499999, 7], [7.5, 8]]) {
+    const { b, u, step, check, spawn } = field();
+    spawn('enemy_1046_agent', { pos: [11, x], mods: { speedMul: 0 } });
+    u.rangeGrid = [[0, 1]];
+    step(17);
+    assert.deepEqual([u.tileR, u.tileC], [11, expected], String(x));
+    check();
+  }
+});
+
+test('regular Raid only tries the reverse facing neighbour when the root tile is occupied', () => {
+  for (const [dir, r, c] of [['RIGHT', 11, 6], ['LEFT', 11, 8], ['UP', 10, 7], ['DOWN', 12, 7]]) {
+    const { b, u, step, check, spawn } = field();
+    u.dir = dir;
+    u.rangeGrid = [[0, 0]];
+    assert.ok(b.spawnDevice('box', 11, 7, { hp: 100000 }));
+    spawn('enemy_1046_agent', { pos: [11, 7], mods: { speedMul: 0 } });
+    step(17);
+    assert.deepEqual([u.tileR, u.tileC], [r, c], dir);
+    check();
+  }
+});
+
+test('a failed pair of tiles never expands sideways and retries after the obstruction leaves', () => {
+  const { b, u, step, check, spawn, jumps } = field();
+  u.rangeGrid = [[0, 0], [0, 1], [1, 0], [-1, 0]];
+  const box = b.spawnDevice('box', 11, 6);
+  assert.ok(box && b.spawnDevice('box', 11, 7, { hp: 100000 }));
+  spawn('enemy_1046_agent', { pos: [11, 7], mods: { speedMul: 0 } });
+  step(17);
+  assert.deepEqual(jumps, []);
+  b.kill(box);
+  step(15);
+  assert.deepEqual([u.tileR, u.tileC], [11, 6]);
+  check();
+});

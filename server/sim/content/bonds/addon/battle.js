@@ -75,7 +75,8 @@
 // say), `death` 10 (不屈, the bond slot of the revive/redeploy convention); everything else 0.
 
 import { canTargetEnemy, enemyStealthed, extendedGrid } from '../../../targeting.js';
-import { normDir, rotateOffset, localOrder, localBefore } from '../../../dir.js';
+import { DIR_VEC, normDir, rotateOffset, localOrder, localBefore } from '../../../dir.js';
+import { roundHalfEven } from '../../../detmath.js';
 import { bodyKeys, bodyInRange } from '../../../body.js';
 import { isHpLoss, reserveTransfer } from '../../../attack.js';
 import { BOSS_ROW_OFFSET, FIXED_STEP } from '../../../constants.js';
@@ -467,6 +468,21 @@ function raidBoard(battle, r, c) {
     && c >= GEO.FIELD.c0 && c <= COLS - 1 - GEO.FIELD.c0;
 }
 
+// AutoChessRebuildCharacterOnTile uses box 1-1 rotated opposite the
+// character. For a point enemy the box starts on its root tile. Neither
+// collision radius nor the operator's attack range expands this search.
+function regularRaidTile(battle, u, e) {
+  const row = roundHalfEven(Math.fround(e.y)), col = roundHalfEven(Math.fround(e.x));
+  const [dr, dc] = DIR_VEC[normDir(u.dir)];
+  const ranged = u.def?.position === 'RANGED';
+  for (let i = 0; i < 2; i++) {
+    const r = row - i * dr, c = col - i * dc;
+    if (battle.grid.inRect(r, c) && raidBoard(battle, r, c) && battle.grid.canStand(r, c, { ranged })
+      && !battle.isReservedTile(r, c)) return [r, c];
+  }
+  return null;
+}
+
 /**
  * Landing tile [row, col] of a jump to enemy `e`, or null: a tile from which the member's range (`reach`, raidReach)
  * covers the enemy's body (a huge enemy: any tile it occupies — body.js) — and is within RAID_SEARCH tiles (Chebyshev) of
@@ -621,12 +637,12 @@ function raidPoll(battle, st, holder = null) {
     if (!revived && (battle.enemiesInKeys(u.rangeKeys || [], u, u.profile).length || raidStealthInRange(battle, u))) continue;
     const list = revived ? (taunted ??= raidTargets(battle, u, st.pid, { taunt: true })) : (plain ??= raidTargets(battle, u, st.pid));
     if (!list.length) continue;
-    // either trigger: raidTile only offers tiles with the target in range (without that a ready skill that finds no
-    // target would redeploy — firing every 部署时 effect — at every poll; the idle trigger, which lacked it up to
-    // 0.1.1, hopped every 10 s: issue #51)
+    // The regular effect uses a fixed box. Keep the existing footprint
+    // search for multi-tile targets and other rulesets.
     const reach = raidReach(u);
     for (let i = 0; i < list.length && i < RAID_TARGETS; i++) {
-      const tile = raidTile(battle, u, list[i], reach);
+      const e = list[i];
+      const tile = st.raidTimers && !e.hitArea ? regularRaidTile(battle, u, e) : raidTile(battle, u, e, reach);
       if (!tile) continue;
       plain = taunted = null; // the retreat / redeploy handlers (部署时 effects) may change the enemies: the next member re-sorts
       const res = raidRedeploy(battle, u, tile[0], tile[1]);
