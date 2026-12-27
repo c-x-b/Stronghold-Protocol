@@ -2106,3 +2106,40 @@ test('寻路者狙击手: losing the target in flight does not refund SP', () =>
   h.run(4);
   assert.equal(hp - other.hp, 300);
 });
+
+const SIEGE = 'enemy_1216_cansld';
+test('寻路者阵地破坏者: two shells, including the last in flight, then no more ranged attacks', () => {
+  const h = ammoFight(V11, [[10, 5], [9, 4], [10, 4], [10, 3]]);
+  const u = h.unit(1), hp = u.hp;
+  h.b.addBuff(h.unit(2), { key: 'test:camou', persist: true, flags: { camou: true } });
+  h.b.addBuff(h.unit(3), { key: 'test:stealth', persist: true, flags: { stealth: true } });
+  const e = put(h, SIEGE, [10, 7]);
+  h.step(30);
+  assert.equal(e.stats.attacks, 0);
+  h.runUntil(() => e.stats.attacks === 2, 7);
+  assert.equal(e.stats.attacks, 2);
+  assert.equal(hp - u.hp, 800);
+  assert.equal(e.profile.melee, true);
+  h.step(20);
+  assert.equal(hp - u.hp, 1600);
+  assert.equal(hp - h.unit(2).hp, 1600);
+  assert.equal(hp - h.unit(3).hp, 0);
+  assert.equal(hp - h.unit(4).hp, 0);
+  h.run(6);
+  assert.equal(e.stats.attacks, 2);
+});
+
+test('寻路者阵地破坏者: interruption before launch preserves both splashes, then only the blocker is struck', () => {
+  const h = ammoFight(V11, [[10, 5], [10, 4]]);
+  const u = h.unit(1), hp = u.hp;
+  const e = put(h, SIEGE, [10, 5.45]);
+  h.step(20);
+  h.b.applyStatus(e, 'stun', { duration: 1, source: u });
+  h.step(25);
+  assert.equal(e.stats.attacks, 0);
+  h.runUntil(() => e.stats.attacks === 3, 15);
+  assert.equal(e.blockedBy, u);
+  assert.equal(e.def.attackAnim.hit, 0.833);
+  assert.equal(hp - u.hp, 2400);
+  assert.equal(hp - h.unit(2).hp, 1600);
+});

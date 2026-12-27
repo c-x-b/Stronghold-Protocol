@@ -455,17 +455,20 @@ function kitKrgrg(ab) {
   ];
 }
 
-// 寻路者狙击手: HeadShot only has a ranged attack, even when blocked. ShotBuff spends
+// 寻路者狙击手 / 阵地破坏者: HeadShot only has a ranged attack, even when blocked. ShotBuff spends
 // the owner's SP on SpellOn, so an interrupted windup costs nothing and a miss is final.
-function kitMtrsnp(ab, e, b) {
+function pathfinderAmmo(ab, e, b, siege) {
   if (b.data.raw.config?.version?.id !== 'act3autochess@V3_1_1') return [];
   const def = e.def, sp = def.raw.sp;
   const scale = tv(ab, 'shotbuff.attack@headshot_atk_scale', 2);
   const delta = tv(ab, 'shotbuff.attack@headshot_sp', -1);
+  const loaded = siege ? { dur: 2.5, hit: 40 / 30, shot: 4 } : { ...def.attackAnim, blocked: null };
+  const blocked = { ...def.attackAnim.blocked, clip: 'Attack_2', hit: 16 / 30 };
+  const empty = siege ? def : { ...def, attackAnim: { ...def.attackAnim, blocked } };
   let rounds = Math.min(sp.initSp, sp.maxSp);
   return [{
     spawn() {
-      e.def = { ...def, attackAnim: { ...def.attackAnim, blocked: null } };
+      e.def = { ...def, attackAnim: loaded };
       e.profile.melee = false;
       e.profile.deferHit = true;
       e.profile.shot = 'enemy';
@@ -473,11 +476,21 @@ function kitMtrsnp(ab, e, b) {
     attack(c) {
       if (rounds <= 0 || !c.targets.length) return;
       rounds += delta;
-      if (rounds <= 0) e.profile.deferHit = false;
+      if (rounds <= 0) {
+        e.profile.deferHit = false;
+        e.profile.melee = siege;
+      }
       b.addProjectile({
-        from: e, target: c.targets[0], speed: 10, visual: 'enemy', source: e,
-        onHit({ target }) {
-          b.dealDamage(e, target, {
+        from: e, target: c.targets[0], speed: loaded.shot, visual: 'enemy', source: e,
+        onHit({ target, x, y }) {
+          // projectile_enemy_cansld checks its 3×3 box on arrival, ignoring camouflage.
+          // Its extra arts hit requires the ice cream machine, absent in regulation.
+          const victims = siege ? b.allies().filter(u => {
+            const dx = Math.max(0, Math.abs(u.x - x) - 1.5);
+            const dy = Math.max(0, Math.abs(u.y - y) - 1.5);
+            return dx * dx + dy * dy <= ALLY_COLLIDER_RADIUS * ALLY_COLLIDER_RADIUS && areaSelectable(e, u);
+          }) : [target];
+          for (const victim of victims) b.dealDamage(e, victim, {
             amount: e.s.atk * scale * (e.profile.atkScale ?? 1), type: 'phys',
             isAttack: true, attackId: c.attackId, isProjectile: true,
           });
@@ -486,9 +499,7 @@ function kitMtrsnp(ab, e, b) {
     },
     tick() {
       // attackStand still reads the firing clip in the launch tick.
-      if (rounds > 0 || e.def.attackAnim.blocked) return;
-      const blocked = { ...def.attackAnim.blocked, clip: 'Attack_2', hit: 16 / 30 };
-      e.def = { ...def, attackAnim: { ...def.attackAnim, blocked } };
+      if (rounds <= 0 && e.def !== empty) e.def = empty;
     },
   }];
 }
@@ -2120,7 +2131,8 @@ export const REGULATION_KITS = Object.freeze({
   enemy_1191_krgrg_2: same(kitKrgrg),
   enemy_1064_snsbr: kitSnsbr,
   enemy_1067_snslime_2: kitSnslime,
-  enemy_1213_mtrsnp: kitMtrsnp,
+  enemy_1213_mtrsnp: (ab, e, b) => pathfinderAmmo(ab, e, b, false),
+  enemy_1216_cansld: (ab, e, b) => pathfinderAmmo(ab, e, b, true),
   enemy_1219_mtrbty: kitMtrbty,
   enemy_1409_bdguad_2: kitBdguad,
   enemy_1429_lrwzrd: kitLrwzrd,
