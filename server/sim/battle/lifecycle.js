@@ -225,6 +225,7 @@ export class BattleLifecycle {
     try {
       if (!this.started) this._phase('start', () => this.start());
       const dt = this.dt;
+      if (this._blockMoves?.size) this._phase('blockMoves', () => this._tickBlockMoves());
       this._phase('scheduled', () => this._runScheduled());
       if (!this._waveAfterObjects) this._phase('spawns', () => this._processSpawns());
       this._phase('dp', () => {

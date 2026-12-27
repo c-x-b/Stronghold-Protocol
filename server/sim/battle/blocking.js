@@ -3,6 +3,7 @@
 // Installed on Battle.prototype by server/sim/Battle.js (a method container: never instantiated; `this` is the battle).
 
 import { ROWS, COLS, BLOCK_RADIUS_SQ, STEALTH_RESTORE } from '../constants.js';
+import { fpDiv, fpFromFloat, Q32_ONE, Q32_STEP } from '../periodicTimer.js';
 import { canTargetEnemy, stealthOffKey } from '../targeting.js';
 
 // An explicit refresh can establish a new contact between the very same units.
@@ -39,7 +40,42 @@ function pollDistance(e, u) {
   return f(f(dx * dx) + f(dy * dy));
 }
 
+const blockDuration = fpFromFloat(0.2);
+const f32 = Math.fround;
+
+// Character.BlockeeOffsetPosSet keeps BlockBalancer's offset. Only handle the
+// unobstructed branch: a nearby stable destination needs a separate crowd solver.
+function blockDestination(moves, u, e) {
+  if (!e._groundBlockPosition || u.kind !== 'op' || !u.ground || u.x !== u.tileC || u.y !== u.tileR
+    || u.form || u.trait.doll || e.form || e.mem.ab || e.mem.carrier || e.unbalanceUntil !== -Infinity) return null;
+  const d2 = pollDistance(e, u);
+  if (!(d2 < 0.25 && d2 > 0)) return null;
+  const length = f32(Math.sqrt(d2));
+  if (length <= f32(1e-5)) return null;
+  const axis = (v, center) => f32(center + f32(f32(f32(v) - center) / length) * 0.5);
+  const x = axis(e.x, u.x), y = axis(e.y, u.y);
+  for (const other of u.blocking) {
+    const stable = moves?.get(other) ?? other;
+    if (pollDistance(stable, { x, y }) < f32(f32(0.1) * f32(0.1))) return null;
+  }
+  return { x, y, fromX: f32(e.x), fromY: f32(e.y), elapsed: 0 };
+}
+
 export class BattleBlocking {
+  // BattleTweenMgr ticks before battle objects. A new contact starts at t=0.
+  _tickBlockMoves() {
+    const moves = this._blockMoves;
+    for (const [e, m] of moves) {
+      m.elapsed += Q32_STEP;
+      if (e.alive) {
+        const t = f32(fpDiv(Math.min(m.elapsed, blockDuration), blockDuration) / Q32_ONE);
+        e.x = f32(m.fromX + f32(f32(m.x - m.fromX) * t));
+        e.y = f32(m.fromY + f32(f32(m.y - m.fromY) * t));
+      }
+      if (!e.alive || m.elapsed >= blockDuration) moves.delete(e);
+    }
+  }
+
   // SearchBlockee / FilterWithVolume: one query per operator. Select the whole
   // batch before AddBlockee notifies content. A release cannot refill this batch.
   _pollOpeningBlocks(list, n) {
@@ -150,12 +186,15 @@ export class BattleBlocking {
   }
 
   _registerContact(u, e, opening) {
+    const move = blockDestination(this._blockMoves, u, e);
+    this._blockMoves?.delete(e);
     e.blockedBy = u;
     u.blocking.push(e);
     // The spawn flag identifies the inspected regular-wave ground templates
     // even when idle. A runtime child may share the template and inTotal flag.
     if (opening && e._lockBlockerLife) openingContacts.set(e, u._openingBlock);
     e.moving = false;
+    if (move) (this._blockMoves ??= new Map()).set(e, move);
     if (this._hooks.blocked) this.emit('blocked', { blocker: u, enemy: e });
   }
 
@@ -234,6 +273,9 @@ export class BattleBlocking {
   _unblock(e) {
     const bl = e.blockedBy;
     if (!bl) return;
+    // Enemy.ReleaseFromBlocker kills without completing. BlockManager clearing
+    // its own list only unregisters the enemy and leaves its tween running.
+    this._blockMoves?.delete(e);
     const i = bl.blocking.indexOf(e);
     if (i >= 0) bl.blocking.splice(i, 1);
     e.blockedBy = null;

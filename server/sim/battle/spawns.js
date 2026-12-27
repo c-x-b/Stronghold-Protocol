@@ -229,6 +229,7 @@ export class BattleSpawns {
         && def.raw.attackAnim?.clip === 'Attack' && def.attackAnim?.dur === 1.5 && def.attackAnim.hit === EMBER_HITS.get(def.key)) {
         e._attackEntrySpeed = 1.4;
       }
+      if (def.motion === 'WALK' && def.raw.spine === def.key) e._groundBlockPosition = true;
       if (isPlainMelee(def)) e._lockBlockerLife = true;
       if (opts.bornTicks === 1 && def.motion === 'WALK' && (
         (def.rank === 'NORMAL' && STEERING_FROM_REST.has(def.key)) ||

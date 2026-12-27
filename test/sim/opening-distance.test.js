@@ -143,3 +143,68 @@ test('immediate checks, nonstandard contacts and other fields retain their origi
     h.check();
   }
 });
+
+test('a close contact moves radially over 0.2 fixed-point seconds', () => {
+  for (const [x, y, tx, ty] of [[6.25, 9, 6.5, 9], [5.85, 9.2, 5.7, 9.4], [6, 9, 6, 9], [6.625, 9, 6.625, 9]]) {
+    const h = lane(x, y);
+    for (let i = 0; i <= 7; i++) {
+      h.step();
+      const t = Math.min(i / 6, 1);
+      assert.equal(h.e.blockedBy, h.u);
+      assert.ok(Math.abs(h.e.x - (x + (tx - x) * t)) < 0.000002, 'x at step ' + i);
+      assert.ok(Math.abs(h.e.y - (y + (ty - y) * t)) < 0.000002, 'y at step ' + i);
+    }
+    h.check();
+  }
+});
+
+test('enemy release stops interpolation in place and a new contact starts from there', () => {
+  for (const ticks of [0, 2, 5]) {
+    const h = lane(6.125, 9), { b, e, u } = h;
+    h.step(1 + ticks);
+    const x = e.x;
+    b.applyStatus(e, 'sleep', { duration: 1 });
+    h.step(7);
+    assert.equal(e.x, x);
+    assert.equal(e.blockedBy, null);
+    b.removeBuff(e, 'sleep');
+    assert.ok(b._checkBlock(e));
+    assert.equal(e.blockedBy, u);
+    h.step(3);
+    assert.ok(Math.abs(e.x - (x + 6.5) / 2) < 0.000001);
+    h.check();
+  }
+});
+
+test('clearing a blocker does not kill the enemy tween or restore the contact', () => {
+  for (const retreat of [false, true]) {
+    const h = lane(5.75, 9), { b, e, u } = h;
+    h.step(2);
+    if (retreat) b.retreat(u);
+    else b.applyStatus(u, 'stun', { duration: 1 });
+    h.step(5);
+    assert.equal(e.blockedBy, null);
+    assert.equal(e.x, 5.5);
+    assert.deepEqual(u.blocking, []);
+    h.check();
+  }
+});
+
+test('simultaneous contacts check the stable destination and cannot keep a cancelled move', () => {
+  const key = ids[2];
+  const h = lane(6.2, 9, { enemies: [6.2, 6.25, 5.75].map(x =>
+    ({ key, count: 1, pos: [9, Math.fround(x)], mods: { speedMul: 0 } })) });
+  h.b.addBuff(h.u, { key: 'extra', mods: { blockCnt: 2 } });
+  const [first, crowded, other] = h.b.enemies;
+  h.b.on('blocked', ({ enemy }) => {
+    if (enemy === other) h.b.applyStatus(other, 'sleep', { duration: 1 });
+  });
+  h.step(7);
+  assert.equal(first.x, Math.fround(6.4999995));
+  h.step(); // Six fixed steps are just short of the single-precision duration.
+  assert.equal(first.x, 6.5);
+  assert.equal(crowded.x, 6.25); // unresolved crowd adjustment stays out of this path
+  assert.equal(other.blockedBy, null);
+  assert.equal(other.x, 5.75);
+  h.check();
+});
