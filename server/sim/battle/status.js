@@ -9,6 +9,12 @@ import { palsyBuff } from '../attack.js';
 import { evadesGround } from '../targeting.js';
 import { stampFear } from '../fear.js';
 import { PrecisePeriodicTimer, fpPeriodFromRate } from '../periodicTimer.js';
+import { regulationWave } from './waveTiming.js';
+
+// Inline AUTOMATIC templates: DISARMED (11), UNMOVABLE (13), LEVITATE (25)
+// and SLEEPING (combo 0 = bits 3, 5, 19) do not intersect the automatic
+// resistance mask. Keep database overrides and status transfer separate.
+const unresistedControls = new Set(['disarm', 'bind', 'levitate', 'sleep']);
 
 // Entity EP recovery covers these five damage gauges. The spare necrosis slot is separate.
 const epGauges = ['neural', 'erosion', 'burn', 'apoptosis', 'anger'];
@@ -298,7 +304,7 @@ export class BattleStatus {
    * Apply a catalogue status. opts: { duration, source, value, force, refresh, point, resistApplied, stackAs, reenter } — returns
    * true when applied. Honours enemy immunities (stun/silence/sleep/frozen/levitate/feared) unless `force`. `beforeStatus`
    * handlers may cancel it or change `duration` / `value`. Official rules (buffs.js STATUS): 抵抗 (the `resist` status)
-   * shortens the RESIST_STATUSES by its value (default half; applied after `beforeStatus`; `resistApplied` skips that
+   * shortens eligible catalogue effects by its value (default half; applied after `beforeStatus`; `resistApplied` skips that
    * pass — the cold-on-cold 冻结 below already used post-抵抗 lengths). A second 寒冷 while 寒冷 remains applies 冻结 for
    * max(remaining, this cold after 抵抗) (PRTS 术语释义 寒冷 「持续时间取双方之中最高」); on an enemy (友方寒冷) the pair turns into
    * that 冻结 and no 寒冷 is left (「两两一对产生友方冻结」). 浮空 and 缚地 last half as long on units
@@ -342,7 +348,8 @@ export class BattleStatus {
       else if (Number.isFinite(d) && d <= 0) return false;
       value = c.value;
     }
-    if (RESIST_STATUSES.has(key) && !opts.resistApplied) {
+    if (RESIST_STATUSES.has(key) && !opts.resistApplied
+      && !(unresistedControls.has(key) && regulationWave(this))) {
       const rv = this.resistOf(target);
       if (rv > 0) duration *= 1 - rv;
     }
